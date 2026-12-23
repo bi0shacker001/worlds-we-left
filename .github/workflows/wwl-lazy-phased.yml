@@ -1,0 +1,30 @@
+name: WWL lazy phased direct generation proof
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/lazy-phased-publication]
+permissions:
+  contents: read
+jobs:
+  lazy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [flat, rugged]
+    env:
+      WWL_DESIGNATED_BUILD: '1'
+      WWL_SYNTHETIC_CASE: ${{ matrix.case }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Compile pinned adapter and test pure policies
+        run: bash tools/ci-direct-rc8/build-ci.sh
+      - name: Verify lazy physical generation and phased native output
+        run: python3 tools/ci-direct-rc8/smoke-ci.py

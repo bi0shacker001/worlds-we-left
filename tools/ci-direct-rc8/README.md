@@ -37,3 +37,14 @@ request order, reads already committed outputs again without requesting
 generation, and compares actual semantic hashes across both trials.
 Pure whole-origin policy and exact scope/namespace tests run in each job.
 Selective mod policy is not yet wired into actual native generation callbacks.
+
+### Lazy phase experiment (separate source branch)
+New empty synthetic worlds only. The same globally frozen plan and virtual
+terrain evidence are immediately available, but no generation claims or
+physical target chunks at startup. Native generation callback makes an
+exclusive per-chunk claim; emit finalized terrain, confirmed structure
+changes, then permitted ecology; typed metadata stage follows. A separate
+far-away city target stays absent/unclaimed until requested. Test both request
+orders and read-only rechecks. Player login remains closed because actual
+pre-dequeue packet/tick/movement gate is not yet qualified. This test is not
+live-ready, native open-wild guard, nor automatic city confirmation.

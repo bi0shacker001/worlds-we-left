@@ -41,17 +41,33 @@ def trial(label,reverse):
         raise RuntimeError(f'wait failed: {sub}; process={proc.poll()}')
     def command(s):
         proc.stdin.write(s+'\n');proc.stdin.flush()
-    targets=[(0,0),(1,0),(2,0),(-1,0)]
+    targets=[(32,0),(33,0),(34,0),(31,0),(96,0)]
     if reverse:targets.reverse()
     try:
         wait('Done (',secs=300)
         command('gamerule randomTickSpeed 0')
         command('gamerule doWeatherCycle false')
         command('gamerule doDaylightCycle false')
-        for x,z in targets:
+        assert any('LAZY OPEN targets=5 claims=0' in line for line in lines)
+        journal=plugins/'WWLDirectRC8LedgerProbe/publication-ledger'
+        assert not list(journal.glob('c.*.wwlj')), 'startup generated managed targets'
+        def absent(x,z):
+            region=runtime/'seamtest/region'/f'r.{x//32}.{z//32}.mca'
+            if not region.exists():return True
+            header=region.read_bytes()[:4096]
+            offset=((x%32)+(z%32)*32)*4
+            return len(header)>=4096 and header[offset:offset+4]==bytes(4)
+        assert all(absent(x,z) for x,z in targets)
+        for ix,(x,z) in enumerate(targets):
             start=len(lines);command(f'wwldirectrc6 {x} {z}')
             wait(f'DIRECT RC6 FULL {x},{z}',start)
             assert any(f'DIRECT RC6 LEDGER COMMITTED {x},{z} ' in line for line in lines[start:])
+            if ix==0:
+                start=len(lines);command('save-all flush');wait('Saved the game',start)
+                distant=targets[-1]
+                assert absent(*distant), 'distant planned chunk physically generated before request'
+                assert not (journal/f'c.{distant[0]}.{distant[1]}.wwlj').exists(), 'distant claim not lazy'
+                print('LAZY FIRST FULL verified, distant planned chunk absent and unclaimed',flush=True)
         for x,z in targets:
             start=len(lines);command(f'wwldirectrc6 recheck {x} {z}');wait(f'DIRECT RC6 RECHECK {x},{z} ',start)
         start=len(lines); command('save-all flush');wait('Saved the game',start)
@@ -84,5 +100,5 @@ def trial(label,reverse):
 first=trial('A',False)
 second=trial('B',True)
 assert first==second, 'reverse request order changed actual FULL semantic digest'
-print('Synthetic native FULL semantic verification, reverse request order, temporal recheck and checksummed COMMITTED records PASS (4 targets per order)')
+print('Synthetic native FULL semantic verification, reverse request order, temporal recheck and checksummed COMMITTED records PASS (5 targets per order; distant target initially absent)')
 print('Not an exact RC8 private-plan test, cold block re-read, open-world proof or deployable release.')

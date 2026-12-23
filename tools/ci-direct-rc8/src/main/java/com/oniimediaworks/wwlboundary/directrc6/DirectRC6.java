@@ -33,7 +33,7 @@ public final class DirectRC6 extends JavaPlugin implements Listener {
  record Section(String[] block,List<Biome> biomes,List<String> names,int[] quart){}
  record Column(int y,String state,Integer water){}
  record Donor(List<Section> sections,Column[] ground){}
- record Image(String[] states,BitSet authored,DirectPlan.Slice plan){}
+ record Image(String[] terrain,String[] states,BitSet authored,DirectPlan.Slice plan){}
  record Output(String[] states,BitSet phase,int analytic,Set<String> accepted){}
  static int[] arr(JsonArray a){return a.asList().stream().mapToInt(v->v.getAsBigDecimal().intValueExact()).toArray();}
  static String sha(byte[] b)throws Exception{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(b));}
@@ -57,7 +57,7 @@ public final class DirectRC6 extends JavaPlugin implements Listener {
   try{
    Path f=getDataFolder().toPath().resolve("fixture.json");byte[] raw=Files.readAllBytes(f);String hash=sha(raw);if(!hash.equals(FixturePins.FIXTURE)||!hash.equals(Files.readString(f.resolveSibling("fixture.sha256")).trim()))throw new IllegalArgumentException("fixture digest");
    var doc=JsonParser.parseString(new String(raw,java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
-   if(!doc.get("authorized_disposable_test").getAsBoolean()||!name.equals(doc.get("world_name").getAsString())||doc.getAsJsonObject("chunks").size()!=166)throw new IllegalArgumentException("closed fresh fixture");
+   if(!doc.get("authorized_disposable_test").getAsBoolean()||!name.equals(doc.get("world_name").getAsString())||doc.getAsJsonObject("chunks").size()!=FixturePins.GUARD_COUNT)throw new IllegalArgumentException("closed fresh fixture");
    long seed=doc.get("world_seed").getAsBigDecimal().longValueExact();DirectPlan plan=DirectPlan.read(getDataFolder().toPath().resolve("plan"),SOURCE_RC8,BUNDLE_RC8);
    if(seed!=plan.manifest().worldSeed()||!doc.getAsJsonObject("source_hashes").get("city-operations.json").getAsString().equals(plan.manifest().cityOperationsDigest())||!doc.getAsJsonObject("source_hashes").get("04-rc8-unified-apron-pinned.json").getAsString().equals(plan.manifest().apron().digest()))throw new IllegalArgumentException("plan/donor source mismatch");
    var targets=new HashMap<Chunk,String>();for(var en:doc.getAsJsonObject("targets").entrySet()){var k=en.getKey().split(",");targets.put(new Chunk(Integer.parseInt(k[0]),Integer.parseInt(k[1])),en.getValue().getAsString());}
@@ -80,7 +80,7 @@ public final class DirectRC6 extends JavaPlugin implements Listener {
    Path region=getServer().getWorldContainer().toPath().resolve(name).resolve("region");
    if(Files.isDirectory(region)){try(var files=Files.list(region)){if(files.anyMatch(v->v.getFileName().toString().endsWith(".mca")))throw new IllegalArgumentException("existing saved region; ledger probe will never resume");}}
    Writer writer=new Writer(name,seed,pin,Map.copyOf(chunks),Map.copyOf(targets),plan);
-   writer.reserveFreshFixture();return writer;
+   writer.openFreshFixture();return writer;
   }catch(Exception e){throw new IllegalStateException("refuse fixture",e);}
  }
  private final class Writer extends ChunkGenerator implements Terrain,Context{
@@ -91,19 +91,32 @@ public final class DirectRC6 extends JavaPlugin implements Listener {
   final Map<Key,ChunkPublicationLedger.Slice> publicationSlices=new ConcurrentHashMap<>();
   ChunkPublicationLedger journal; DirectGenerationScheduler scheduler;
   Key journalKey(Chunk c){return new Key(c.x,c.z);}
-  void reserveFreshFixture()throws Exception{
-   String worldPlan=sha((BUNDLE_RC8+"|"+pin.terrainDigest()+"|direct-rc8-ledger-probe-v1").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+  String worldPlan;
+  void openFreshFixture()throws Exception{
+   worldPlan=sha((BUNDLE_RC8+"|"+pin.terrainDigest()+"|lazy-phased-publication-v1").getBytes(java.nio.charset.StandardCharsets.UTF_8));
    journal=new ChunkPublicationLedger(getDataFolder().toPath().resolve("publication-ledger"),worldPlan);
-   for(Chunk c:targets.keySet()){
+   // Frozen global plan/virtual support context exists, but NO physical request
+   // or write claim is made until the native generator reaches a target callback.
+   scheduler=new DirectGenerationScheduler(journal,k->{
+     var slice=publicationSlices.get(k);return slice==null?List.of():List.of(slice);
+   },k->observations.getOrDefault(k,new Observation(ActualStatus.UNKNOWN,null)),1);
+   getLogger().info("DIRECT RC6 LAZY OPEN targets="+targets.size()+" claims=0");
+  }
+  synchronized void prepareChunk(Chunk c)throws Exception{
+   if(!targets.containsKey(c))throw new IllegalArgumentException("not managed");
+   Key k=journalKey(c);
+   if(!publicationSlices.containsKey(k)){
+    // Only this explicit, initially empty fixture and an actual native
+    // generation callback establish eligibility. Never infer absence from unload.
     var out=output(c);String expected=ChunkSemanticDigest.hash(expectedSnapshot(c,out));
     String sliceHash=sha((worldPlan+"|"+c.x+","+c.z+"|"+expected).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-    Key k=journalKey(c);publicationSlices.put(k,new ChunkPublicationLedger.Slice(k,worldPlan,pin.terrainDigest(),sliceHash,expected));
+    publicationSlices.put(k,new ChunkPublicationLedger.Slice(k,worldPlan,pin.terrainDigest(),sliceHash,expected));
     observations.put(k,Observation.absent());
    }
-   scheduler=new DirectGenerationScheduler(journal,k->List.copyOf(publicationSlices.values()),k->observations.getOrDefault(k,new Observation(ActualStatus.UNKNOWN,null)),targets.size());
-   var admitted=scheduler.prepare(publicationSlices.keySet().iterator().next());
-   if(admitted.reserved().size()!=targets.size()||!admitted.alreadyPublished().isEmpty())throw new IllegalStateException("not all planned fresh write claims");
-   getLogger().info("DIRECT RC6 LEDGER reserved "+admitted.reserved().size()+" planned chunks; no generation requested");
+   var admitted=scheduler.prepare(k);
+   if(!admitted.reserved().equals(Set.of(k))||!admitted.alreadyPublished().isEmpty())
+     throw new IllegalStateException("no single fresh native generation claim");
+   getLogger().info("DIRECT RC6 LAZY CLAIM "+c.x+","+c.z);
   }
   void verify(org.bukkit.Chunk chunk)throws Exception{
     Chunk c=new Chunk(chunk.getX(),chunk.getZ());Key k=journalKey(c);
@@ -126,6 +139,7 @@ public final class DirectRC6 extends JavaPlugin implements Listener {
   void check(WorldInfo i){if(!name.equals(i.getName())||i.getSeed()!=seed||i.getEnvironment()!=World.Environment.NORMAL)throw new IllegalStateException("outside pinned scratch world");}
   Chunk key(int x,int z){return new Chunk(Math.floorDiv(x,16),Math.floorDiv(z,16));}
   boolean replay(WorldInfo i,int x,int z){check(i);return chunks.containsKey(new Chunk(x,z));}
+  @Override public Location getFixedSpawnLocation(World world,Random random){return new Location(world,0.5,90,0.5);}
   @Override public boolean shouldGenerateNoise(WorldInfo i,Random r,int x,int z){return !replay(i,x,z);}
   @Override public boolean shouldGenerateSurface(WorldInfo i,Random r,int x,int z){return !replay(i,x,z);}
   @Override public boolean shouldGenerateCaves(WorldInfo i,Random r,int x,int z){return !replay(i,x,z);}
@@ -136,7 +150,7 @@ public final class DirectRC6 extends JavaPlugin implements Listener {
   String nativeState(Chunk c,int x,int y,int z){return chunks.get(c).sections.get(Math.floorDiv(y,16)+4).block[x+16*z+256*Math.floorMod(y,16)];}
   Image image(Chunk c){return images.computeIfAbsent(c,cl->{
     String[] a=baseImage(cl);var authored=new BitSet(a.length);var s=slice(cl);
-    String kind=targets.get(cl);if(kind==null)return new Image(a,authored,s);if(s.columns().size()!=256)throw new IllegalStateException("selected target must have full owned grade");
+    String kind=targets.get(cl);if(kind==null)return new Image(a,a,authored,s);if(s.columns().size()!=256)throw new IllegalStateException("selected target must have full owned grade");
     for(var en:s.columns().entrySet()){
      int col=en.getKey(),x=col%16,z=col/16;var target=en.getValue();int y=target.groundY();var donor=chunks.get(cl).ground[col];
      int support=y-4,min=Math.max(-62,y-128);while(support>=min&&!(geo(nativeState(cl,x,support,z))&&geo(nativeState(cl,x,support-1,z))&&geo(nativeState(cl,x,support-2,z))))support--;
@@ -154,9 +168,10 @@ public final class DirectRC6 extends JavaPlugin implements Listener {
      a[idx(x,y,z)]=cap;
      for(int yy=y+1;yy<=319;yy++)a[idx(x,yy,z)]=yy<=water?"minecraft:water[level=0]":"minecraft:air";
     }
+    String[] terrain=a.clone();
     for(var op:s.operations())for(int y=op.y0();y<=op.y1();y++)for(int z=op.z0();z<=op.z1();z++)for(int x=op.x0();x<=op.x1();x++){int j=idx(x,y,z);a[j]=op.state();authored.set(j,authoredFlora(op.state()));}
     for(var tile:s.blockEntities()){int ix=idx(Math.floorMod(tile.x(),16),tile.y(),Math.floorMod(tile.z(),16));if(!Bukkit.createBlockData(a[ix]).equals(Bukkit.createBlockData(tile.blockState())))throw new IllegalStateException("typed final mismatch");}
-    return new Image(a,authored,s);
+    return new Image(terrain,a,authored,s);
   });}
   @Override public Pin pin(){return pin;}
   @Override public int minY(){return -64;}
@@ -194,7 +209,12 @@ public final class DirectRC6 extends JavaPlugin implements Listener {
    Image im=image(c);Output o=output(c);String[] states=o.states;BitSet phase=o.phase;int analytic=o.analytic;Set<String> accepted=o.accepted;
    int cx=c.x,cz=c.z;
    var blockCache=new HashMap<String,BlockData>();
-   for(int j=0;j<states.length;j++)if(!phase.get(j)&&!states[j].equals("minecraft:air"))data.setBlock(j%16,j/256-64,j/16%16,blockCache.computeIfAbsent(states[j],Bukkit::createBlockData));
+   // Phase 1: final terrain, computed before any structure placement.
+   for(int j=0;j<states.length;j++)if(!im.terrain[j].equals("minecraft:air"))
+    data.setBlock(j%16,j/256-64,j/16%16,blockCache.computeIfAbsent(im.terrain[j],Bukkit::createBlockData));
+   // Phase 2: emit only confirmed non-ecology structure deltas; air carving is explicit.
+   for(int j=0;j<states.length;j++)if(!phase.get(j)&&!states[j].equals(im.terrain[j]))
+    data.setBlock(j%16,j/256-64,j/16%16,blockCache.computeIfAbsent(states[j],Bukkit::createBlockData));
    for(int j=phase.nextSetBit(0);j>=0;j=phase.nextSetBit(j+1))data.setBlock(j%16,j/256-64,j/16%16,blockCache.computeIfAbsent(states[j],Bukkit::createBlockData));
    if(targets.containsKey(c)){
     export(c,states,phase,analytic,accepted);
@@ -204,7 +224,7 @@ public final class DirectRC6 extends JavaPlugin implements Listener {
   @Override public void generateNoise(WorldInfo i,Random ignored,int cx,int cz,ChunkData data){
    check(i);Chunk c=new Chunk(cx,cz);if(!chunks.containsKey(c))return;
    if(!targets.containsKey(c)){emit(c,data);return;}
-   try{scheduler.writeTerrainAndFeatures(journalKey(c),ignoredSlice->emit(c,data));}
+   try{prepareChunk(c);scheduler.writeTerrainAndFeatures(journalKey(c),ignoredSlice->emit(c,data));}
    catch(Exception failure){throw new IllegalStateException("unqualified direct terrain write",failure);}
   }
   String outputBiome(Chunk c,int x,int y,int z){int q=x/4+4*(z/4);
