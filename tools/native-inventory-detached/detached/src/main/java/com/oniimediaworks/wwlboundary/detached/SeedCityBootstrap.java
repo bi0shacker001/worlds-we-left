@@ -1,0 +1,110 @@
+package com.oniimediaworks.wwlboundary.detached;
+
+import com.google.gson.*;
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import org.bukkit.craftbukkit.CraftWorld;
+import org.bukkit.plugin.java.JavaPlugin;
+
+/** Production bootstrap: actual world seed -> unsaved terrain survey -> regional plan.
+ * Only this service creates the local plan. Restart uses the world-owned plan
+ * (not an external acceptance certificate) so already-played geometry stays immutable.
+ */
+final class SeedCityBootstrap {
+ record Result(NativeCityPlan plan,int x,int y,int z){}
+ static void need(boolean c,String m){if(!c)throw new IllegalStateException(m);}
+ static Result result(Path file,long seed)throws Exception{
+  var plan=new NativeCityPlan(file,false);
+  need(plan.seed==seed,"generated plan does not match actual world seed");
+  var doc=JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+  var spawn=doc.getAsJsonArray("spawn");
+  need(spawn!=null&&spawn.size()==3,"city planner must reserve valid spawn");
+  int x=spawn.get(0).getAsInt(),y=spawn.get(1).getAsInt(),z=spawn.get(2).getAsInt();
+  need(y>-63&&y<319&&plan.slices.containsKey(new NativeCityPlan.Key(x>>4,z>>4)),"spawn must be inside generated city");
+  return new Result(plan,x,y,z);
+ }
+ static void unpack(JavaPlugin plugin,Path target)throws Exception{
+  Files.createDirectories(target);
+  try(var input=Objects.requireNonNull(plugin.getResource("seed-planner/files.txt"),"bundled planner manifest absent")){
+   for(String name:new String(input.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8).split("\\R")){
+    if(name.isBlank())continue;
+    need(name.matches("[a-zA-Z0-9_]+[.]py"),"invalid planner member");
+    try(var src=Objects.requireNonNull(plugin.getResource("seed-planner/"+name),"missing planner member "+name)){
+     Files.copy(src,target.resolve(name));
+    }
+   }
+  }
+ }
+ static Map<String,Object> yaml(org.bukkit.configuration.ConfigurationSection s){
+  var m=new TreeMap<String,Object>();
+  for(String key:s.getKeys(false)){Object v=s.get(key);m.put(key,v instanceof org.bukkit.configuration.ConfigurationSection child?yaml(child):v);}
+  return m;
+ }
+ static Result prepare(JavaPlugin plugin,CraftWorld world,VirtualTerrainSource source,boolean resume)throws Exception{
+  Path cache=world.getWorldFolder().toPath().resolve("wwl-generated-city.json");
+  if(resume){
+   need(Files.isRegularFile(cache,LinkOption.NOFOLLOW_LINKS),"world-generated plan missing; restore the world-owned file from backup, never overwrite existing chunks");
+   return result(cache,world.getSeed());
+  }
+  need(world.getLoadedChunks().length==0,"seed planner must run before world chunk publication");
+  Files.createDirectories(plugin.getDataFolder().toPath());
+  Path scratch=Files.createTempDirectory(plugin.getDataFolder().toPath(),"seed-planning-");
+  Path planner=scratch.resolve("planner");unpack(plugin,planner);
+  var c=plugin.getConfig();
+  Path settings=scratch.resolve("settings.json");
+  var section=c.getConfigurationSection("city.planner");
+  Files.writeString(settings,new Gson().toJson(section==null?Map.of():yaml(section)));
+  int cx=c.getInt("city.site-center-x",0),cz=c.getInt("city.site-center-z",0);
+  int width=c.getInt("city.survey-width",1024),depth=c.getInt("city.survey-depth",1024);
+  int attempts=c.getInt("city.site-attempts",4);
+  need(width>=640&&width<=1536&&depth>=640&&depth<=1536&&width%16==0&&depth%16==0&&(long)width*depth<=2_000_000L&&attempts>=1&&attempts<=12,"bounded city survey settings");
+  var candidates=new ArrayList<int[]>();candidates.add(new int[]{cx,cz});
+  var rng=new SplittableRandom(world.getSeed()^0x57574c5f63697479L);
+  var directions=new ArrayList<>(List.of(0,1,2,3));
+  Collections.shuffle(directions,new Random(rng.nextLong()));
+  for(int i=1;i<attempts;i++){
+   int ring=(i+3)/4,dir=directions.get((i-1)%4);
+   int dx=(dir==0?1:dir==1?-1:0)*ring*1536;
+   int dz=(dir==2?1:dir==3?-1:0)*ring*1536;
+   candidates.add(new int[]{cx+dx,cz+dz});
+  }
+  List<String> refusals=new ArrayList<>();
+  for(int i=0;i<candidates.size();i++){
+   int[] pt=candidates.get(i);int x0=Math.floorDiv(pt[0]-width/2,16)*16,z0=Math.floorDiv(pt[1]-depth/2,16)*16;
+   Path survey=scratch.resolve("survey-"+i+".json"),output=scratch.resolve("plan-"+i);
+   plugin.getLogger().info("WWL seed "+world.getSeed()+" planning virtual survey "+(i+1)+"/"+attempts+" around "+pt[0]+","+pt[1]+"; no world chunks created");
+   try{
+    NativeSeedProfile.write(source,survey,x0,x0+width-1,z0,z0+depth-1);
+    var process=new ProcessBuilder("python3","-B",planner.resolve("seed_city_runtime.py").toString(),"--profile",survey.toString(),"--out",output.toString(),"--settings",settings.toString())
+       .redirectErrorStream(true).redirectOutput(scratch.resolve("planner-"+i+".log").toFile()).start();
+    if(!process.waitFor(20,TimeUnit.MINUTES)){process.destroyForcibly();throw new IOException("planner timed out");}
+    need(process.exitValue()==0,"planner declined native candidate; see "+scratch.resolve("planner-"+i+".log").getFileName());
+    Path planFile=output.resolve("city-plan.json");var generated=result(planFile,world.getSeed());
+    // Resolve terrain and structure in memory, including all lateral support.
+    // We never create tickets, write region records, or render physical chunks.
+    // The ordinary generator resolves each requested slice again as needed.
+    var supports=new ArrayList<NativeCityPlan.Support>();
+    var ordered=new ArrayList<>(generated.plan.slices.keySet());
+    ordered.sort(Comparator.comparingInt(NativeCityPlan.Key::x).thenComparingInt(NativeCityPlan.Key::z));
+    for(var key:ordered){
+     var entry=generated.plan.resolve(source,key);
+     supports.addAll(entry.support());
+    }
+    String proof=NativeCityPlan.verifySupport(supports,source);
+    var start=generated.plan.resolve(source,new NativeCityPlan.Key(generated.x>>4,generated.z>>4));
+    var blocks=start.output().blocks();int lx=generated.x&15,lz=generated.z&15;
+    need(NativeCityPlan.air(blocks.get(NativeCityPlan.idx(lx,generated.y,lz)))&&NativeCityPlan.air(blocks.get(NativeCityPlan.idx(lx,generated.y+1,lz)))&&NativeCityPlan.solid(blocks.get(NativeCityPlan.idx(lx,generated.y-1,lz))),"spawn clearance/support failed");
+    Path temp=Files.createTempFile(cache.getParent(),"wwl-city-", ".json");
+    try{Files.copy(planFile,temp,StandardCopyOption.REPLACE_EXISTING);Files.move(temp,cache,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}finally{Files.deleteIfExists(temp);}
+    plugin.getLogger().info("WWL seed planner confirmed "+ordered.size()+" lazy slices; "+proof);
+    return generated;
+   }catch(InterruptedException ex){Thread.currentThread().interrupt();throw ex;}catch(Exception ex){
+    refusals.add("candidate "+i+": "+ex.getMessage());
+    plugin.getLogger().warning("WWL seed candidate declined before physical world writes: "+ex.getMessage());
+   }
+  }
+  throw new IllegalStateException("No valid regional city from "+attempts+" deterministic candidates: "+refusals);
+ }
+}

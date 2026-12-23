@@ -17,6 +17,10 @@ with zipfile.ZipFile(p,'w',zipfile.ZIP_DEFLATED) as z:
   for f in sorted(base.rglob('*')):
    if f.is_file():
     i=zipfile.ZipInfo(f.relative_to(base).as_posix(),(1980,1,1,0,0,0));i.compress_type=zipfile.ZIP_DEFLATED;z.writestr(i,f.read_bytes())
+ planner=pathlib.Path('../city-source')
+ files=sorted(p for p in planner.glob('*.py') if p.is_file())
+ z.writestr('seed-planner/files.txt','\n'.join(p.name for p in files)+'\n')
+ for f in files:z.write(f,'seed-planner/'+f.name)
  z.writestr('META-INF/MANIFEST.MF','Manifest-Version: 1.0\r\npaperweight-mappings-namespace: mojang\r\n\r\n')
 print(p,hashlib.sha256(p.read_bytes()).hexdigest())
 PY

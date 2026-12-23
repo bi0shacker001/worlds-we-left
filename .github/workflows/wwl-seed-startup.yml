@@ -1,0 +1,39 @@
+name: WWL seed-only startup and actual native player exploration
+on:
+  push:
+    branches: [ci/wwl-seed-startup]
+permissions:
+  contents: read
+jobs:
+  actual:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [42, 123, 8675309]
+    timeout-minutes: 120
+    env:
+      WWL_DESIGNATED_BUILD: '1'
+      WWL_NATIVE_PROBE: player
+      WWL_SEED: ${{ matrix.seed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compile exact native engine and planner
+        run: bash tools/native-inventory-detached/ci-build.sh
+      - name: Actual seed-derived native city and lazy player admission
+        run: python3 tools/native-inventory-detached/engine-seed-player-ci.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WWL-seed-engine-${{ matrix.seed }}
+          retention-days: 14
+          if-no-files-found: error
+          path: ${{ env.WWL_NATIVE_OUTPUT }}/city-player-artifact/

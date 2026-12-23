@@ -1,5 +1,5 @@
 name: WWLNativeCityEngine
-version: 0.1.0-alpha.2
+version: 0.1.0-alpha.3
 main: com.oniimediaworks.wwlboundary.detached.NativeCityEngine
 api-version: '1.21'
 load: STARTUP
