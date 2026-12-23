@@ -78,7 +78,7 @@ public final class Guard {
    upgradeClass=Class.forName("net.minecraft.world.level.chunk.UpgradeData",false,l);
    requirePin(upgradeClass,upgradeClass.getName(),"9293dc81bd2db3c23575aae6424c39b67f785cd64726b277bb1083262131a200");
    Class<?> fixers=Class.forName(upgradeClass.getName()+"$BlockFixers",false,l);
-   requirePin(fixers,fixers.getName(),"a8b3fb81973ac59642a7e73a47f1c29ee52aa59edc90db4977d9db5cc3b64c");
+   requirePin(fixers,fixers.getName(),"a8b3fb81973ac59642a7e73a47f1c29ee52aa59edc90db4977d9db5cc3b6b64c");
    leavesClass=Class.forName(fixers.getName()+"$4",false,l);
    requirePin(leavesClass,leavesClass.getName(),"343a28a9d84c3102e1c0d4cb9c55bdecec7934da38e6736185462762c9724aab");
    Class<?> fixerInterface=Class.forName(upgradeClass.getName()+"$BlockFixer",false,l);
