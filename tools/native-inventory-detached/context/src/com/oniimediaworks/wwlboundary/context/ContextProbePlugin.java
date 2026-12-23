@@ -16,7 +16,7 @@ import java.util.concurrent.*;
 /** Isolated virtual proof: no old or target physical chunk requests. */
 public final class ContextProbePlugin extends JavaPlugin {
  private static final String NAME="wwl-context-scratch";
- private static final int[][] CANDIDATES={{-32,31},{-21,22},{80,64},{120,64},{128,72},{184,88},{192,96},{248,72}};
+ private static final int[][] CANDIDATES={{-32,31},{-21,22},{200,120},{208,104},{184,216},{256,216},{216,112},{192,80},{208,240},{88,128},{64,152},{96,160},{224,96},{216,96},{64,184},{216,232},{120,112},{232,232},{232,104},{232,216},{136,160},{72,176},{184,248},{248,72},{88,200},{104,200},{168,216},{72,104},{232,96},{184,88},{120,192},{112,120},{240,216},{72,216},{88,224},{176,232},{80,64},{88,248},{248,240},{224,104},{96,192},{136,232},{88,104},{128,160},{216,216},{192,96},{88,120},{232,208},{152,256},{200,88}};
  private final ExecutorService worker=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"wwl-context-detached-proof");t.setDaemon(true);return t;});
  private boolean once;
  @Override public org.bukkit.generator.ChunkGenerator getDefaultWorldGenerator(String name,String id){
@@ -58,6 +58,8 @@ public final class ContextProbePlugin extends JavaPlugin {
       // Test target dry surface first; skip obviously ineligible locations
       // before sampling all eight expensive virtual neighbors.
       ContextPlan.profile(t);
+      // Public scout candidate qualification checks old native center before eight old neighbors.
+      var oldCenter=ContextPlan.capture(oldSource,x,z);ContextPlan.profile(oldCenter);
       var neighbors=new ArrayList<ContextPlan.NeighborCapture>();
       for(var side:BoundaryConditioner.Side.values()){
        var c=ContextPlan.capture(oldSource,x+side.dx,z+side.dz);
@@ -69,6 +71,10 @@ public final class ContextProbePlugin extends JavaPlugin {
       Collections.reverse(neighbors);
       var b=ContextPlan.plan(t,neighbors);
       if(!a.equals(b)||a.writeAuthorized())throw new IllegalStateException("repeat/reverse plan mismatch");
+      var missing=new ArrayList<>(neighbors);var q=missing.get(0);missing.set(0,new ContextPlan.NeighborCapture(q.side(),ExteriorAudit.Availability.UNAVAILABLE,null));
+      try{ContextPlan.plan(t,missing);throw new IllegalStateException("unknown authority accepted");}catch(IllegalArgumentException expected){}
+      var wrong=new ArrayList<>(neighbors);var v=wrong.get(0);wrong.set(0,new ContextPlan.NeighborCapture(v.side(),ExteriorAudit.Availability.CAPTURED,t));
+      try{ContextPlan.plan(t,wrong);throw new IllegalStateException("wrong native seed/coords accepted");}catch(IllegalArgumentException expected){}
       winner=a;break;
      }catch(IllegalArgumentException ex){failures.add(x+","+z+": "+ex.getMessage());}
     }

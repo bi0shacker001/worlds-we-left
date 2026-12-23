@@ -87,7 +87,7 @@ elif mode=='profile':
  assert len(profiles)==sum(map(len,groups))
  print('Actual detached profile PASS, exact target cold-region equality across analytic sampling; dry eligibility separately reported')
 elif mode=='context':
- targets=[(-32,31),(-21,22),(80,64),(120,64),(128,72),(184,88),(192,96),(248,72)]
+ targets=[[-32,31],[-21,22],[200,120],[208,104],[184,216],[256,216],[216,112],[192,80],[208,240],[88,128],[64,152],[96,160],[224,96],[216,96],[64,184],[216,232],[120,112],[232,232],[232,104],[232,216],[136,160],[72,176],[184,248],[248,72],[88,200],[104,200],[168,216],[72,104],[232,96],[184,88],[120,192],[112,120],[240,216],[72,216],[88,224],[176,232],[80,64],[88,248],[248,240],[224,104],[96,192],[136,232],[88,104],[128,160],[216,216],[192,96],[88,120],[232,208],[152,256],[200,88]]
  profile_targets=list({(x+dx,z+dz) for x,z in targets for dx in range(-1,2) for dz in range(-1,2)})
  runtime,logs=run('native-context',commands=[('wwlcontext','WWL_CONTEXT_NATIVE_VIRTUAL_PASS')])
  doc=json.loads((runtime/'plugins/WWLContextVirtualProof/context-virtual-proof.json').read_bytes())

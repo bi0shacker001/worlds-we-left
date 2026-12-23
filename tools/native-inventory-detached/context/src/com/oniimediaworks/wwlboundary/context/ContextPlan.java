@@ -11,10 +11,13 @@ import static com.oniimediaworks.wwlboundary.ExteriorAudit.*;
 public final class ContextPlan {
  public static final long OLD_SEED=42L,TARGET_SEED=20261223L;
  public static final String REGISTRY="063653af24cad54635f980cd3c3584626d7d0d41728363dd33f6a4683a41915d";
- static final Set<String> SIMPLE=Set.of("minecraft:stone","minecraft:dirt","minecraft:grass_block[snowy=false]","minecraft:grass_block[snowy=true]","minecraft:coarse_dirt","minecraft:podzol[snowy=false]","minecraft:podzol[snowy=true]","minecraft:deepslate[axis=y]","minecraft:granite","minecraft:diorite","minecraft:andesite","minecraft:tuff");
+ static final Set<String> SIMPLE=Set.of("minecraft:stone","minecraft:dirt","minecraft:grass_block[snowy=false]","minecraft:grass_block[snowy=true]","minecraft:coarse_dirt","minecraft:podzol[snowy=false]","minecraft:podzol[snowy=true]","minecraft:deepslate[axis=y]","minecraft:deepslate[axis=x]","minecraft:deepslate[axis=z]","minecraft:mycelium[snowy=false]","minecraft:mycelium[snowy=true]","minecraft:rooted_dirt","minecraft:calcite","minecraft:granite","minecraft:diorite","minecraft:andesite","minecraft:tuff");
  static final Set<String> AIR=Set.of("minecraft:air","minecraft:cave_air");
- static final Set<String> GEO=Set.of("bedrock","stone","dirt","grass_block","coarse_dirt","podzol","deepslate","granite","diorite","andesite","tuff","sand","sandstone","red_sand","red_sandstone","gravel","clay","calcite","dripstone_block","mud","rooted_dirt","snow_block");
- public record Capture(long originalSeed,int cx,int cz,String originalNativeDigest,DetachedTerrain.Snapshot nativeSections){}
+ static final Set<String> GEO=Set.of("bedrock","stone","dirt","grass_block","coarse_dirt","podzol","mycelium","deepslate","granite","diorite","andesite","tuff","sand","sandstone","red_sand","red_sandstone","gravel","clay","calcite","dripstone_block","mud","rooted_dirt","snow_block");
+ public enum SourceProvenance { DETACHED_NATIVE_PREFEATURE_STRUCTURE_DISABLED }
+ public record Capture(long originalSeed,int cx,int cz,String originalNativeDigest,String registryDigest,SourceProvenance provenance,DetachedTerrain.Snapshot nativeSections){
+  public Capture{require(originalNativeDigest.matches("[a-f0-9]{64}")&&REGISTRY.equals(registryDigest)&&provenance==SourceProvenance.DETACHED_NATIVE_PREFEATURE_STRUCTURE_DISABLED,"unqualified original source provenance");}
+ }
  public record NeighborCapture(BoundaryConditioner.Side side,Availability availability,Capture capture){
   public NeighborCapture{if((availability==Availability.CAPTURED)!=(capture!=null))throw new IllegalArgumentException("explicit captured/absent/unavailable");}
  }
@@ -30,7 +33,7 @@ public final class ContextPlan {
   // Original digest includes native source seed/settings/registry/coordinates, actual
   // block/biome arrays, marks and carver evidence. Copy nested immutable values.
   var copy=new DetachedTerrain.Snapshot(List.copyOf(n.blocks()),List.copyOf(n.biomes()),n.postprocess().stream().map(List::copyOf).toList(),List.copyOf(n.airCarvingMask()),n.blockTicks(),n.fluidTicks(),n.nativeBlockEntities(),n.nativeEntities());
-  return new Capture(source.identity().seed(),cx,cz,e.digest(),copy);
+  return new Capture(source.identity().seed(),cx,cz,e.digest(),source.identity().registryDigest(),SourceProvenance.DETACHED_NATIVE_PREFEATURE_STRUCTURE_DISABLED,copy);
  }
  static int idx(int x,int y,int z){return x+16*z+256*(y+64);}
  static String at(Capture c,int x,int y,int z){return c.nativeSections.blocks().get(idx(x,y,z));}
@@ -55,7 +58,7 @@ public final class ContextPlan {
   for(int y=319;y>=-61;y--){
    String a=at(c,x,y,z);if(AIR.contains(a))continue;
    // Surface proof uses only known dry top, exact coherent foundation.
-   if(!SIMPLE.contains(a)||!SIMPLE.contains(at(c,x,y-1,z))||!SIMPLE.contains(at(c,x,y-2,z)))throw new IllegalArgumentException("unsupported dry surface column at "+x+","+z+" "+a);
+   if(!SIMPLE.contains(a)||!SIMPLE.contains(at(c,x,y-1,z))||!SIMPLE.contains(at(c,x,y-2,z)))throw new IllegalArgumentException("unsupported dry surface column at "+x+","+z+" "+a+" below="+at(c,x,y-1,z)+","+at(c,x,y-2,z));
    return y;
   }throw new IllegalArgumentException("no ground");
  }
@@ -68,7 +71,7 @@ public final class ContextPlan {
   try{
    var d=MessageDigest.getInstance("SHA-256");
    java.util.function.Consumer<String> add=v->{byte[] b=v.getBytes(StandardCharsets.UTF_8);d.update(java.nio.ByteBuffer.allocate(4).putInt(b.length).array());d.update(b);};
-   add.accept(c.originalSeed+"|"+c.cx+","+c.cz+"|"+c.originalNativeDigest);
+   add.accept(c.originalSeed+"|"+c.cx+","+c.cz+"|"+c.originalNativeDigest+"|"+c.registryDigest+"|"+c.provenance);
    c.nativeSections.blocks().forEach(add);c.nativeSections.biomes().forEach(add);
    c.nativeSections.postprocess().forEach(v->{add.accept(Integer.toString(v.size()));v.forEach(m->add.accept(Integer.toString(m)));});
    c.nativeSections.airCarvingMask().forEach(m->add.accept(Long.toString(m)));
@@ -79,17 +82,14 @@ public final class ContextPlan {
  public static Result plan(Capture target,List<NeighborCapture> neighbors){
   require(target.originalSeed==TARGET_SEED&&neighbors.size()==8,"actual target and all eight decisions");
   var old=new EnumMap<BoundaryConditioner.Side,NeighborCapture>(BoundaryConditioner.Side.class);var pins=new ArrayList<String>();
-  for(var n:neighbors){require(n.availability!=Availability.UNAVAILABLE&&old.put(n.side,n)==null,"unknown/duplicate authority");
+  for(var n:neighbors){require(n.availability==Availability.CAPTURED&&old.put(n.side,n)==null,"this fixture requires eight exact captured authorities; absence/unavailable cannot be assumed");
    if(n.capture!=null)require(n.capture.originalSeed==OLD_SEED&&n.capture.cx==target.cx+n.side.dx&&n.capture.cz==target.cz+n.side.dz,"wrong original source seed or coordinate");
-   // Confirmed absence is allowed only if explicit original evidence says so;
-   // this bounded fixture uses eight actual captured virtual old snapshots.
-   pins.add(n.side.name()+"="+(n.capture==null?"CONFIRMED_ABSENT_VIRTUAL_FIXTURE":fingerprint(n.capture)));
+   pins.add(n.side.name()+"="+fingerprint(n.capture));
   }pins.sort(String::compareTo);
   var targetPin=new Pin(new UUID(0,20261223),TARGET_SEED,"exact-detached-Paper133-virtual-boundary",sha(REGISTRY+target.originalNativeDigest+pins));
   var id=new BoundaryConditioner.Identity(targetPin.world(),TARGET_SEED,targetPin.rulesDigest());
   var bc=new BoundaryConditioner.Chunk(target.cx,target.cz);var hs=new ArrayList<BoundaryConditioner.Neighbor>();var vs=new ArrayList<Neighbor>();
   var originalHashes=new ArrayList<String>();for(var n:old.values()){
-   if(n.capture==null){hs.add(new BoundaryConditioner.Neighbor(id,bc.offset(n.side),n.side,BoundaryConditioner.Presence.ABSENT,List.of(),List.of(),"",false,null));vs.add(new Neighbor(n.side.dx,n.side.dz,Availability.CONFIRMED_ABSENT,null));continue;}
    List<Integer> h=edge(n.capture,n.side);originalHashes.add(fingerprint(n.capture));
    // Density/protection/player provenance unavailable in virtual fixture; do not claim fullEvidence3D.
    hs.add(new BoundaryConditioner.Neighbor(id,bc.offset(n.side),n.side,BoundaryConditioner.Presence.EXISTING,h,List.of(),BoundaryConditioner.digestProfile(h,List.of()),true,null));

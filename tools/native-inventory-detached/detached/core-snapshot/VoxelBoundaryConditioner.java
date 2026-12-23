@@ -17,7 +17,7 @@ public final class VoxelBoundaryConditioner {
                     String donorDigest,List<String> neighborDigests){
   public Plan{edits=List.copyOf(edits);neighborDigests=List.copyOf(neighborDigests);}
  }
- private static final Set<String> SOLID=Set.of("minecraft:stone","minecraft:deepslate","minecraft:granite","minecraft:diorite","minecraft:andesite","minecraft:tuff");
+ private static final Set<String> SOLID=Set.of("minecraft:stone","minecraft:deepslate","minecraft:deepslate[axis=x]","minecraft:deepslate[axis=y]","minecraft:deepslate[axis=z]","minecraft:granite","minecraft:diorite","minecraft:andesite","minecraft:tuff");
  private static final Set<String> AIR=Set.of("minecraft:air","minecraft:cave_air");
  private static final int[][] D6={{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
  private static boolean qualified(Cell c){return !c.structureEvidence()&&(SOLID.contains(c.canonicalState())||AIR.contains(c.canonicalState()));}
