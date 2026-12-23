@@ -1,0 +1,22 @@
+name: WWL exact Youer df081656 native platform capability
+on:
+  push:
+    branches: [ci/youer-native-contract-exact]
+permissions:
+  contents: read
+jobs:
+  actual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      WWL_DESIGNATED_BUILD: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: bash tools/youer-native-contract/build-ci.sh
+      - run: python3 tools/youer-native-contract/run.py

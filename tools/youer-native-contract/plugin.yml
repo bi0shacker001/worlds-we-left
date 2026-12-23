@@ -1,0 +1,8 @@
+name: WWLYouerNativeContractProbe
+version: 0.1.0
+main: com.oniimediaworks.wwl.youertest.YouerNativeContractProbe
+api-version: '1.21'
+load: STARTUP
+commands:
+  wwlyouerprobe:
+    description: isolated exact native capability probe
