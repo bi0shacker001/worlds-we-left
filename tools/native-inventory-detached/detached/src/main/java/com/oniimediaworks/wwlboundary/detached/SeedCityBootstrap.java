@@ -96,7 +96,12 @@ final class SeedCityBootstrap {
     var process=new ProcessBuilder("python3","-B",planner.resolve("seed_city_runtime.py").toString(),"--profile",survey.toString(),"--out",output.toString(),"--settings",settings.toString())
        .redirectErrorStream(true).redirectOutput(scratch.resolve("planner-"+i+".log").toFile()).start();
     if(!process.waitFor(20,TimeUnit.MINUTES)){process.destroyForcibly();throw new IOException("planner timed out");}
-    need(process.exitValue()==0,"planner declined native candidate; see "+scratch.resolve("planner-"+i+".log").getFileName());
+    if(process.exitValue()!=0){
+     Path log=scratch.resolve("planner-"+i+".log");
+     var lines=Files.readAllLines(log);
+     String details=String.join(" | ",lines.subList(Math.max(0,lines.size()-8),lines.size()));
+     throw new IllegalStateException("planner declined native candidate: "+details);
+    }
     Path planFile=output.resolve("city-plan.json");var generated=result(planFile,world.getSeed());
     // Resolve terrain and structure in memory, including all lateral support.
     // We never create tickets, write region records, or render physical chunks.

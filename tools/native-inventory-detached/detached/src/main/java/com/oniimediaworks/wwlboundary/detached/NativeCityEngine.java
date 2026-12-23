@@ -31,7 +31,7 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
  private volatile VirtualTerrainSource source;
  private volatile ChunkPublicationLedger ledger;
  private volatile ServerLevel level;
- private volatile boolean ready;
+ private volatile boolean ready, initialized;
  private volatile AutoCloseable registration;
  private final ConcurrentMap<NativeCityPlan.Key,ChunkPublicationLedger.Record> reservations=new ConcurrentHashMap<>();
  private final ConcurrentMap<NativeCityPlan.Key,DetachedTerrain.Snapshot> emitted=new ConcurrentHashMap<>();
@@ -103,19 +103,19 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
   if(Boolean.getBoolean("wwl.engine.loopback-ci")&&System.getProperty("wwl.engine.acceptance.sha256")!=null)readExactInputs(name);
   else {worldName=name;trial=Boolean.getBoolean("wwl.engine.loopback-ci")&&"true".equals(System.getenv("GITHUB_ACTIONS"));}
   return new ChunkGenerator(){
-   @Override public Location getFixedSpawnLocation(World w,Random r){need(ready,"seed plan not ready");return trial&&Boolean.getBoolean("wwl.engine.staging-spawn")?new Location(w,0.5,100,0.5):new Location(w,sx+0.5,sy,sz+0.5);}
-   @Override public boolean shouldGenerateNoise(WorldInfo i,Random r,int x,int z){need(ready,"seed plan not ready");return !managed(x,z);}
-   @Override public boolean shouldGenerateSurface(WorldInfo i,Random r,int x,int z){need(ready,"seed plan not ready");return !managed(x,z);}
-   @Override public boolean shouldGenerateCaves(WorldInfo i,Random r,int x,int z){need(ready,"seed plan not ready");return !managed(x,z);}
+   @Override public Location getFixedSpawnLocation(World w,Random r){need(initialized,"seed plan not ready");return trial&&Boolean.getBoolean("wwl.engine.staging-spawn")?new Location(w,0.5,100,0.5):new Location(w,sx+0.5,sy,sz+0.5);}
+   @Override public boolean shouldGenerateNoise(WorldInfo i,Random r,int x,int z){need(initialized,"seed plan not ready");return !managed(x,z);}
+   @Override public boolean shouldGenerateSurface(WorldInfo i,Random r,int x,int z){need(initialized,"seed plan not ready");return !managed(x,z);}
+   @Override public boolean shouldGenerateCaves(WorldInfo i,Random r,int x,int z){need(initialized,"seed plan not ready");return !managed(x,z);}
    // FEATURES writes within a one-chunk halo. Keep whole origins outside
    // the owner buffer, increasing their density through the next three rings.
-   @Override public boolean shouldGenerateDecorations(WorldInfo i,Random r,int x,int z){need(ready,"seed plan not ready");return nativeOrigin(x,z);}
+   @Override public boolean shouldGenerateDecorations(WorldInfo i,Random r,int x,int z){need(initialized,"seed plan not ready");return nativeOrigin(x,z);}
    @Override public boolean shouldGenerateStructures(WorldInfo i,Random r,int x,int z){return false;}
-   @Override public boolean shouldGenerateMobs(WorldInfo i,Random r,int x,int z){need(ready,"seed plan not ready");return !managed(x,z);}
+   @Override public boolean shouldGenerateMobs(WorldInfo i,Random r,int x,int z){need(initialized,"seed plan not ready");return !managed(x,z);}
    @Override public void generateNoise(WorldInfo i,Random r,int x,int z,ChunkData d){
     if(!managed(x,z))return;var k=new NativeCityPlan.Key(x,z);
     try{
-     need(ready&&!failed.contains(k)&&i.getSeed()==plan.seed&&d instanceof CraftChunkData,"unready native engine");
+     need(initialized&&!failed.contains(k)&&i.getSeed()==plan.seed&&d instanceof CraftChunkData,"unready native engine");
      var e=plan.resolve(source,k);var pin=pins.computeIfAbsent(k,key->pin(key,e));
      need(e.pin().equals(pin.source)&&NativeCityPlan.semanticDigest(x,z,e.output()).equals(pin.blocks)&&e.output().postprocess().stream().mapToInt(List::size).sum()==pin.marks,"on-demand native source/qualified slice changed");
      if((sx>>4)==x&&(sz>>4)==z){
@@ -183,7 +183,7 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
    },(x,z)->managed(x,z)&&!committed.contains(new NativeCityPlan.Key(x,z)),
    (x,z)->committed.contains(new NativeCityPlan.Key(x,z)),(x,z)->!managed(x,z)||committed.contains(new NativeCityPlan.Key(x,z)),LevelChunk.class,this::qualifyNativeIntents);
    FullCapBridge.arm(level,k->managed((int)k,(int)(k>>>32)),k->committed.contains(new NativeCityPlan.Key((int)k,(int)(k>>>32))));
-   ready=true;
+   initialized=true;ready=true;
    getServer().getScheduler().runTaskTimer(this,this::publish,1L,1L);
    getLogger().info("WWL ENGINE lazy normal generation ready; no physical regional pregen; planned "+plan.slices.size()+" city slices; whole native decoration origins with one-chunk safety halo and density gradient");
   }catch(Exception|LinkageError ex){ready=false;getLogger().log(java.util.logging.Level.SEVERE,"WWL ENGINE startup failed closed",ex);getServer().shutdown();throw new IllegalStateException(ex);}
