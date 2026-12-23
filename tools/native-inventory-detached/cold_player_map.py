@@ -57,5 +57,5 @@ def verify_cold(world,expected,seed):
  assert len(top)==2 and len(semantics)==3
  print('Cold exact full semantic hashes after actual client publication and later exploration:',semantics)
  return {'schema_version':1,'world_seed':seed,'profile_bounds':[-336,-305,352,367],
-  'top_block_map_provenance':'Actual cold FULL public WWL two-chunk fixture, nonzero terrain grade, confirmed pavilion and spruce, player-view generated; not full Firstlight city',
+  'top_block_map_provenance':'Actual cold FULL public WWL two-chunk fixture, nonzero terrain grade, confirmed pavilion and native registered spruce with exact retained leaf tick group, player-view generated; not full Firstlight city',
   'snapshot_sha256':hashlib.sha256(json.dumps(semantics,sort_keys=True).encode()).hexdigest(),'sampled_columns':512,'chunks':top}

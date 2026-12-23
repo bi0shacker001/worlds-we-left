@@ -26,7 +26,9 @@ public final class NativeReferenceProbe extends JavaPlugin {
  private volatile VirtualTerrainSource virtualSource;
  private volatile boolean directMode;
  private volatile boolean integratedMode;
- private volatile boolean playerMode;
+ private volatile boolean playerMode,nativeSpruceMode;
+ private volatile NativeSpruceGroupPlan spruceGroupPlan;
+ boolean nativeSpruceMode(){return nativeSpruceMode;}
  private NativePlayerGate playerGate;
  boolean playerMode(){return playerMode;}
  private boolean isIntegratedTarget(int x,int z){return integratedMode&&z==IntegratedVirtualFixture.CZ&&(x==IntegratedVirtualFixture.AX||x==IntegratedVirtualFixture.BX);}
@@ -46,6 +48,13 @@ public final class NativeReferenceProbe extends JavaPlugin {
  private final Map<Target,String> fullInitial=new ConcurrentHashMap<>();
  private final java.util.concurrent.atomic.AtomicBoolean directBusy=new java.util.concurrent.atomic.AtomicBoolean();
  private boolean allowExactMarks;
+ private synchronized NativeSpruceGroupPlan spruceGroup(CraftWorld world){
+  if(spruceGroupPlan==null){
+   getLogger().info("WWL NATIVE GROUP reserve pair before actual sampler; prior authored ecology output discarded");
+   spruceGroupPlan=NativeSpruceGroupPlan.prepare(getOrCreateVirtualSource(world),integrated(world),getOrCreateSampler(world).configuredSpruce(),getLogger()::info);
+  }
+  return spruceGroupPlan;
+ }
  private synchronized IntegratedVirtualFixture integrated(CraftWorld world){
   if(integratedPlan==null)integratedPlan=IntegratedVirtualFixture.prepare(getOrCreateVirtualSource(world),getLogger()::info,playerMode);
   return integratedPlan;
@@ -77,8 +86,9 @@ public final class NativeReferenceProbe extends JavaPlugin {
   return virtualSource;
  }
  @Override public ChunkGenerator getDefaultWorldGenerator(String name,String id){
-  if(!NAME.equals(name)||!Set.of("detached-reference","detached-direct","detached-integrated","detached-integrated-player").contains(id)||!Boolean.getBoolean("wwl.virtual.scratch"))throw new IllegalArgumentException("explicit isolated native reference only");
-  playerMode=id.equals("detached-integrated-player");
+  if(!NAME.equals(name)||!Set.of("detached-reference","detached-direct","detached-integrated","detached-integrated-player","detached-integrated-player-spruce").contains(id)||!Boolean.getBoolean("wwl.virtual.scratch"))throw new IllegalArgumentException("explicit isolated native reference only");
+  nativeSpruceMode=id.equals("detached-integrated-player-spruce");
+  playerMode=id.equals("detached-integrated-player")||nativeSpruceMode;
   integratedMode=id.equals("detached-integrated")||playerMode;
   directMode=id.equals("detached-direct")||integratedMode;
   if(directMode){
@@ -102,9 +112,10 @@ public final class NativeReferenceProbe extends JavaPlugin {
      DetachedTerrain.Snapshot exact;
      String sourcePin;int marks,fluids;
      if(isIntegratedTarget(cx,cz)){
-      var planned=integrated(w).entry(cx,cz);
+      var effect=nativeSpruceMode?spruceGroup(w).entry(cx,cz):null;
+      var planned=effect==null?integrated(w).entry(cx,cz):effect.geometry();
       exact=planned.output();sourcePin=planned.sourceDigest()+":plan="+planned.planDigest();marks=planned.marks();fluids=planned.fluids();
-      if(playerMode)playerGate.reserve(cx,cz,sourcePin,exact);
+      if(playerMode)playerGate.reserve(cx,cz,sourcePin,exact,effect==null?null:effect.partition());
       DirectVirtualEmission.emitIntegrated(p,planned,getLogger()::info);
      }else{
       var evidence=getOrCreateVirtualSource(w).chunk(cx,cz);
@@ -125,7 +136,13 @@ public final class NativeReferenceProbe extends JavaPlugin {
       var source=Objects.requireNonNull(directEmitted.get(target),"missing analytical direct source");
       DirectVirtualEmission.transferCarverIntents(p,source);
       if(!directValidated.add(target))throw new IllegalStateException("duplicate direct cave callback");
-      if(playerMode)playerGate.carversVerified(cx,cz);
+      if(playerMode){
+       if(nativeSpruceMode&&isIntegratedTarget(cx,cz)){
+        if(!(info instanceof CraftWorld w))throw new IllegalStateException("native spruce world identity unavailable");
+        playerGate.stageLeafTicks(cx,cz,p,spruceGroup(w).entry(cx,cz));
+       }
+       playerGate.carversVerified(cx,cz);
+      }
       getLogger().info("WWL VIRTUAL DIRECT PREFEATURE PASS "+cx+","+cz+" states=98304 quarts=1536 exact marks="+source.postprocess().stream().mapToInt(List::size).sum()+" source="+directPins.get(target));
      }catch(RuntimeException|Error ex){getLogger().log(java.util.logging.Level.SEVERE,"WWL VIRTUAL DIRECT CARVERS FAILED "+target,ex);throw ex;}
      return;
@@ -160,6 +177,7 @@ public final class NativeReferenceProbe extends JavaPlugin {
  @Override public boolean onCommand(CommandSender sender,Command c,String l,String[] args){
   if(!(sender instanceof ConsoleCommandSender))return true;
   if(c.getName().equalsIgnoreCase("wwlvirtualprofile"))return profile(args);
+  if(c.getName().equalsIgnoreCase("wwlvirtualfeature"))return featureProbe(args);
   if(c.getName().equalsIgnoreCase("wwlvirtualdirect"))return directCommand(args);
   if(directMode)throw new IllegalStateException("reference command not available in direct mode");
   if(args.length==1&&args[0].equals("fingerprint")){
@@ -245,6 +263,26 @@ public final class NativeReferenceProbe extends JavaPlugin {
     });
    });
   }catch(RuntimeException|Error ex){directBusy.set(false);throw ex;}
+  return true;
+ }
+
+ private boolean featureProbe(String[] args){
+  if(args.length>1||(args.length==1&&!args[0].equals("spruce"))||playerMode)throw new IllegalArgumentException("wwlvirtualfeature [spruce] isolated analytical probe only");
+  World world=getServer().getWorld(NAME);
+  if(!(world instanceof CraftWorld w)||!Boolean.getBoolean("wwl.virtual.scratch")||w.getSeed()!=SEED||!w.getPlayers().isEmpty())
+   throw new IllegalStateException("scratch identity");
+  if(!profileBusy.compareAndSet(false,true))throw new IllegalStateException("one detached task at a time");
+  try{
+   var source=getOrCreateVirtualSource(w);boolean spruce=args.length==1;
+   var nativeFeature=spruce?null:getOrCreateSampler(w).configuredMushroom();
+   var detached=getOrCreateSampler(w);
+   var nativeTree=spruce?detached.configuredSpruce():null;
+   profileWorker.execute(()->{
+    try{if(spruce)NativeTreeFixture.run(source,nativeTree,detached,getLogger()::info);else NativeFeatureFixture.run(source,nativeFeature,getLogger()::info);}
+    catch(RuntimeException|Error ex){getLogger().log(java.util.logging.Level.SEVERE,"WWL NATIVE FEATURE FAILED",ex);}
+    finally{profileBusy.set(false);}
+   });
+  }catch(RuntimeException|Error ex){profileBusy.set(false);throw ex;}
   return true;
  }
 

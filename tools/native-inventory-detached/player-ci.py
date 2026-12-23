@@ -10,7 +10,7 @@ targets={(-21,22),(-20,22),(-32,31)}
 (runtime/'eula.txt').write_text('eula=true\n')
 (runtime/'server.properties').write_text(f'level-name=wwl-virtual-scratch\nlevel-seed={seed}\nserver-ip=127.0.0.1\nserver-port=25591\n'
  'generate-structures=false\nallow-nether=false\nview-distance=3\nsimulation-distance=3\nenable-rcon=false\nmax-tick-time=-1\nonline-mode=false\nenforce-secure-profile=false\nallow-flight=true\n')
-(runtime/'bukkit.yml').write_text('settings:\n  allow-end: false\nworlds:\n  wwl-virtual-scratch:\n    generator: WWLDetachedTerrainProbe:detached-integrated-player\n')
+(runtime/'bukkit.yml').write_text('settings:\n  allow-end: false\nworlds:\n  wwl-virtual-scratch:\n    generator: WWLDetachedTerrainProbe:detached-integrated-player-spruce\n')
 proc=subprocess.Popen(['java','-Xms512M','-Xmx3G','-XX:ActiveProcessorCount=2','-Dwwl.admission.managed-worlds=wwl-virtual-scratch','-Dwwl.virtual.scratch=true','-Dwwl.virtual.player-scratch=true','-Dwwl.virtual.registry.sha256=063653af24cad54635f980cd3c3584626d7d0d41728363dd33f6a4683a41915d','-javaagent:admission-agent.jar','-javaagent:fullcap-agent.jar','-jar','paper.jar','nogui'],cwd=runtime,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
 lines=[];botlogs=[];received={};errors=[]
 def durable(x,z):
@@ -25,7 +25,7 @@ def durable(x,z):
 def reader():
  for line in proc.stdout:
   lines.append(line)
-  if any(s in line for s in ('WWL NATIVE GATE','WWL INTEGRATED','WWL VIRTUAL DIRECT','WWL_ADMISSION','Done (','ERROR','Exception','Saved the game','Stopping server')):print(line.rstrip(),flush=True)
+  if any(s in line for s in ('WWL NATIVE GATE','WWL NATIVE GROUP','WWL INTEGRATED','WWL VIRTUAL DIRECT','WWL_ADMISSION','Done (','ERROR','Exception','Saved the game','Stopping server')):print(line.rstrip(),flush=True)
 def bot_reader(p):
  for line in p.stdout:
   botlogs.append(line)
@@ -34,6 +34,8 @@ def bot_reader(p):
     _,x,z=line.strip().split();coord=(int(x),int(z))
     if coord in targets:
      digest=durable(*coord)
+     if coord in {(-21,22),(-20,22)}:
+      durable(-21,22);durable(-20,22) # no partial group packet release
      received[coord]=digest
      print(f'BOT_MANAGED_CHUNK {coord} already durable COMMITTED {digest}',flush=True)
    except Exception as ex:errors.append(f'packet before durable publication: {line.strip()} {ex}')
@@ -74,7 +76,9 @@ try:
  wait(lambda:{(-21,22),(-20,22)}.issubset(received),'primary actual integrated player-view pair',90)
  for x,z in ((-21,22),(-20,22)):
   assert any(f'WWL NATIVE GATE FULL ONLY {x},{z}' in l for l in lines)
-  wait(lambda:any(f'WWL NATIVE GATE TICKING RELEASE {x},{z}' in l for l in lines),f'primary native ticking {x},{z}',45)
+  wait(lambda:any(f'WWL NATIVE GATE TICKING RELEASE {x},{z}' in l for l in lines),f'primary native block ticking {x},{z}',45)
+  wait(lambda:any(f'WWL NATIVE GATE ENTITY TICKING RELEASE {x},{z}' in l for l in lines),f'primary native entity ticking {x},{z}',45)
+  wait(lambda:any(f'WWL NATIVE GROUP LEAF DRAINED {x},{z}' in l for l in lines),f'actual native leaf queue drain {x},{z}',45)
  start=len(lines);cmd('save-all flush');wait(lambda:any('Saved the game' in l for l in lines[start:]),'flush')
  assert absent(-32,31) and not (journal/'c.-32.31.wwlj').exists() and (-32,31) not in received
  print('PLAYER PRIMARY target received after durable commit; distant target still physically absent and unclaimed')
@@ -82,6 +86,7 @@ try:
  wait(lambda:(-32,31) in received,'distant actual native player-view target',90)
  assert any('WWL NATIVE GATE FULL ONLY -32,31' in l for l in lines)
  wait(lambda:any('WWL NATIVE GATE TICKING RELEASE -32,31' in l for l in lines),'distant native ticking after commit',45)
+ wait(lambda:any('WWL NATIVE GATE ENTITY TICKING RELEASE -32,31' in l for l in lines),'distant native entity ticking',45)
  assert not errors
  print('PLAYER DISTANT target requested later and received only after durable COMMITTED')
 finally:
@@ -96,9 +101,21 @@ assert sum('WWL INTEGRATED PHYSICAL STRUCTURE' in l for l in lines)==2
 assert sum('WWL INTEGRATED PHYSICAL ECOLOGY' in l for l in lines)==2
 assert any('WWL INTEGRATED GRADE' in l and 'changed=0 ' not in l for l in lines)
 assert set(received)==targets
+assert sum('WWL NATIVE GROUP PROTO PENDING' in l for l in lines)==2
+assert sum('WWL NATIVE GROUP FULL PENDING' in l for l in lines)==2
+assert sum('WWL NATIVE GROUP BOTH DURABLE' in l for l in lines)==1
+assert sum('WWL NATIVE GROUP LEAF DRAINED' in l for l in lines)==2
 from cold_player_map import verify_cold
-top=verify_cold(runtime/'wwl-virtual-scratch',received,seed)
+import re
+# Native leaf ticks run only after both combined receipts; then verify exact
+# saved block semantics against observed post-drain actual block hash.
+after=dict(received)
+for l in lines:
+ m=re.search(r'WWL NATIVE GROUP LEAF DRAINED (-?\d+),(-?\d+) before=([0-9a-f]{64}) after=([0-9a-f]{64}) changed=(true|false)',l)
+ if m:after[(int(m.group(1)),int(m.group(2)))]=m.group(4)
+assert set(after)==targets
+top=verify_cold(runtime/'wwl-virtual-scratch',after,seed)
 art=out/'player-map-artifact';art.mkdir();raw=(json.dumps(top,sort_keys=True,separators=(',',':'))+'\n').encode()
 (art/'top-block-map.json').write_bytes(raw)
 (art/'SHA256SUMS').write_text(hashlib.sha256(raw).hexdigest()+'  top-block-map.json\n')
-print('Actual seed-native phased player-view generation + durable packet and native ticking admission PASS (closed dry scope; no open-world/wet/native mod feature claim)')
+print('Actual registered native spruce whole group: pending leaf ticks before durable grouped admission, real native tick drain after release, player demand/cold semantic PASS (closed bounded scope; no arbitrary feature admission)')
