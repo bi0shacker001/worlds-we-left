@@ -119,13 +119,81 @@ def repair_line(line,limit,blocked,detour=24):
   assert len(L)==len(set(L)) and all(abs(a[0]-b[0])+abs(a[1]-b[1])==1 for a,b in zip(L,L[1:]+L[:1]))
  return L,repaired,['repair budget exceeded']
 
+def contains_occupied(line,occupied):
+ # Scanline parity of the true closed unit contour. Check cell centers
+ # slightly inside integer grid; no occupied plot/road may be cut off.
+ rows=collections.defaultdict(list)
+ for a,b in zip(line,line[1:]+line[:1]):
+  if a[0]==b[0]:rows[min(a[1],b[1])].append(a[0])
+ bands={z:sorted(xs) for z,xs in rows.items()}
+ import bisect
+ for x,z in occupied:
+  crossings=bands.get(z,[])
+  if not (bisect.bisect_right(crossings,x)%2):return False
+ return True
+
+def repair_grade_cycle(line,limit,occupied,max_repairs=12):
+ # Local grade-state A* replaces a narrow region of a closed loop only if
+ # the actual supported deck heights transition <=1 per adjacent station.
+ # This fixes global cyclic-grade deficits without taller arbitrary walls.
+ L=list(line);repaired=0
+ for _ in range(max_repairs):
+  lim={q:limit(q) for q in L}
+  if not all(lim.values()):return L,repaired
+  needed,deficits=grade_deficits(L,lim)
+  if not deficits:return L,repaired
+  i,_,_=max(deficits,key=lambda e:(e[2],-e[0]))
+  pivot=(i-len(L)//2)%len(L);L=L[pivot:]+L[:pivot];i=len(L)//2
+  lim={q:limit(q) for q in L};needed,deficits=grade_deficits(L,lim)
+  metric=(len(deficits),sum(e[2] for e in deficits));best=None
+  for span in (8,16,24,36):
+   a=max(0,i-span);b=min(len(L)-1,i+span);old=L[a:b+1]
+   start,end=L[a],L[b];h0,h1=needed[a],needed[b]
+   if h0>lim[start][1] or h1>lim[end][1]:continue
+   keep=set(L[:a]+L[b+1:])
+   for detour in (8,16,24):
+    xmin=min(x for x,z in old)-detour;xmax=max(x for x,z in old)+detour
+    zmin=min(z for x,z in old)-detour;zmax=max(z for x,z in old)+detour
+    def legal(q):
+     return xmin<=q[0]<=xmax and zmin<=q[1]<=zmax and q not in keep and limit(q) is not None
+    def dist(q,h):return max(abs(q[0]-end[0])+abs(q[1]-end[1]),abs(h-h1))
+    src=(start,h0);dst=(end,h1);Q=[(dist(*src),0,src)];cost={src:0};prev={src:None};seen=0
+    while Q:
+     _,c,state=heapq.heappop(Q)
+     if c!=cost[state]:continue
+     if state==dst:break
+     seen+=1
+     if seen>100000:break
+     q,y=state
+     for t in nbr(q):
+      if not legal(t):continue
+      lo,hi,wet=limit(t)
+      for yy in (y,y-1,y+1):
+       if not lo<=yy<=hi:continue
+       k=(t,yy);nc=c+10+(6 if wet else 0)+abs(yy-y)
+       if nc>=cost.get(k,10**12):continue
+       cost[k]=nc;prev[k]=state;heapq.heappush(Q,(nc+10*dist(t,yy),nc,k))
+    if dst not in prev:continue
+    path=[];q=dst
+    while q is not None:path.append(q[0]);q=prev[q]
+    path=list(reversed(path))
+    candidate=L[:a]+path+L[b+1:]
+    if len(candidate)!=len(set(candidate)) or not contains_occupied(candidate,occupied):continue
+    _,remaining=grade_deficits(candidate,{q:limit(q) for q in candidate})
+    m=(len(remaining),sum(e[2] for e in remaining))
+    if m<metric and (best is None or m<best[0]):best=m,candidate
+    if not remaining:return candidate,repaired+1
+  if best is None:return L,repaired
+  L=best[1];repaired+=1
+ return L,repaired
+
 def run(layout,grade,profile,out,bridge_reservations=None):
  L=json.loads(layout.read_text());G0=json.loads(grade.read_text());N0,N=native_profile(profile)
  assert digest(profile)==L['terrain_source_sha256'] and G0['source_city_layout_sha256']==digest(layout)
  G={(x,z):y for x,z,y in G0['columns']};original_grade=set(G);G.update({q:v[0] for q,v in N.items() if q not in G});plots=set().union(*(rect(p['bounds']) for p in L['plots']));plaza=rect(L['plaza']['bounds']);roads={(x,z) for x,z,y in L['road_columns']};bridge=set(map(tuple,L.get('bridge',{}).get('deck_columns',[])))
  if bridge_reservations:bridge|=set(map(tuple,json.loads(bridge_reservations.read_text())['columns']))
- blocked=plots|plaza|bridge
  occupied=plots|plaza|roads|bridge
+ blocked=occupied
  attempts=[];best=None;choices=[];cache={}
  def limit(q):
   if q not in cache:cache[q]=bounds_for(q,G,N,blocked,18)
@@ -143,20 +211,47 @@ def run(layout,grade,profile,out,bridge_reservations=None):
     if heights is not None:best=(line,limits,bad,rec);break
   if best and not best[2] and cyclic_grade(best[0],best[1]):break
  line,limits,bad,choice=best
- repair_reports=[];closest=None
+ repair_reports=[];closest=None;support_extensions={};grade_cache={}
+ def grade_limit(q):
+  if q not in grade_cache:grade_cache[q]=bounds_for(q,G,N,blocked,21)
+  return grade_cache[q]
  for _,cand,choice0 in sorted(choices,key=lambda v:v[0])[:5]:
   line0,count,fail=repair_line(cand,limit,blocked)
-  lim={q:bounds_for(q,G,N,blocked,21) for q in line0};bad0=[q for q,v in lim.items() if v is None];h0=cyclic_grade(line0,lim) if not bad0 else None
+  lim={q:grade_limit(q) for q in line0};bad0=[q for q,v in lim.items() if v is None];h0=cyclic_grade(line0,lim) if not bad0 else None
+  grade_repairs=0;extension0={}
+  def retaining(L0,limits0,maxgap,maxcount):
+   if not contains_occupied(L0,occupied):return None,limits0,{}
+   required,deficits0=grade_deficits(L0,limits0)
+   if not deficits0 or len(deficits0)>maxcount or any(gap>maxgap for _,q,gap in deficits0):return None,limits0,{}
+   ext={}
+   for i,q,gap in deficits0:
+    expanded=bounds_for(q,G,N,blocked,21+gap)
+    if expanded is None or expanded[1]<required[i]:return None,limits0,{}
+    ext[q]=gap
+   exact={q:bounds_for(q,G,N,blocked,21+ext.get(q,0)) for q in L0}
+   return cyclic_grade(L0,exact),exact,ext
+  # A few one/two-block local foundations are less disruptive than
+  # moving the whole wall. Keep actual ground and grade continuity.
+  if h0 is None and not bad0:
+   h0,lim,extension0=retaining(line0,lim,2,8)
+  if h0 is None and not bad0:
+   line0,grade_repairs=repair_grade_cycle(line0,grade_limit,occupied)
+   lim={q:grade_limit(q) for q in line0};bad0=[q for q,v in lim.items() if v is None];h0=cyclic_grade(line0,lim) if not bad0 else None
+  if h0 is not None and not contains_occupied(line0,occupied):h0=None
+  # If a wider detour still cannot fit, allow modest physically supported
+  # retaining foundations at exact local deficient stations only.
+  if h0 is None and not bad0:
+   h0,lim,extension0=retaining(line0,lim,4,max(8,len(line0)//20))
   if not bad0:
    needed,deficits=grade_deficits(line0,lim)
    if closest is None or len(deficits)<len(closest[3]):closest=(line0,lim,needed,deficits)
-  repair_reports.append({'choice':choice0,'repaired_runs':count,'remaining_invalid':len(bad0),'cyclic_grade':h0 is not None,'failures':fail})
-  if h0 is not None:line,limits,bad,choice=line0,lim,bad0,choice0;break
- h=cyclic_grade(line,limits) if not bad else None
+  repair_reports.append({'choice':choice0,'repaired_runs':count,'grade_reroutes':grade_repairs,'local_foundation_extensions':len(extension0),'remaining_invalid':len(bad0),'cyclic_grade':h0 is not None,'failures':fail})
+  if h0 is not None:line,limits,bad,choice=line0,lim,bad0,choice0;support_extensions=extension0;break
+ h=cyclic_grade(line,limits) if not bad and contains_occupied(line,occupied) else None
  if h is None and closest:
   line,limits,needed,deficits=closest;bad=[]
  else:needed=h;deficits=[]
- result={'schema_version':1,'source_layout_sha256':digest(layout),'source_grade_sha256':digest(grade),'source_profile_sha256':digest(profile),'source_bridge_reservations_sha256':digest(bridge_reservations) if bridge_reservations else None,'world_seed':L['world_seed'],'stage':'closed contour candidate; geometry not qualified until full grade, gate, water span, native support and traversal proof','attempts':attempts,'repair_attempts':repair_reports,'choice':choice,'centerline':line,'deck_y':h,'minimum_required_deck_y':needed,'grade_deficit_count':len(deficits),'grade_deficit_max':max((d[2] for d in deficits),default=0),'grade_deficit_samples':deficits[:100],'invalid_samples':[list(q) for q in bad[:100]],'cyclic_grade_pass':h is not None,'closed_topology':True,'native_eligibility':False}
+ result={'schema_version':1,'source_layout_sha256':digest(layout),'source_grade_sha256':digest(grade),'source_profile_sha256':digest(profile),'source_bridge_reservations_sha256':digest(bridge_reservations) if bridge_reservations else None,'world_seed':L['world_seed'],'stage':'closed contour candidate; geometry not qualified until full grade, gate, water span, native support and traversal proof','attempts':attempts,'repair_attempts':repair_reports,'choice':choice,'centerline':line,'deck_y':h,'local_foundation_extensions':[[x,z,gap] for (x,z),gap in sorted(support_extensions.items())],'minimum_required_deck_y':needed,'grade_deficit_count':len(deficits),'grade_deficit_max':max((d[2] for d in deficits),default=0),'grade_deficit_samples':deficits[:100],'invalid_samples':[list(q) for q in bad[:100]],'cyclic_grade_pass':h is not None,'closed_topology':True,'native_eligibility':False}
  out.mkdir(exist_ok=False);(out/'wall-contour-analysis.json').write_bytes(canon(result));print({k:v for k,v in result.items() if k not in ('centerline','invalid_samples','minimum_required_deck_y','deck_y')})
 if __name__=='__main__':
  a=argparse.ArgumentParser()

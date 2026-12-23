@@ -118,10 +118,11 @@ final class YouerCityPlan {
   }
   slices=Map.copyOf(result);
  }
- void verifyActiveCycle(String actualSnapshot){
+ void verifyActiveCycle(String actualSnapshot){verifyCycleSnapshot(actualSnapshot,"active-runtime");}
+ void verifyCycleSnapshot(String actualSnapshot,String status){
   if(cycleAuthorityBinding==null)return;
   var active=JsonParser.parseString(actualSnapshot).getAsJsonObject();
-  need(active.has("authority_status")&&active.get("authority_status").getAsString().equals("active-runtime"),"no active Cycle protection");
+  need(active.has("authority_status")&&active.get("authority_status").getAsString().equals(status),"incorrect Cycle protection status");
   for(var e:cycleAuthorityBinding.entrySet())
    need(e.getValue().equals(active.get(e.getKey())),"Cycle authority changed: "+e.getKey());
  }

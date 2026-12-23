@@ -65,8 +65,9 @@ def revision(runtime):
  # prebuilt plan. Runtime owns validity and revision consistency.
  essential={'schema_version':1,'provider':runtime['provider'],'dimension':runtime['dimension'],'world_uid':runtime['world_uid'],'world_seed':runtime['world_seed'],'rules_sha256':runtime['rules_sha256'],'region_revision':runtime['region_revision'],'dimension_build_y':runtime['dimension_build_y'],'protected_chunks':chunklist(runtime['protected_chunks'])}
  return sha(canon(essential))
-def validate(runtime):
- if runtime.get('schema_version')!=1 or runtime.get('authority_status')!='active-runtime':raise ValueError('no active Cycle authority; configuration/plan previews forbidden')
+def validate(runtime,allow_proposal=False):
+ allowed={'active-runtime'}|({'proposed-runtime'} if allow_proposal else set())
+ if runtime.get('schema_version')!=1 or runtime.get('authority_status') not in allowed:raise ValueError('no active Cycle authority; configuration/plan previews forbidden')
  if runtime.get('provider') not in ('wwl-cycle-chunks-v1','legacy-full-chunk-projection-v1'):raise ValueError('unknown protection provider')
  if runtime.get('dimension')!='minecraft:overworld':raise ValueError('trail authority must be actual Overworld')
  seed=runtime.get('world_seed')
@@ -79,8 +80,8 @@ def validate(runtime):
  if not mask:raise ValueError('empty active protected region')
  if runtime.get('cycle_region_revision_sha256')!=revision(runtime):raise ValueError('protection snapshot revision mismatch')
  return set(mask)
-def bind(runtime,gates,wallcols,world_seed):
- mask=validate(runtime)
+def bind(runtime,gates,wallcols,world_seed,allow_proposal=False):
+ mask=validate(runtime,allow_proposal=allow_proposal)
  if runtime['world_seed']!=world_seed:raise ValueError('Cycle protection seed mismatch')
  owns=lambda q:(q[0]//16,q[1]//16) in mask
  outside_wall=[q for q in wallcols if not owns(q)]

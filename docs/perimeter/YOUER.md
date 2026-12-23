@@ -30,3 +30,19 @@ on a disposable world, actual tested Cycle companion pinned by artifact
 revision/SHA, ordinary native player visits, cold FULL audit and restart.
 The test config is merely a real runtime rule, not a frozen plan. No live
 server config changes or merge. Native qualification pending CI.
+
+Normal fresh-world mode now derives the complete actual terrain + wall +
+gate/bridge chunk footprint, and sends only that envelope to Cycle's own
+configured padding policy (`wwlProtectionExteriorBlocks`, default128).
+The loader starts the ordinary seed planner once with a private request/reply
+directory. Cycle returns a planning-only proposal; Python uses it to reserve
+actual exploration trails and final grade. The planner verifies that the
+native survey includes the exact proposed boundary and its first outside
+row. Native virtual preflight succeeds before Cycle durably adopts its own
+pending proposal; actual active snapshot must exactly match before any owned
+chunk writes. Rejected candidate attempts leave no permanent chunk mask.
+The explicit rectangle remains an optional test/operator override, not
+normal fresh-world behavior. New held source adds height-state local
+wall reroute and exact small retaining-station alternatives before
+rejecting an otherwise viable site, and verifies the wall truly encloses
+existing parcel, roads, plaza and bridge occupancy.

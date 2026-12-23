@@ -5,6 +5,7 @@ import java.io.*;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
+import net.minecraft.server.MinecraftServer;
 
 /** Production bootstrap: actual world seed -> unsaved terrain survey -> regional plan.
  * Only this service creates the local plan. Restart uses the world-owned plan
@@ -36,7 +37,36 @@ final class YouerSeedBootstrap {
   }
  }
  @FunctionalInterface interface Validator {void validate(Result candidate)throws Exception;}
- static Result prepare(Path root,long seed,YouerTerrainSource source,String fingerprint,boolean resume,String activeCycleSnapshot,Validator validator)throws Exception{
+ /** Respond only to requests from this ordinary private child process,
+  * reporting actual geometry envelope; Cycle owns proposal policy. */
+ static Map<String,String> waitPlanner(Process process,Path exchange,YouerCycleBridge bridge,MinecraftServer server,long seed)throws Exception{
+  Set<Path> seen=new HashSet<>();Map<String,String> proposals=new HashMap<>();
+  long deadline=System.nanoTime()+TimeUnit.MINUTES.toNanos(20);
+  while(process.isAlive()){
+   if(System.nanoTime()>deadline){process.destroyForcibly();throw new IOException("planner timed out");}
+   if(exchange!=null&&Files.isDirectory(exchange))try(var files=Files.list(exchange)){
+    for(Path request:files.filter(v->v.getFileName().toString().matches("[0-9]{4}\\.request\\.json")).sorted().toList()){
+     if(!seen.add(request))continue;
+     String id=request.getFileName().toString().substring(0,4);JsonObject answer=new JsonObject();answer.addProperty("request_id",id);
+     try{
+      var doc=JsonParser.parseString(Files.readString(request)).getAsJsonObject();
+      need(doc.get("schema_version").getAsInt()==1&&doc.get("request_id").getAsString().equals(id)&&doc.get("world_seed").getAsLong()==seed,"invalid actual geometry proposal request");
+      var b=doc.getAsJsonArray("geometry_chunk_bounds");need(b.size()==4,"geometry interval");
+      int[] bounds=new int[4];for(int k=0;k<4;k++)bounds[k]=b.get(k).getAsInt();
+      String reply=bridge.propose(server,bounds);var snapshot=JsonParser.parseString(reply).getAsJsonObject();
+      need(snapshot.get("authority_status").getAsString().equals("proposed-runtime"),"active mask not allowed before proposal acceptance");
+      proposals.put(snapshot.get("cycle_region_revision_sha256").getAsString(),reply);
+      answer.add("snapshot",snapshot);
+     }catch(Exception ex){answer.addProperty("error",String.valueOf(ex.getMessage()));}
+     Path temp=exchange.resolve(id+".response.tmp");Files.writeString(temp,answer.toString(),StandardOpenOption.CREATE_NEW);
+     Files.move(temp,exchange.resolve(id+".response.json"),StandardCopyOption.ATOMIC_MOVE);
+    }
+   }
+   process.waitFor(100,TimeUnit.MILLISECONDS);
+  }
+  return proposals;
+ }
+ static Result prepare(Path root,long seed,YouerTerrainSource source,String fingerprint,boolean resume,String activeCycleSnapshot,YouerCycleBridge protection,MinecraftServer server,Validator validator)throws Exception{
   Path cache=root.resolve("wwl-generated-city.json");
   if(resume){
    need(Files.isRegularFile(cache,LinkOption.NOFOLLOW_LINKS),"world-generated plan missing; restore world-owned plan from backup");
@@ -53,9 +83,18 @@ final class YouerSeedBootstrap {
   else need(Files.isRegularFile(settings,LinkOption.NOFOLLOW_LINKS),"invalid planner settings file");
   Path authorityFile=scratch.resolve("cycle-active-snapshot.json");
   if(activeCycleSnapshot!=null)Files.writeString(authorityFile,activeCycleSnapshot,StandardOpenOption.CREATE_NEW);
+  boolean automatic=protection!=null&&activeCycleSnapshot==null;
+  int margin=automatic?((protection.padding(server)+15)/16)*16+64:0;
   int cx=Integer.getInteger("wwl.youer.site-center-x",0),cz=Integer.getInteger("wwl.youer.site-center-z",0);
   int width=Integer.getInteger("wwl.youer.survey-width",1024),depth=Integer.getInteger("wwl.youer.survey-depth",1024);
   int attempts=Integer.getInteger("wwl.youer.site-attempts",4);
+  if(automatic){
+   var config=JsonParser.parseString(Files.readString(settings)).getAsJsonObject();
+   int cw=config.has("width")?config.get("width").getAsInt():500;
+   int ch=config.has("length")?config.get("length").getAsInt():750;
+   width=Math.max(width,((cw+margin*2+15)/16)*16);
+   depth=Math.max(depth,((ch+margin*2+15)/16)*16);
+  }
   need(width>=640&&width<=1536&&depth>=640&&depth<=1536&&width%16==0&&depth%16==0&&(long)width*depth<=2_000_000L&&attempts>=1&&attempts<=12,"bounded city survey settings");
   var candidates=new ArrayList<int[]>();candidates.add(new int[]{cx,cz});
   var rng=new SplittableRandom(seed^0x57574c5f63697479L);
@@ -94,18 +133,33 @@ final class YouerSeedBootstrap {
     start=System.nanoTime();
     var command=new ArrayList<>(List.of("python3","-B",planner.resolve("seed_city_runtime.py").toString(),"--profile",survey.toString(),"--out",output.toString(),"--settings",settings.toString()));
     if(activeCycleSnapshot!=null){command.add("--active-cycle-snapshot");command.add(authorityFile.toString());}
+    Path exchange=automatic?output.resolve("cycle-proposal-exchange"):null;
+    if(automatic){
+     command.add("--cycle-proposal-exchange");command.add(exchange.toString());
+     command.add("--cycle-survey-margin");command.add(Integer.toString(margin));
+    }
     var process=new ProcessBuilder(command)
        .redirectErrorStream(true).redirectOutput(scratch.resolve("planner-"+attempt+".log").toFile()).start();
-    if(!process.waitFor(20,TimeUnit.MINUTES)){process.destroyForcibly();throw new IOException("planner timed out");}
+    var proposals=waitPlanner(process,exchange,protection,server,seed);
     if(process.exitValue()!=0){
      var lines=Files.readAllLines(scratch.resolve("planner-"+attempt+".log"));
      throw new IllegalStateException("planner declined: "+String.join(" | ",lines.subList(Math.max(0,lines.size()-8),lines.size())));
     }
     Path planFile=output.resolve("city-plan.json");var generated=result(planFile,seed);planned=true;
-    need((activeCycleSnapshot!=null)==(generated.plan.cycleAuthorityBinding!=null),"perimeter scope mismatch");
+    need((activeCycleSnapshot!=null||automatic)==(generated.plan.cycleAuthorityBinding!=null),"perimeter scope mismatch");
     if(activeCycleSnapshot!=null)generated.plan.verifyActiveCycle(activeCycleSnapshot);
+    String proposalDigest=null;
+    if(automatic){
+     proposalDigest=generated.plan.cycleAuthorityBinding.get("cycle_region_revision_sha256").getAsString();
+     generated.plan.verifyCycleSnapshot(Objects.requireNonNull(proposals.get(proposalDigest),"same-run Cycle proposal missing"),"proposed-runtime");
+    }
     System.out.println("WWL seed regional planner seconds="+(System.nanoTime()-start)/1e9);
     start=System.nanoTime();validator.validate(generated);
+    if(automatic){
+     String active=protection.adopt(server,proposalDigest);
+     generated.plan.verifyActiveCycle(active);
+     System.out.println("WWL native plan confirmed and Cycle protection durably adopted "+proposalDigest);
+    }
     Path temp=Files.createTempFile(cache.getParent(),"wwl-city-", ".json");
     try{Files.copy(planFile,temp,StandardCopyOption.REPLACE_EXISTING);Files.move(temp,cache,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}finally{Files.deleteIfExists(temp);}
     System.out.println("WWL seed planner confirmed "+generated.plan.slices.size()+" lazy slices; exact confirmation seconds="+(System.nanoTime()-start)/1e9+"; total planning seconds="+(System.nanoTime()-allStart)/1e9);

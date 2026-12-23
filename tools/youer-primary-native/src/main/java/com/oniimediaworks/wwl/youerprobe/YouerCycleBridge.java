@@ -30,6 +30,13 @@ final class YouerCycleBridge {
   return new YouerCycleBridge(Class.forName("com.oniimediaworks.worldcycle.WorldCycle"),rules);
  }
  String startup(MinecraftServer server)throws Exception{return (String)invoke(reserve,null,server,rulesSha);}
+ int padding(MinecraftServer server)throws Exception{return (int)invoke(cycle.getMethod("startupProtectionPaddingBlocks",MinecraftServer.class,String.class),null,server,rulesSha);}
+ String propose(MinecraftServer server,int[] bounds)throws Exception{
+  return (String)invoke(cycle.getMethod("proposeStartupProtection",MinecraftServer.class,String.class,int[].class),null,server,rulesSha,bounds);
+ }
+ String adopt(MinecraftServer server,String digest)throws Exception{
+  return (String)invoke(cycle.getMethod("adoptStartupProtection",MinecraftServer.class,String.class,String.class),null,server,rulesSha,digest);
+ }
  Lease acquire(ServerLevel level){
   try{return new Lease(invoke(lease,null,level,rulesSha));}
   catch(Exception ex){throw new IllegalStateException("WWL Cycle authority lease refused",ex);}

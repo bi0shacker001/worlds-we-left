@@ -136,9 +136,12 @@ public final class YouerCityEngine {
    String authority=null;
    if(Boolean.getBoolean("wwl.youer.protected-perimeter")){
     protection=YouerCycleBridge.start();
-    authority=protection.startup(server);
+    // Operator/test explicit region override or actual persistent registry
+    // on a restart. Normal fresh mode proposes then adopts actual geometry.
+    if(Boolean.getBoolean("wwl.youer.explicit-cycle-region")||Files.exists(ROOT.resolve("worldcycle/protected-chunks.bin")))
+     authority=protection.startup(server);
    }
-   YouerSeedBootstrap.prepare(ROOT,SEED,src,sampler.fingerprint(),resume,authority,candidate->{
+   YouerSeedBootstrap.prepare(ROOT,SEED,src,sampler.fingerprint(),resume,authority,protection,server,candidate->{
     plan=candidate.plan();spawn=new BlockPos(candidate.x(),candidate.y(),candidate.z());
     qualify(src,sampler.fingerprint(),accepted);
    });

@@ -33,14 +33,14 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           repository: bi0shacker001/the-cycle-of-existence
-          run-id: 51387469731
-          name: cycle-of-existence-49dfdb8640f4028b57714fd09a16dd6a08ebf119
+          run-id: 51392193299
+          name: cycle-of-existence-2aadb708d96088f9e97ccc6c95640bbb428d5943
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/wwl-exact-cycle
       - name: Verify exact tested companion before disposable native server
         run: |
           cd "${RUNNER_TEMP}/wwl-exact-cycle"
-          test "$(cat tested-revision.txt)" = 49dfdb8640f4028b57714fd09a16dd6a08ebf119
+          test "$(cat tested-revision.txt)" = 2aadb708d96088f9e97ccc6c95640bbb428d5943
           sha256sum --check --strict SHA256SUMS
           cp the-cycle-of-existence-*.jar "$WWL_YOUER_PRIMARY_RUNTIME/mods/"
       - name: Actual seed-derived city with Cycle authority, ordinary player and cold restart

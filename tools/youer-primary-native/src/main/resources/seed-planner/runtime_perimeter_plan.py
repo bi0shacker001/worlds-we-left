@@ -2,7 +2,7 @@
 external frozen plan. The loader supplies its current actual Cycle snapshot
 from the trusted runtime API. Without authority normal surface startup stays
 unchanged; no inferred protection extent or unowned trail construction."""
-import collections,json,subprocess,sys
+import collections,json,subprocess,sys,time
 from pathlib import Path
 from city_geometry import canonical,sha
 from gentle_site17 import read_profile
@@ -10,6 +10,27 @@ from cycle_authority16 import validate,revision
 from reservation_stage import reserve,resolve_final,confirm,expand
 
 def write(path,value):path.write_bytes(canonical(value))
+class ProposalExchange:
+    """Private same-run loader handshake. Only Cycle computes proposal
+    envelope/padding; Python only reports actual geometry chunk bounds."""
+    def __init__(self,path):
+        self.path=Path(path);self.path.mkdir(exist_ok=True,parents=True);self.counter=0
+    def __call__(self,bounds,seed):
+        self.counter+=1;name=f'{self.counter:04d}'
+        request={'schema_version':1,'request_id':name,'world_seed':seed,'geometry_chunk_bounds':bounds}
+        tmp=self.path/f'{name}.tmp';write(tmp,request);tmp.rename(self.path/f'{name}.request.json')
+        response=self.path/f'{name}.response.json'
+        deadline=time.monotonic()+90
+        while not response.exists():
+            if time.monotonic()>deadline:raise ValueError('actual Cycle startup proposal did not respond')
+            time.sleep(.1)
+        answer=json.loads(response.read_text())
+        if answer.get('request_id')!=name:raise ValueError('Cycle proposal response mismatch')
+        if 'error' in answer:raise ValueError('Cycle proposal declined: '+answer['error'])
+        snap=answer['snapshot'];validate(snap,allow_proposal=True)
+        if snap['authority_status']!='proposed-runtime' or snap['world_seed']!=seed:
+            raise ValueError('invalid Cycle planning-only snapshot')
+        return snap
 
 def prepare(profile,O,C,authority):
     # Ordinary provisional seed-derived layout produced in this same run.
@@ -18,16 +39,17 @@ def prepare(profile,O,C,authority):
     b=O/'perimeter-provisional'
     r=reserve(profile,b/'layout.json',b/'grade-field.json',b/'bridge-reservations.json',authority,O/'perimeter')
     S=read_profile(profile);proof=json.loads((O/'proof.json').read_text())
-    f,a,bound=resolve_final(S,proof,r,authority,width=C['transition_width'],max_delta=C['max_cut_fill'])
+    exact=r['cycle_snapshot'];f,a,bound=resolve_final(S,proof,r,exact,width=C['transition_width'],max_delta=C['max_cut_fill'])
     f.update(source_profile_sha256=S['digest'],source_proof_sha256=sha(canonical(proof)))
     write(O/'grade-proposal-before-perimeter.json',json.loads((O/'grade-proposal.json').read_text()))
     write(O/'grade-proposal.json',f);write(O/'audit.json',a)
     write(O/'perimeter/confirmed-reservations.json',bound)
-    return bound
+    return bound,exact
 
 def merge(base,bound,final_grade,authority):
-    confirm(bound,final_grade,authority)
-    mask=validate(authority)
+    tentative=authority['authority_status']=='proposed-runtime'
+    confirm(bound,final_grade,authority,allow_proposal=tentative)
+    mask=validate(authority,allow_proposal=tentative)
     if base['world_seed']!=authority['world_seed']:raise ValueError('wrong authority seed')
     C=base['chunks'];occupied={}
     for key,c in C.items():
