@@ -63,6 +63,17 @@ public final class VirtualTerrainSource implements AnalyticalTerrainSampler.Sour
    throw new IllegalArgumentException("outside native scout domain");
   return NativeSeedScout.rankInternal(identity,sampler.scoutHeightSource(),minX,maxX,minZ,maxZ,cw,cl,ring,lattice,stride,limit);
  }
+ /** Small deterministic noise-only grid for an immutable coarse reservation.
+  * It is not native CARVERS or authorization to write a block. */
+ synchronized List<int[]> coarseGrid(int radius,int step){
+  if(radius<256||radius>768||step<32||step>128||radius%step!=0)
+   throw new IllegalArgumentException("bounded coarse origin sampling grid");
+  var heights=sampler.scoutHeightSource();var result=new ArrayList<int[]>();
+  for(int z=-radius;z<=radius;z+=step)for(int x=-radius;x<=radius;x+=step){
+   var h=heights.sample(x,z);result.add(new int[]{x,z,h.surfaceY(),h.oceanFloorY()});
+  }
+  return List.copyOf(result);
+ }
  public synchronized NativeSeedProfile.SurfaceChunk profileChunk(int cx,int cz){
   if(cx<minChunkX||cx>maxChunkX||cz<minChunkZ||cz>maxChunkZ)throw new IllegalArgumentException("outside sampler domain");
   var profile=sampler.surfaceProfile(cx,cz,identity);constructions++;return profile;

@@ -6,15 +6,18 @@ assert os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('WWL_DESIGNAT
 out=pathlib.Path(os.environ['WWL_NATIVE_OUTPUT']).resolve();assert out.is_relative_to(pathlib.Path(os.environ['RUNNER_TEMP']).resolve())
 runtime=out/'runtime';seed=int(os.environ['WWL_SEED'])
 assert seed in (42,123,8675309,-987654321)
-targets=set();doc={};side='east';started=time.monotonic();startup_elapsed=None
+targets=set();doc={};side='east';started=time.monotonic();startup_elapsed=None;first_ready=None
+fast=os.environ.get('WWL_FAST_ORIGIN')=='1'
 world='wwl-city-engine-player-scratch';assert not (runtime/world).exists() and not (runtime/'plugins').exists()
 base=runtime/'plugins'/'WWLNativeCityEngine';base.mkdir(parents=True)
 shutil.copyfile(out/'probe.jar',runtime/'plugins/WWLNativeCityEngine.jar')
+if fast:(base/'config.yml').write_text('city:\n  fast-origin: true\n')
 journal=base/'publication-ledger'
 (runtime/'eula.txt').write_text('eula=true\n')
 (runtime/'server.properties').write_text(f'level-name={world}\nlevel-seed={seed}\nserver-ip=127.0.0.1\nserver-port=25591\ngenerate-structures=false\nallow-nether=false\nview-distance=3\nsimulation-distance=3\nenable-rcon=false\nmax-tick-time=-1\nonline-mode=false\nenforce-secure-profile=false\nallow-flight=true\n')
 (runtime/'bukkit.yml').write_text(f'settings:\n  allow-end: false\nworlds:\n  {world}:\n    generator: WWLNativeCityEngine:confirmed-city\n')
 launch=['java','-Xms1G','-Xmx5G','-XX:ActiveProcessorCount=3',f'-Dwwl.admission.managed-worlds={world}','-Dwwl.engine.loopback-ci=true','-Dwwl.ci.profile-parity=true','-javaagent:admission-agent.jar','-javaagent:fullcap-agent.jar','-jar','paper.jar','nogui']
+if fast:launch.remove('-Dwwl.ci.profile-parity=true')
 proc=subprocess.Popen(launch,cwd=runtime,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
 lines=[];botlogs=[];positions=[];received={};ticked=set();errors=[];commits={}
 def durable(x,z):
@@ -93,10 +96,29 @@ try:
  print('WWL actual seed startup wall time seconds',round(startup_elapsed,2),flush=True)
  assert any('WWL ENGINE lazy normal generation ready' in l for l in lines)
  plan=runtime/world/'wwl-generated-city.json';doc=json.loads(plan.read_text())
- assert doc['world_seed']==seed and doc['stage']=='terrain-confirmed'
+ assert doc['world_seed']==seed and doc['stage']==('coarse-reserved' if fast else 'terrain-confirmed')
  assert doc['spawn'][0]==doc['spawn'][2]==0, 'first square and spawn must be origin'
  assert doc['origin_policy']['anchor']==[0,0]
  targets.update(tuple(map(int,k.split(','))) for k in doc['chunks'])
+ if fast:
+  import collections
+  fixed=set()
+  for key,chunk in doc['chunks'].items():
+   cx,cz=map(int,key.split(','))
+   for x,z,X,Z,y in chunk['grade_columns']:
+    fixed.update((cx*16+i,cz*16+j) for j in range(z,Z+1) for i in range(x,X+1))
+  edge={};queue=collections.deque()
+  for x,z in fixed:
+   for p in ((x+1,z),(x-1,z),(x,z+1),(x,z-1)):
+    if p not in fixed and p not in edge:edge[p]=1;queue.append(p)
+  while queue:
+   p=queue.popleft();n=edge[p]
+   if n==doc['transition_intent']['width']:continue
+   x,z=p
+   for q in ((x+1,z),(x-1,z),(x,z+1),(x,z-1)):
+    if q not in fixed and q not in edge:edge[q]=n+1;queue.append(q)
+  targets.update((x//16,z//16) for x,z in edge)
+
  assert targets and not (base/'native-city-acceptance.json').exists() and not (base/'city-plan.json').exists()
  cert={'spawn':doc['spawn']}
  print('Seed-only startup city',seed,len(targets),'slices spawn',cert['spawn'],flush=True)
@@ -112,7 +134,8 @@ try:
  else:
   sx,sy,sz=cert['spawn'];home=(sx//16,sz//16)
   wait(lambda:home in received and home in ticked,'actual confirmed city first-join spawn',120)
-  print('ACTUAL PLAYER FIRST JOIN confirmed city spawn delivered after receipt',home,flush=True)
+  first_ready=time.monotonic()-started
+  print('ACTUAL PLAYER FIRST JOIN confirmed city spawn delivered after receipt',home,'seconds',round(first_ready,2),flush=True)
  xmin=min(x for x,z in targets);xmax=max(x for x,z in targets);zmin=min(z for x,z in targets);zmax=max(z for x,z in targets)
  anchors=[(x,z) for z in range(zmin-2,zmax+3) for x in range(xmin-2,xmax+3)]
  around={a:{(a[0]+dx,a[1]+dz) for dx in range(-2,3) for dz in range(-2,3)}&targets for a in anchors}
@@ -160,10 +183,11 @@ from cold_city_player import verify
 proof=verify(runtime/world,base/'planned-protection',commits,seed)
 artifact=out/'city-player-artifact';artifact.mkdir()
 audit={'world_seed':seed,'world_generated_plan_sha256':hashlib.sha256(plan.read_bytes()).hexdigest(),
- 'actual_normal_view_all_chunks':len(targets),'native_tick_release_all_chunks':len(ticked),'first_startup_wall_seconds':round(startup_elapsed,2),'cold_protected_digest':proof,'native_gravity_ticks':sum(v['gravity'] for v in commits.values()),'native_gravity_falling':sum(v['falling'] for v in commits.values()),
+ 'actual_normal_view_all_chunks':len(targets),'native_tick_release_all_chunks':len(ticked),'first_startup_wall_seconds':round(startup_elapsed,2),'first_spawn_packet_and_tick_seconds':round(first_ready,2),'cold_first_login_target_seconds':60 if fast else None,'cold_first_login_target_pass':first_ready<=60 if fast else None,'cold_protected_digest':proof,'native_gravity_ticks':sum(v['gravity'] for v in commits.values()),'native_gravity_falling':sum(v['falling'] for v in commits.values()),
  'spawn':doc['spawn'],'scope':'seed-based startup, no external plan or acceptance file; ordinary native player demand, restart and protected cold state'}
 (artifact/'seed-player-audit.json').write_text(json.dumps(audit,sort_keys=True)+'\n')
 for f in ('admission-agent.jar','admission-bridge.jar','fullcap-agent.jar','fullcap-bridge.jar'):shutil.copyfile(runtime/f,artifact/f)
 shutil.copyfile(out/'probe.jar',artifact/'WWLNativeCityEngine.jar')
 (artifact/'SHA256SUMS').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in sorted(artifact.iterdir())))
 print('WWL ACTUAL SEED STARTUP AND NORMAL PLAYER CITY PASS',audit,flush=True)
+if fast:assert first_ready<=60, 'actual cold spawn packet and tick exceeded 60 seconds'

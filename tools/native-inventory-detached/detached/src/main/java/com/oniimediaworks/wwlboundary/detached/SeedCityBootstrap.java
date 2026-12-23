@@ -60,6 +60,7 @@ final class SeedCityBootstrap {
   var plannerSettings=new TreeMap<String,Object>(section==null?Map.of():yaml(section));
   plannerSettings.put("server_mode",anchored);plannerSettings.put("spawn_gen",true);
   Files.writeString(settings,new Gson().toJson(plannerSettings));
+  if(anchored&&c.getBoolean("city.fast-origin",false))return prepareFast(plugin,world,source,cache,scratch,planner,settings);
   int cx=anchored?0:c.getInt("city.site-center-x",0),cz=anchored?0:c.getInt("city.site-center-z",0);
   int width=c.getInt("city.survey-width",anchored?1152:1024),depth=c.getInt("city.survey-depth",anchored?1152:1024);
   int attempts=anchored?1:c.getInt("city.site-attempts",4);
@@ -211,4 +212,46 @@ final class SeedCityBootstrap {
   }
   throw new IllegalStateException("No valid regional city from "+attempts+" deterministic candidates: "+refusals);
  }
+ static String fileDigest(Path path)throws Exception{
+  try(var input=Files.newInputStream(path)){
+   var md=java.security.MessageDigest.getInstance("SHA-256");
+   input.transferTo(new java.security.DigestOutputStream(java.io.OutputStream.nullOutputStream(),md));
+   return HexFormat.of().formatHex(md.digest());
+  }
+ }
+ static Result prepareFast(JavaPlugin plugin,CraftWorld world,VirtualTerrainSource source,Path cache,Path scratch,Path planner,Path settings)throws Exception{
+  long began=System.nanoTime();Path coarse=scratch.resolve("coarse-origin.json"),local=scratch.resolve("spawn-exact.json"),output=scratch.resolve("fast-output");
+  CoarseOriginSurvey.write(source,coarse,576,64);
+  plugin.getLogger().info("WWL fast origin coarse seconds="+(System.nanoTime()-began)/1e9);
+  long step=System.nanoTime();
+  // Exactly 16 detached chunks, sufficient to cover the entire 49x45 square;
+  // no physical generation or tickets. Normal view requests are resolved lazily.
+  NativeSeedProfile.write(source,local,-32,31,-32,31);
+  plugin.getLogger().info("WWL fast origin exact spawn survey seconds="+(System.nanoTime()-step)/1e9);
+  step=System.nanoTime();
+  Path log=scratch.resolve("fast-planner.log");
+  var worker=new ProcessBuilder("python3","-B",planner.resolve("seed_city_fast.py").toString(),"--profile",coarse.toString(),"--spawn-profile",local.toString(),"--settings",settings.toString(),"--out",output.toString()).redirectErrorStream(true).redirectOutput(log.toFile()).start();
+  int exit;try{exit=worker.waitFor();}catch(InterruptedException ex){worker.destroyForcibly();throw ex;}
+  need(exit==0,"coarse planner declined: "+Files.readString(log));
+  Path planFile=output.resolve("city-plan.json");var generated=result(planFile,world.getSeed(),true);
+  need(generated.plan.coarseOrigin,"fast path cannot use unqualified normal plan");
+  var identity=JsonParser.parseString(Files.readString(planFile)).getAsJsonObject().getAsJsonObject("origin_policy");
+  need(identity.get("actual_source_profile_sha256").getAsString().equals(fileDigest(coarse))&&identity.get("spawn_source_sha256").getAsString().equals(fileDigest(local)),"coarse reservation or actual spawn source changed");
+  plugin.getLogger().info("WWL fast origin reservation seconds="+(System.nanoTime()-step)/1e9);
+  step=System.nanoTime();var confirmed=new ArrayList<NativeCityPlan.Support>();int count=0;
+  for(int z=-2;z<=1;z++)for(int x=-2;x<=1;x++){
+   var k=new NativeCityPlan.Key(x,z);
+   if(generated.plan.slices.containsKey(k)){confirmed.addAll(generated.plan.resolve(source,k).support());count++;}
+  }
+  need(count>0,"no verified spawn footprint");
+  String support=NativeCityPlan.verifySupport(confirmed,source);
+  var spawn=generated.plan.resolve(source,new NativeCityPlan.Key(0,0));
+  var blocks=spawn.output().blocks();
+  need(NativeCityPlan.air(blocks.get(NativeCityPlan.idx(0,generated.y,0)))&&NativeCityPlan.air(blocks.get(NativeCityPlan.idx(0,generated.y+1,0)))&&NativeCityPlan.solid(blocks.get(NativeCityPlan.idx(0,generated.y-1,0))),"origin spawn clearance/support");
+  Path temp=Files.createTempFile(cache.getParent(),"wwl-fast-origin-", ".json");
+  try{Files.copy(planFile,temp,StandardCopyOption.REPLACE_EXISTING);Files.move(temp,cache,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}finally{Files.deleteIfExists(temp);}
+  plugin.getLogger().info("WWL fast origin immutable reservation "+generated.plan.slices.size()+" chunks; locally verified "+count+" spawn slices; "+support+"; confirmation seconds="+(System.nanoTime()-step)/1e9+"; total seconds="+(System.nanoTime()-began)/1e9+"; remaining slices exact-qualified only on demand");
+  return generated;
+ }
+
 }

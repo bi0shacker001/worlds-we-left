@@ -27,6 +27,10 @@ final class NativeCityPlan {
  final int[] plazaBounds;
  final int plazaGround;
  final boolean engineeredOrigin;
+ final boolean coarseOrigin;
+ record Apron(int distance,int anchorGrade){}
+ final Map<Long,Apron> apron;
+ final int apronWidth;
  static String semanticDigest(int x,int z,DetachedTerrain.Snapshot snapshot){
   return digest(x,z,snapshot,null);
  }
@@ -73,9 +77,10 @@ final class NativeCityPlan {
   byte[] raw=Files.readAllBytes(p);need(raw.length<80_000_000,"plan size bound");
   digest=RegistryFingerprint.sha(raw);
   var d=JsonParser.parseString(new String(raw,StandardCharsets.UTF_8)).getAsJsonObject();
-  need(integer(d.get("schema_version"))==1&&d.get("stage").getAsString().equals("terrain-confirmed"),"confirmed public plan required");
+  String stage=d.get("stage").getAsString();
+  need(integer(d.get("schema_version"))==1&&Set.of("terrain-confirmed","coarse-reserved").contains(stage),"confirmed or explicit coarse reservation required");
   originAnchored=d.has("origin_policy");
-  int[] parsedPlaza=null;int parsedGround=0;boolean parsedEngineered=false;
+  int[] parsedPlaza=null;int parsedGround=0;boolean parsedEngineered=false,parsedCoarse=false;
   if(originAnchored){
    var origin=d.getAsJsonObject("origin_policy");var anchor=origin.getAsJsonArray("anchor");
    need(anchor.size()==2&&integer(anchor.get(0))==0&&integer(anchor.get(1))==0,"first city anchor must be world origin");
@@ -86,10 +91,13 @@ final class NativeCityPlan {
    parsedGround=integer(spawn.get(1))-1;
    need(parsedPlaza[1]<=64&&parsedPlaza[3]<=64&&parsedGround>=-32&&parsedGround<200,"bounded origin square");
    need(origin.get("actual_source_profile_sha256").getAsString().matches("[0-9a-f]{64}"),"actual origin terrain survey identity");
-   need(Set.of("native-fit","engineered-core-v1").contains(origin.get("terrain_mode").getAsString()),"unqualified origin terrain policy");
+   need(Set.of("native-fit","engineered-core-v1","coarse-native-v1").contains(origin.get("terrain_mode").getAsString()),"unqualified origin terrain policy");
    parsedEngineered=origin.get("terrain_mode").getAsString().equals("engineered-core-v1");
+   parsedCoarse=origin.get("terrain_mode").getAsString().equals("coarse-native-v1");
+   if(parsedCoarse)need(origin.get("spawn_source_sha256").getAsString().matches("[0-9a-f]{64}"),"exact local spawn source digest");
   }
-  plazaBounds=parsedPlaza;plazaGround=parsedGround;engineeredOrigin=parsedEngineered;
+  plazaBounds=parsedPlaza;plazaGround=parsedGround;engineeredOrigin=parsedEngineered;coarseOrigin=parsedCoarse;
+  need(coarseOrigin==stage.equals("coarse-reserved"),"coarse reservations require explicit coarse stage");
   maxCutFill=d.has("max_cut_fill")?integer(d.get("max_cut_fill")):12;need(maxCutFill>=0&&maxCutFill<=32,"explicit bounded cut/fill");
   seed=d.get("world_seed").getAsLong();need(!publicOnly||Set.of(42L,123L,20261223L,8675309L,-987654321L).contains(seed),"public test seed only");
   var chunks=d.getAsJsonObject("chunks");need(chunks.size()>0&&chunks.size()<=(originAnchored?4096:1600),"bounded city");
@@ -126,7 +134,31 @@ final class NativeCityPlan {
    need(Arrays.stream(grades).anyMatch(v->v!=Integer.MIN_VALUE)||!bridge.isEmpty()||!engineering.isEmpty(),"empty slice");
    result.put(k,new Slice(grades,ops(c,"operations",grades),ops(c,"ecology_operations",grades),bridge,Map.copyOf(engineering)));
   }
-  slices=Map.copyOf(result);
+  int width=0;Map<Long,Apron> edge=new HashMap<>();
+  if(coarseOrigin){
+   var intent=d.getAsJsonObject("transition_intent");
+   width=integer(intent.get("width"));need(width>=16&&width<=64,"bounded immutable coarse transition");
+   // Reserve the whole apron before any publication. Multi-source BFS is
+   // ordered by global integer coordinates; tie ownership independent of
+   // native chunk-request order.
+   Map<Long,Integer> fixed=new HashMap<>();
+   for(var en:result.entrySet())for(int z=0;z<16;z++)for(int x=0;x<16;x++){
+    int y=en.getValue().grade[x+16*z];if(y!=Integer.MIN_VALUE)fixed.put(columnKey(en.getKey().x*16+x,en.getKey().z*16+z),y);
+   }
+   var queue=new ArrayDeque<Long>();var sorted=new ArrayList<>(fixed.keySet());Collections.sort(sorted);
+   for(long q:sorted){int x=(int)(q>>32),z=(int)q;for(int[] dir:DIRS){long t=columnKey(x+dir[0],z+dir[1]);if(!fixed.containsKey(t)&&edge.putIfAbsent(t,new Apron(1,fixed.get(q)))==null)queue.add(t);}}
+   while(!queue.isEmpty()){
+    long q=queue.remove();var a=edge.get(q);int x=(int)(q>>32),z=(int)q;
+    if(a.distance>=width)continue;
+    for(int[] dir:DIRS){long t=columnKey(x+dir[0],z+dir[1]);if(!fixed.containsKey(t)&&edge.putIfAbsent(t,new Apron(a.distance+1,a.anchorGrade))==null)queue.add(t);}
+   }
+   for(long q:edge.keySet()){
+    int x=(int)(q>>32),z=(int)q;var key=new Key(x>>4,z>>4);
+    if(!result.containsKey(key)){int[] empty=new int[256];Arrays.fill(empty,Integer.MIN_VALUE);result.put(key,new Slice(empty,List.of(),List.of(),List.of(),Map.of()));}
+   }
+   need(result.size()<=4096,"bounded origin apron chunks");
+  }
+  apron=Map.copyOf(edge);apronWidth=width;slices=Map.copyOf(result);
   if(originAnchored)for(int z=plazaBounds[2];z<=plazaBounds[3];z++)for(int x=plazaBounds[0];x<=plazaBounds[1];x++){
    var slice=slices.get(new Key(x>>4,z>>4));
    need(slice!=null&&slice.grade[(x&15)+16*(z&15)]==plazaGround,"origin square has unowned or nonlevel grade at "+x+","+z);
@@ -158,8 +190,30 @@ final class NativeCityPlan {
   for(int z=0;z<16;z++)for(int x=0;x<16;x++){
    int grade=slice.grade[x+16*z];
    var design=slice.engineered.get(x+16*z);
+   var blend=apron.get(columnKey(k.x*16+x,k.z*16+z));
+   if(blend!=null){
+    int ground=VirtualTerrainSource.groundY(e,x,z).orElseThrow(()->new IllegalArgumentException("unknown apron substrate"));
+    int top=surface(e,x,z);int target=blendTarget(ground,top,blend);
+    if(target==ground)continue;
+    if(top>ground&&target<top){
+     // Submerged slope retains ordinary source water above the bed.
+     design=new Engineered(ground,top,target,"submerged-bank");
+    }else{grade=target;design=new Engineered(ground,top>ground?top:null,target,top>ground?"reclaimed-bank":"dry-core");}
+   }
    if(grade==Integer.MIN_VALUE&&design==null)continue;
    int ground=VirtualTerrainSource.groundY(e,x,z).orElseThrow(()->new IllegalArgumentException("unknown terrain substrate"));
+   if(coarseOrigin&&design==null){
+    // Conditioning is derived from the *actual* local native precursor, not
+    // the estimated lattice. The regional target and ownership never move.
+    Integer wet=null;
+    for(int y=ground+1;y<320;y++){
+     String actual=old.blocks().get(idx(x,y,z));
+     if(actual.equals("minecraft:water[level=0]"))wet=y;
+     else need(air(actual)||actual.startsWith("minecraft:snow["),"coarse native upper hazard at "+k+" "+x+","+y+","+z+" "+actual);
+    }
+    need(wet==null||grade>wet,"coarse reservation would flood its authored land at "+k+" "+x+","+z);
+    design=new Engineered(ground,wet,grade,wet==null?"dry-core":"reclaimed-bank");
+   }
    if(design!=null&&design.kind.equals("submerged-bank")){
     need(design.ground==ground&&grade==Integer.MIN_VALUE,"submerged bank native bed disagreement");
     need(solid(old.blocks().get(idx(x,ground,z)))&&ground>-64&&solid(old.blocks().get(idx(x,ground-1,z))),"submerged bank requires exact solid bed support");
@@ -196,6 +250,7 @@ final class NativeCityPlan {
    while(base>=bottom&&air(list.get(idx(x,base,z))))base--;
    String anchor=base>=bottom?list.get(idx(x,base,z)):"minecraft:air";
    boolean anchored=base>=bottom&&!fluid(anchor)&&!air(anchor)&&solid(anchor);
+   if(coarseOrigin)need(anchored,"coarse local support requires exact solid bed at "+k+" "+x+","+z);
    // Deep cavity/water is NOT filled to force a vertical pillar. For this
    // owned dry column reserve a shallow dry slab and qualify its actual
    // connected lateral support against the entire resolved grade domain.
@@ -214,6 +269,7 @@ final class NativeCityPlan {
    }
    supports.add(new Support(k.x*16+x,k.z*16+z,low,grade,anchored));
   }
+  if(coarseOrigin)verifyCoarseEdges(source,k,e,slice);
   var terrain=blocks(old,list,mask,obsolete);
   for(var op:slice.structure)apply(op,list,old,marks,mask);
   for(var op:slice.bridge){
@@ -253,6 +309,43 @@ final class NativeCityPlan {
    for(int y=op.y0;y<=op.y1;y++)for(int z=op.z0;z<=op.z1;z++)for(int x=op.x0;x<=op.x1;x++)protectedCells.set(idx(x,y,z));
   return new Entry(terrain,structure,finalSlice,pin,List.copyOf(supports),protectedCells);
  }
+ /** Local proof across the immutable reservation and untouched native edge.
+  * A coarse guess never permits a new cliff or a dry ledge below its water. */
+ void verifyCoarseEdges(VirtualTerrainSource source,Key k,VirtualTerrainSource.ChunkEvidence own,Slice slice){
+  Map<Key,VirtualTerrainSource.ChunkEvidence> nearby=new HashMap<>();nearby.put(k,own);
+  for(int z=0;z<16;z++)for(int x=0;x<16;x++){
+   int wx=k.x*16+x,wz=k.z*16+z;
+   int grade=coarseSurface(k,own,x,z);
+   if(slice.grade[x+16*z]==Integer.MIN_VALUE&&!apron.containsKey(columnKey(wx,wz)))continue;
+   for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){
+    int nx=wx+d[0],nz=wz+d[1];var nk=new Key(nx>>4,nz>>4);var neighbor=slices.get(nk);
+    int next=neighbor==null?Integer.MIN_VALUE:neighbor.grade[(nx&15)+16*(nz&15)];
+    if(next!=Integer.MIN_VALUE&&Math.abs(grade-next)<=2)continue;
+    var other=nearby.computeIfAbsent(nk,q->source.chunk(q.x,q.z));
+    int nativeA=surface(own,x,z),nativeB=surface(other,nx&15,nz&15);
+    int finalB=neighbor==null?nativeB:coarseSurface(nk,other,nx&15,nz&15);
+    need(Math.abs(grade-finalB)<=Math.max(2,Math.abs(nativeA-nativeB)),"coarse local boundary would add cliff at "+wx+","+wz+" -> "+nx+","+nz+" "+grade+"/"+finalB+" native "+nativeA+"/"+nativeB);
+   }
+  }
+ }
+ int blendTarget(int ground,int top,Apron a){
+  int target=ground+(int)Math.round((a.anchorGrade-ground)*(apronWidth-a.distance)/(double)apronWidth);
+  if(top>ground){target=Math.max(ground,target);if(target==top)target=top-1;}
+  need(Math.abs(target-ground)<=64,"native apron exceeds explicit local displacement");
+  return target;
+ }
+ int coarseSurface(Key k,VirtualTerrainSource.ChunkEvidence e,int x,int z){
+  var s=slices.get(k);int grade=s==null?Integer.MIN_VALUE:s.grade[x+16*z];if(grade!=Integer.MIN_VALUE)return grade;
+  int top=surface(e,x,z);var a=apron.get(columnKey(k.x*16+x,k.z*16+z));
+  if(a==null)return top;
+  int ground=VirtualTerrainSource.groundY(e,x,z).orElseThrow();
+  int target=blendTarget(ground,top,a);return top>ground&&target<top?top:target;
+ }
+ static int surface(VirtualTerrainSource.ChunkEvidence e,int x,int z){
+  for(int y=319;y>=-64;y--){String s=e.snapshot().blocks().get(idx(x,y,z));if(!air(s)&&!s.startsWith("minecraft:snow["))return y;}
+  throw new IllegalArgumentException("coarse native surface absent");
+ }
+ static final int[][] DIRS={{1,0},{-1,0},{0,1},{0,-1}};
  static long columnKey(int x,int z){return ((long)x<<32)|(z&0xffffffffL);}
  static String verifySupport(Collection<Support> support,VirtualTerrainSource source){
   Map<Long,Support> by=new HashMap<>();Map<Long,Integer> dist=new HashMap<>();ArrayDeque<Long> queue=new ArrayDeque<>();
