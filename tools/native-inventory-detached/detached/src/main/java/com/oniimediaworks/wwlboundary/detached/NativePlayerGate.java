@@ -31,6 +31,8 @@ final class NativePlayerGate implements Listener,AutoCloseable {
  private final ConcurrentMap<Key,ChunkPublicationLedger.Record> prepared=new ConcurrentHashMap<>();
  private final ConcurrentMap<Key,LeafTickReplay.Partition> leafExpected=new ConcurrentHashMap<>();
  private final ConcurrentMap<Key,String> expectedBlocks=new ConcurrentHashMap<>();
+ private final ConcurrentMap<Key,DetachedTerrain.Snapshot> expectedGroupStates=new ConcurrentHashMap<>();
+ private int groupQuiescentTicks;
  private final Set<Key> leafStaged=ConcurrentHashMap.newKeySet(),entityTicking=ConcurrentHashMap.newKeySet(),leafDrained=ConcurrentHashMap.newKeySet();
  private final Set<Key> pair=Set.of(new Key(-21,22),new Key(-20,22));
  private volatile LeafTickReplay leafReplay;
@@ -114,7 +116,7 @@ final class NativePlayerGate implements Listener,AutoCloseable {
    if(expectedBlocks.putIfAbsent(k,blockHash)!=null)throw new IllegalStateException("duplicate expected block hash");
    String exact=blockHash;
    if(ticks!=null){
-    if(leafExpected.putIfAbsent(k,ticks)!=null)throw new IllegalStateException("duplicate pending effect pin");
+    if(leafExpected.putIfAbsent(k,ticks)!=null||expectedGroupStates.putIfAbsent(k,expected)!=null)throw new IllegalStateException("duplicate pending effect pin");
     exact=LeafTickReplay.receiptDigest(blockHash,ticks.digest());
    }
    String evidence=IntegratedVirtualFixture.sha(sourcePin);
@@ -153,13 +155,6 @@ final class NativePlayerGate implements Listener,AutoCloseable {
      }
      if(holder.isTickingReady()&&ticking.add(k))plugin.getLogger().info("WWL NATIVE GATE TICKING RELEASE "+k.x+","+k.z);
      if(holder.isEntityTickingReady()&&entityTicking.add(k))plugin.getLogger().info("WWL NATIVE GATE ENTITY TICKING RELEASE "+k.x+","+k.z);
-     if(effectGroup(k)&&groupReleased&&holder.isTickingReady()){
-      LevelChunk active=w.getChunkSource().moonrise$getFullChunkIfLoaded(k.x,k.z);
-      if(active!=null&&active.getBlockTicks().count()==0&&active.getFluidTicks().count()==0&&leafDrained.add(k)){
-       String after=actualDigest(k.x,k.z,active);
-       plugin.getLogger().info("WWL NATIVE GROUP LEAF DRAINED "+k.x+","+k.z+" before="+expectedBlocks.get(k)+" after="+after+" changed="+!after.equals(expectedBlocks.get(k)));
-      }
-     }
      continue;
     }
     if(holder.isTickingReady()||holder.isEntityTickingReady())throw new IllegalStateException("managed chunk ticked before durable receipt");
@@ -203,6 +198,32 @@ final class NativePlayerGate implements Listener,AutoCloseable {
      plugin.getLogger().info("WWL NATIVE GATE recompute "+k.x+","+k.z+" changed="+refreshed);
     }
    }catch(Exception|LinkageError ex){failed.add(k);plugin.getLogger().log(java.util.logging.Level.SEVERE,"WWL NATIVE GATE target FAILED "+k,ex);}
+  }
+  if(groupReleased&&!leafDrained.containsAll(pair))try{auditGroupDrain(w);}catch(RuntimeException ex){failed.addAll(pair);plugin.getLogger().log(java.util.logging.Level.SEVERE,"WWL NATIVE GATE leaf drain FAILED",ex);}
+ }
+
+ private void auditGroupDrain(ServerLevel w){
+  Map<Key,LevelChunk> actual=new HashMap<>();
+  for(Key k:pair){
+   var holder=w.moonrise$getChunkTaskScheduler().chunkHolderManager.getChunkHolder(k.x,k.z);
+   var full=w.getChunkSource().moonrise$getFullChunkIfLoaded(k.x,k.z);
+   if(holder==null||full==null||!holder.isTickingReady()||!holder.isEntityTickingReady()||full.getBlockTicks().count()!=0||full.getFluidTicks().count()!=0){groupQuiescentTicks=0;return;}
+   actual.put(k,full);
+  }
+  if(++groupQuiescentTicks<2)return;
+  for(Key k:pair){
+   var full=actual.get(k);var before=expectedGroupStates.get(k);if(before==null||!full.getBlockEntitiesPos().isEmpty())throw new IllegalStateException("missing expected group or metadata drift");
+   int changed=0;Map<String,Integer> transitions=new TreeMap<>();
+   for(int y=-64;y<=319;y++)for(int z=0;z<16;z++)for(int x=0;x<16;x++){
+    String a=before.blocks().get(((y+64)*16+z)*16+x),b=CraftBlockData.fromData(full.getBlockState(k.x*16+x,y,k.z*16+z)).getAsString();
+    if(a.equals(b))continue;
+    if(!a.matches("minecraft:spruce_leaves\\\\[distance=[1-7],persistent=false,waterlogged=false\\\\]")||!b.matches("minecraft:spruce_leaves\\\\[distance=[1-7],persistent=false,waterlogged=false\\\\]")||!a.replaceFirst("distance=[1-7]","distance=*").equals(b.replaceFirst("distance=[1-7]","distance=*")))throw new IllegalStateException("unexpected post-publication native leaf change "+k+" "+x+","+y+","+z+" "+a+" => "+b);
+    changed++;transitions.merge(a+" => "+b,1,Integer::sum);
+   }
+   for(int q=-16;q<=79;q++)for(int z=0;z<4;z++)for(int x=0;x<4;x++)if(!before.biomes().get(((q+16)*4+z)*4+x).equals(full.getNoiseBiome(k.x*4+x,q,k.z*4+z).unwrapKey().orElseThrow().location().toString()))throw new IllegalStateException("post-leaf biome drift");
+   String after=actualDigest(k.x,k.z,full);
+   plugin.getLogger().info("WWL NATIVE GROUP LEAF DRAINED "+k.x+","+k.z+" before="+expectedBlocks.get(k)+" after="+after+" changed="+!after.equals(expectedBlocks.get(k))+" leafDistanceOnly="+changed+" transitions="+transitions+" bothOwnersQuiescent=true");
+   leafDrained.add(k);
   }
  }
 

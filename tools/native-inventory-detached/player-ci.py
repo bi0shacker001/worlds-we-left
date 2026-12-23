@@ -105,6 +105,7 @@ assert sum('WWL NATIVE GROUP PROTO PENDING' in l for l in lines)==2
 assert sum('WWL NATIVE GROUP FULL PENDING' in l for l in lines)==2
 assert sum('WWL NATIVE GROUP BOTH DURABLE' in l for l in lines)==1
 assert sum('WWL NATIVE GROUP LEAF DRAINED' in l for l in lines)==2
+assert all('leafDistanceOnly=' in l and 'bothOwnersQuiescent=true' in l for l in lines if 'WWL NATIVE GROUP LEAF DRAINED' in l)
 from cold_player_map import verify_cold
 import re
 # Native leaf ticks run only after both combined receipts; then verify exact
