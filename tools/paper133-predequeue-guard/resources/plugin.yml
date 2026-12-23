@@ -1,0 +1,8 @@
+name: WWLPacketProbe
+version: 0.1.0
+main: wwl.probe.Probe
+api-version: '1.21.1'
+load: POSTWORLD
+commands:
+  wwlpacketprobe:
+    usage: wwlpacketprobe status|release

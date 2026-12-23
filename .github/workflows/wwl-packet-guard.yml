@@ -1,0 +1,28 @@
+name: WWL exact Paper pre-dequeue packet guard
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/native-predequeue-guard]
+permissions:
+  contents: read
+jobs:
+  packet-guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      WWL_DESIGNATED_BUILD: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exact Paper/ASM class fingerprint and guard tests
+        run: bash tools/paper133-predequeue-guard/ci-build.sh
+      - name: Isolated loopback client packet hold and native retry
+        run: python3 tools/paper133-predequeue-guard/smoke-ci.py
