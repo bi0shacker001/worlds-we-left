@@ -59,3 +59,12 @@ requests managed slices. Only a fixed loopback CI identity can log in.
 Known safe spawn and unowned synthetic guard positions only. This is not
 native whole-world provenance/complete pre-tick/access, real modded or
 real city gameplay admission; the CI fixture disables ticking changes.
+
+Confirmation stage: whole immutable preliminary origins are canonical-digest
+bound, evaluate actual finalized virtual terrain support/clearance, explicit
+registry and typed metadata certification; mandatory origins fail closed,
+optional alternatives resolved deterministically, unknown and old ownership
+never clipped. CI's two adjacent synthetic city chunks are one origin, the
+shore another; confirmation occurs before first write claim in that region,
+then bound into receipt digest. The fixture contains simple chests/paving,
+not a production procedural building or validated full native terrain solver.

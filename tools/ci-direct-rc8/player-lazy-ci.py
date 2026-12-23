@@ -60,6 +60,7 @@ try:
  wait(lambda:any('Done (' in l for l in lines),'startup',300)
  assert any('PACKET GATE bound' in l for l in lines)
  assert not list(journal.glob('c.*.wwlj'))
+ assert not any('PLAN CONFIRMED' in l for l in lines), 'no native demand yet'
  assert all(absent(*c) for c in targets)
  cmd('gamerule randomTickSpeed 0');cmd('gamerule doWeatherCycle false');cmd('gamerule doDaylightCycle false');cmd('gamerule doMobSpawning false')
  bot=subprocess.Popen(['node','bot.cjs'],cwd=out/'client',stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
@@ -85,4 +86,5 @@ finally:
   try:proc.wait(timeout=90)
   except subprocess.TimeoutExpired:proc.kill();proc.wait();raise
 assert proc.returncode==0 and not errors
+assert any('PLAN CONFIRMED region=32' in l for l in lines) and any('PLAN CONFIRMED region=96' in l for l in lines)
 print('Actual player-view-driven phased generation + packet-before-durable gate PASS (closed synthetic fixture; no production ticking/access or open-world claim)')

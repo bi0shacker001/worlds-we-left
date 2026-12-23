@@ -1,0 +1,29 @@
+name: WWL actual player-view confirmed terrain lazy publication
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/confirmed-player-lazy]
+permissions:
+  contents: read
+jobs:
+  player-lazy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      WWL_DESIGNATED_BUILD: '1'
+      WWL_SYNTHETIC_CASE: rugged
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compile actual plan confirmation writer and native packet gate
+        run: bash tools/ci-direct-rc8/build-ci.sh
+      - name: Actual loopback player view demand with durable packet admission
+        run: python3 tools/ci-direct-rc8/player-lazy-ci.py

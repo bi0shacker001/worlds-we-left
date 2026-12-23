@@ -17,6 +17,7 @@ import com.oniimediaworks.wwlboundary.ChunkPublicationLedger;
 import com.oniimediaworks.wwlboundary.ChunkSemanticDigest;
 import com.oniimediaworks.wwlboundary.DirectGenerationScheduler;
 import com.oniimediaworks.wwlboundary.OrganicApronPolicy;
+import com.oniimediaworks.wwlboundary.StructureConfirmation;
 import static com.oniimediaworks.wwlboundary.ChunkPublicationLedger.*;
 import com.oniimediaworks.wwlboundary.ChunkPublicationLedger.Key;
 import org.bukkit.event.*;
@@ -168,14 +169,83 @@ public final class DirectRC6 extends JavaPlugin implements Listener {
    },k->observations.getOrDefault(k,new Observation(ActualStatus.UNKNOWN,null)),1);
    getLogger().info("DIRECT RC6 LAZY OPEN targets="+targets.size()+" claims=0");
   }
+  final Map<Integer,StructureConfirmation.Confirmed> confirmations=new HashMap<>();
+  StructureConfirmation.Confirmed confirmRegion(Chunk c)throws Exception{
+   int group=c.x>=90?96:32;var cached=confirmations.get(group);if(cached!=null)return cached;
+   List<Chunk> region=targets.keySet().stream().filter(k->(k.x>=90?96:32)==group)
+       .sorted(Comparator.comparingInt(Chunk::x).thenComparingInt(Chunk::z)).toList();
+   int min=region.getFirst().x*16,max=region.getLast().x*16+15;
+   Rect envelope=new Rect(min,0,max,15);
+   var virtual=new HashMap<Chunk,Image>();MessageDigest td=MessageDigest.getInstance("SHA-256");
+   for(Chunk k:region){
+    var im=image(k);virtual.put(k,im);
+    td.update((k.x+","+k.z+"|").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    for(String state:im.terrain){
+     byte[] data=state.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+     td.update(java.nio.ByteBuffer.allocate(4).putInt(data.length).array());td.update(data);
+    }
+   }
+   String terrainSha=HexFormat.of().formatHex(td.digest());
+   // Synthetic fixture supplies two whole structure origins: the adjoining
+   // city slices are ONE origin, and shore is another. No physical neighbor loads.
+   var proposals=new ArrayList<StructureConfirmation.Proposal>();
+   var typedStates=new HashMap<Pos,String>();var typedDigests=new HashMap<Pos,String>();
+   for(String kind:List.of("city","shore")){
+    var writes=new HashMap<Pos,String>();var supports=new HashMap<Pos,Set<String>>();var clearance=new HashSet<Pos>();var metadata=new HashMap<Pos,String>();
+    for(Chunk k:region)if(kind.equals(targets.get(k))){
+     var im=virtual.get(k);
+     for(var op:im.plan.operations())for(int y=op.y0();y<=op.y1();y++)for(int z=op.z0();z<=op.z1();z++)for(int x=op.x0();x<=op.x1();x++)
+       writes.put(new Pos(k.x*16+x,y,k.z*16+z),im.states[idx(x,y,z)]);
+     for(var tile:im.plan.blockEntities()){
+      Pos pos=new Pos(tile.x(),tile.y(),tile.z());int x=Math.floorMod(pos.x(),16),z=Math.floorMod(pos.z(),16);
+      String before=im.terrain[idx(x,pos.y()-1,z)],after=im.states[idx(x,pos.y()-1,z)];
+      if(!Bukkit.createBlockData(before).getMaterial().isSolid()||!Bukkit.createBlockData(after).getMaterial().isSolid())
+        throw new IllegalStateException("whole structure typed destination lacks support");
+      supports.put(new Pos(pos.x(),pos.y()-1,pos.z()),new HashSet<>(List.of(before,after)));
+      clearance.add(new Pos(pos.x(),pos.y()+1,pos.z()));
+      String md=sha(metadata(tile));
+      metadata.put(pos,md);typedStates.put(pos,tile.blockState());typedDigests.put(pos,md);
+     }
+    }
+    if(!writes.isEmpty())proposals.add(new StructureConfirmation.Proposal("synthetic:"+group+":"+kind,true,
+      List.of(new StructureConfirmation.Alternative("qualified-plan",0,writes,supports,clearance,metadata))));
+   }
+   String preliminary=StructureConfirmation.contentDigest(envelope,proposals);
+   var identity=new StructureConfirmation.Identity(seed,"minecraft:overworld",pin.rulesDigest(),pin.registryDigest(),preliminary);
+   var plan=new StructureConfirmation.Preliminary(identity,envelope,proposals);
+   // All registry/metadata checks derive from the exact frozen plan + actual
+   // Paper registry, never from an untrusted structure callback.
+   var knownTyped=new HashSet<String>();
+   for(String state:typedStates.values())knownTyped.add(state);
+   var terrain=new StructureConfirmation.Terrain(){
+    public StructureConfirmation.Identity identity(){return identity;}
+    public StructureConfirmation.Stage stage(){return StructureConfirmation.Stage.FINAL_TERRAIN;}
+    public String terrainDigest(){return terrainSha;}
+    public boolean complete(Rect r){return envelope.equals(r)&&virtual.size()==(max-min+1)/16;}
+    public String state(Pos pos){var im=virtual.get(key(pos.x(),pos.z()));return im==null?null:im.terrain[idx(Math.floorMod(pos.x(),16),pos.y(),Math.floorMod(pos.z(),16))];}
+    public StructureConfirmation.Owner owner(Pos pos){return virtual.containsKey(key(pos.x(),pos.z()))?StructureConfirmation.Owner.FRESH:StructureConfirmation.Owner.UNKNOWN;}
+    public boolean registeredState(String state){try{Bukkit.createBlockData(state);return true;}catch(IllegalArgumentException e){return false;}}
+    public boolean requiresTypedMetadata(String state){return Set.of(Material.CHEST,Material.BARREL,Material.FURNACE,Material.HOPPER,Material.SMOKER,Material.BLAST_FURNACE,Material.LECTERN).contains(Bukkit.createBlockData(state).getMaterial());}
+    public boolean typedMetadataQualified(String state,String digest){for(var e:typedDigests.entrySet())if(e.getValue().equals(digest)&&typedStates.get(e.getKey()).equals(state))return true;return false;}
+   };
+   var confirmed=StructureConfirmation.confirm(plan,terrain,64,500000);
+   for(var e:confirmed.writes().entrySet()){
+    Pos pos=e.getKey();var im=virtual.get(key(pos.x(),pos.z()));
+    if(!e.getValue().equals(im.states[idx(Math.floorMod(pos.x(),16),pos.y(),Math.floorMod(pos.z(),16))]))throw new IllegalStateException("confirmed structure disagrees with emitted image");
+   }
+   confirmations.put(group,confirmed);
+   getLogger().info("DIRECT RC6 PLAN CONFIRMED region="+group+" terrain="+terrainSha+" plan="+confirmed.confirmationDigest());
+   return confirmed;
+  }
   synchronized void prepareChunk(Chunk c)throws Exception{
    if(!targets.containsKey(c))throw new IllegalArgumentException("not managed");
    Key k=journalKey(c);
    if(!publicationSlices.containsKey(k)){
     // Only this explicit, initially empty fixture and an actual native
     // generation callback establish eligibility. Never infer absence from unload.
+    var confirmed=confirmRegion(c);
     var out=output(c);String expected=ChunkSemanticDigest.hash(expectedSnapshot(c,out));
-    String sliceHash=sha((worldPlan+"|"+c.x+","+c.z+"|"+expected).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    String sliceHash=sha((worldPlan+"|"+confirmed.confirmationDigest()+"|"+c.x+","+c.z+"|"+expected).getBytes(java.nio.charset.StandardCharsets.UTF_8));
     publicationSlices.put(k,new ChunkPublicationLedger.Slice(k,worldPlan,pin.terrainDigest(),sliceHash,expected));
     observations.put(k,Observation.absent());
    }
