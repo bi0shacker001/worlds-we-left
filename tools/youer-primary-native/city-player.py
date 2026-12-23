@@ -141,11 +141,12 @@ shutil.copyfile(r/world/'wwl-generated-city-proof.json',art/'youer-preflight.jso
 shutil.copyfile(plan,art/'city-plan.json')
 shutil.copyfile(r/'mods'/'WWLYouerNativeCity.jar',art/'WWLYouerNativeCity.jar')
 shutil.copyfile(plan,art/'city-plan.json')
+print('WWL YOUER FULL CITY PLAYER AND RESTART PASS' ,n,a,flush=True)
 from cold_perimeter_map import render
 try:
  print('WWL actual saved overhead map',render(r/world,targets,seed,art),flush=True)
 except Exception as exc:
  (art/'map-error.txt').write_text(str(exc)+'\n')
  raise
-(art/'SHA256SUMS').write_text(''.join(hashlib.sha256(f.read_bytes()).hexdigest()+'  '+f.name+'\n' for f in sorted(art.iterdir()) if f.is_file()))
-print('WWL YOUER FULL CITY PLAYER AND RESTART PASS' ,n,a,flush=True)
+finally:
+ (art/'SHA256SUMS').write_text(''.join(hashlib.sha256(f.read_bytes()).hexdigest()+'  '+f.name+'\n' for f in sorted(art.iterdir()) if f.is_file() and f.name!='SHA256SUMS'))
