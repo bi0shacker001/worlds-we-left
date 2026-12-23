@@ -19,7 +19,7 @@ fx=r/'public-plan.json';fx.write_text(json.dumps(plan(),sort_keys=True,separator
 def boot(label,probe=False,restart=False):
  evidence=r.parent/'evidence';evidence.mkdir(exist_ok=True)
  opts=['java','-Xms512M','-Xmx4G','-XX:ActiveProcessorCount=2','-Dterminal.jline=false','-Dterminal.ansi=false']
- if probe:opts+=['-Dwwl.youer.primary-scratch=true',f'-Dwwl.youer.plan={fx}',f'-Dwwl.youer.plan-sha={sha}']
+ if probe:opts+=['-Dwwl.youer.primary-scratch=true',f'-Dwwl.youer.plan={fx}',f'-Dwwl.youer.plan-sha={sha}',f'-Dwwl.youer.world-root={r/world}']
  p=subprocess.Popen(opts+['-jar','youer.jar','nogui'],cwd=r,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
  lines=[]
  def read():
@@ -58,8 +58,10 @@ def boot(label,probe=False,restart=False):
    if restart:assert not any('WWL YOUER PRIMARY PRE' in l or 'WWL YOUER PRIMARY POST' in l for l in lines),'old chunks reentered generation'
  finally:
   if p.poll() is None:
-   cmd('stop')
-   try:p.wait(timeout=180)
+   failed=any('WWL YOUER PRIMARY FAIL' in l for l in lines)
+   if failed:p.terminate()
+   else:cmd('stop')
+   try:p.wait(timeout=20 if failed else 180)
    except subprocess.TimeoutExpired:p.kill();p.wait();raise
  assert p.returncode==0
  return lines
