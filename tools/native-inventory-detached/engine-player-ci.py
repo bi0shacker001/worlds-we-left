@@ -22,7 +22,8 @@ journal=base/'publication-ledger'
 (runtime/'eula.txt').write_text('eula=true\n')
 (runtime/'server.properties').write_text(f'level-name={world}\nlevel-seed={seed}\nserver-ip=127.0.0.1\nserver-port=25591\ngenerate-structures=false\nallow-nether=false\nview-distance=3\nsimulation-distance=3\nenable-rcon=false\nmax-tick-time=-1\nonline-mode=false\nenforce-secure-profile=false\nallow-flight=true\n')
 (runtime/'bukkit.yml').write_text(f'settings:\n  allow-end: false\nworlds:\n  {world}:\n    generator: WWLNativeCityEngine:confirmed-city\n')
-proc=subprocess.Popen(['java','-Xms1G','-Xmx5G','-XX:ActiveProcessorCount=3',f'-Dwwl.admission.managed-worlds={world}',f'-Dwwl.engine.world={world}','-Dwwl.engine.fresh-surface-test=true','-Dwwl.engine.loopback-ci=true',f'-Dwwl.engine.staging-spawn={str(side=="west").lower()}',f'-Dwwl.engine.acceptance.sha256={hashlib.sha256(certificate.read_bytes()).hexdigest()}','-javaagent:admission-agent.jar','-javaagent:fullcap-agent.jar','-jar','paper.jar','nogui'],cwd=runtime,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
+launch=['java','-Xms1G','-Xmx5G','-XX:ActiveProcessorCount=3',f'-Dwwl.admission.managed-worlds={world}',f'-Dwwl.engine.world={world}','-Dwwl.engine.fresh-surface-test=true','-Dwwl.engine.loopback-ci=true',f'-Dwwl.engine.staging-spawn={str(side=="west").lower()}',f'-Dwwl.engine.acceptance.sha256={hashlib.sha256(certificate.read_bytes()).hexdigest()}','-javaagent:admission-agent.jar','-javaagent:fullcap-agent.jar','-jar','paper.jar','nogui']
+proc=subprocess.Popen(launch,cwd=runtime,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
 lines=[];botlogs=[];received={};ticked=set();errors=[];commits={}
 def durable(x,z):
  p=journal/f'c.{x}.{z}.wwlj';buf=p.read_bytes();raw=buf[:-32]
@@ -43,7 +44,7 @@ def reader():
   t=re.search(r'WWL ENGINE TICK RELEASE (-?\d+),(-?\d+)',line)
   if t:ticked.add((int(t.group(1)),int(t.group(2))))
   if 'Thread dump' in line or 'ERROR' in line and 'WWL' not in line and not 'Exception' in line and 'has not responded' not in line:continue
-  if any(s in line for s in ('Caused by','WWLNativeCityEngine] Enabling','WWLNativeCityEngine] Disabling','WWL ENGINE lazy','WWL ENGINE FAILED','WWL ENGINE native intent FAILED','WWL ENGINE publication failed','WWL ENGINE startup failed','Done (','ERROR','Exception','Stopping server')):print(line.rstrip(),flush=True)
+  if any(s in line for s in ('WWL ENGINE RESUMED','Caused by','WWLNativeCityEngine] Enabling','WWLNativeCityEngine] Disabling','WWL ENGINE lazy','WWL ENGINE FAILED','WWL ENGINE native intent FAILED','WWL ENGINE publication failed','WWL ENGINE startup failed','Done (','ERROR','Exception','Stopping server')):print(line.rstrip(),flush=True)
 def bot_reader(p):
  for line in p.stdout:
   botlogs.append(line)
@@ -71,6 +72,24 @@ def absent(x,z):
  raw=p.read_bytes()[:4096];i=(x%32+32*(z%32))*4
  return len(raw)>=4096 and raw[i:i+4]==bytes(4)
 bot=None
+def restart_session():
+ global proc,bot,lines,botlogs
+ counts=len(commits)
+ if bot is not None and bot.poll() is None:bot.terminate();bot.wait(timeout=20)
+ cmd("save-all flush");wait(lambda:any("Saved the game" in l for l in lines),"save before restart")
+ cmd("stop");assert proc.wait(timeout=180)==0 and not errors
+ before={k:durable(*k) for k in commits};lines=[];botlogs=[]
+ proc=subprocess.Popen(launch,cwd=runtime,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
+ threading.Thread(target=reader,daemon=True).start()
+ wait(lambda:any('Done (' in l for l in lines),'restart',500)
+ assert any('WWL ENGINE RESUMED committed='+str(len(before))+' ' in l for l in lines)
+ played=dict(received);received.clear()
+ bot=subprocess.Popen(['node','bot.cjs'],cwd=out/'client',env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
+ threading.Thread(target=bot_reader,args=(bot,),daemon=True).start()
+ wait(lambda:any('BOT_PLAY' in l for l in botlogs) and bool(set(received)&before.keys()),'player rejoin with original committed chunks',240)
+ assert all(durable(*k)==digest for k,digest in before.items())
+ print('WWL RESTART first-player reload passed',len(before),'retained',len(played),'prior packets',flush=True)
+ received.update(played)
 try:
  wait(lambda:any('Done (' in l for l in lines),'startup',300)
  assert any('WWL ENGINE lazy normal generation ready' in l for l in lines)
@@ -111,6 +130,8 @@ try:
   if step==1:
    distant=max(targets,key=lambda k:abs(k[0]-a[0])+abs(k[1]-a[1]));assert absent(*distant) and not (journal/f'c.{distant[0]}.{distant[1]}.wwlj').exists() and distant not in received
    print('Distant city target physically absent/unclaimed after first actual view',distant,flush=True)
+   if side=='west':restart_session()
+ if side=='east':restart_session()
  assert set(received)==targets and ticked==targets and set(commits)==targets and all(received[k]==commits[k]['scope'] for k in targets)
 finally:
  if bot is not None and bot.poll() is None:bot.terminate();bot.wait(timeout=20)
@@ -122,7 +143,7 @@ assert proc.returncode==0 and not errors
 from cold_city_player import verify
 proof=verify(runtime/world,base/'planned-protection',commits,seed)
 artifact=out/'city-player-artifact';artifact.mkdir()
-cert['mode']='player-trial-geometry-only'
+cert['mode']='player-qualified-native-intents'
 cert['player_qualification']={'actual_normal_view_all_chunks':len(targets),'native_tick_release_all_chunks':len(ticked),'native_mark_chunks':sum(v['marks']>0 for v in commits.values()),'native_fluid_changes_before_receipt':sum(v['changes'] for v in commits.values()),'native_fluid_ticks_before_receipt':sum(v['ticks'] for v in commits.values()),'cold_protected_digest':proof,'direction':side,'scope':'fresh surface, full native decoration beyond 4 chunks, no typed inventories/cycles'}
 (artifact/'native-city-acceptance.json').write_text(json.dumps(cert,sort_keys=True,separators=(',',':'))+'\n')
 shutil.copyfile(plan,artifact/'city-plan.json')

@@ -38,6 +38,8 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
  private final ConcurrentMap<NativeCityPlan.Key,NativeCityPlan.Entry> witnesses=new ConcurrentHashMap<>();
  private final Set<NativeCityPlan.Key> wetSeen=ConcurrentHashMap.newKeySet(),awaitTick=ConcurrentHashMap.newKeySet();
  private boolean trial;
+ private final Set<NativeCityPlan.Key> recorded=ConcurrentHashMap.newKeySet();
+ private final Set<NativeCityPlan.Key> restoredPrepared=ConcurrentHashMap.newKeySet();
  private Map<NativeCityPlan.Key,Integer> featureDistance=Map.of();
  private boolean nativeOrigin(int x,int z){
   int d=featureDistance.getOrDefault(new NativeCityPlan.Key(x,z),5);
@@ -125,7 +127,9 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
    @Override public void generateCaves(WorldInfo i,Random r,int x,int z,ChunkData d){
     if(!managed(x,z))return;var k=new NativeCityPlan.Key(x,z);
     try{
-     var e=Objects.requireNonNull(emitted.remove(k));DirectVirtualEmission.transferCarverIntents((ProtoChunk)((CraftChunkData)d).getHandle(),e);
+     var e=emitted.remove(k);
+     if(e==null&&restoredPrepared.remove(k)){e=witnesses.get(k).output();preparedCarvers.remove(k);}
+     Objects.requireNonNull(e);DirectVirtualEmission.transferCarverIntents((ProtoChunk)((CraftChunkData)d).getHandle(),e);
      need(preparedCarvers.add(k),"duplicate native stage");
     }catch(RuntimeException|LinkageError ex){failed.add(k);getLogger().log(java.util.logging.Level.SEVERE,"WWL ENGINE FAILED "+k,ex);throw ex;}
    }
@@ -135,11 +139,18 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
   if(!Objects.equals(event.getWorld().getName(),worldName))return;
   try{
    var w=(CraftWorld)event.getWorld();need(plan!=null&&w.getSeed()==plan.seed&&Guard.hookActive()&&FullCapBridge.hookActive()&&w.getPlayers().isEmpty()&&w.getLoadedChunks().length==0,"fresh pinned world with native admission hooks");
-   // Existing/previously started worlds not adopted by this first test entry.
-   for(String folder:List.of("region","entities","poi","playerdata","advancements","stats")){
-    Path d=w.getWorldFolder().toPath().resolve(folder);if(Files.exists(d))try(var entries=Files.list(d)){need(entries.findAny().isEmpty(),"existing world content "+folder);}
+   Path dir=getDataFolder().toPath().resolve("publication-ledger");
+   Path owner=dir.resolve("world.uuid");
+   boolean resume=Files.isRegularFile(owner,LinkOption.NOFOLLOW_LINKS);
+   if(resume){
+    need(Files.readString(owner).trim().equals(w.getUID().toString())&&Files.isRegularFile(dir.resolve("identity")),"wrong world identity");
+   }else{
+    for(String folder:List.of("region","entities","poi")){
+     Path data=w.getWorldFolder().toPath().resolve(folder);
+     if(Files.exists(data))try(var entries=Files.list(data)){need(entries.findAny().isEmpty(),"existing world content "+folder);}
+    }
+    if(Files.exists(dir))try(var files=Files.list(dir)){need(files.findAny().isEmpty(),"unbound world journal");}
    }
-   Path dir=getDataFolder().toPath().resolve("publication-ledger");if(Files.exists(dir))try(var files=Files.list(dir)){need(files.findAny().isEmpty(),"existing journal recovery not qualified");}
    @SuppressWarnings("unchecked") GameRule<Integer> radius=(GameRule<Integer>)GameRule.getByName("spawnChunkRadius");
    need(w.setGameRule(GameRule.SPAWN_RADIUS,0)&&radius!=null&&w.setGameRule(radius,0),"explicit no startup spawn-region pregeneration");
    level=w.getHandle();var settings=level.getServer().getWorldData().worldGenOptions();
@@ -147,6 +158,9 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
    need(generator instanceof NoiseBasedChunkGenerator,"stock native delegate");
    source=new VirtualTerrainSource(new DetachedTerrain((NoiseBasedChunkGenerator)generator,level.registryAccess(),w.getSeed(),settings.generateStructures(),settings.generateBonusChest(),level.paperConfig().environment.generateFlatBedrock,registry),4,-1024,-1024,1024,1024);
    ledger=new ChunkPublicationLedger(dir,manifestDigest);
+   if(!resume)Files.writeString(owner,w.getUID().toString(),StandardOpenOption.CREATE_NEW);
+   else restore(w);
+
    registration=Guard.registerNativeIntents(worldName,w.getUID(),(x,z)->{
     var k=new NativeCityPlan.Key(x,z);if(!managed(x,z))return true;if(sendReady.contains(k))return true;requested.add(k);return false;
    },(x,z)->managed(x,z)&&!committed.contains(new NativeCityPlan.Key(x,z)),
@@ -156,6 +170,36 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
    getServer().getScheduler().runTaskTimer(this,this::publish,1L,1L);
    getLogger().info("WWL ENGINE lazy normal generation ready; no physical regional pregen; pinned "+pins.size()+" city slices; whole native decoration origins with one-chunk safety halo and density gradient");
   }catch(Exception|LinkageError ex){ready=false;getLogger().log(java.util.logging.Level.SEVERE,"WWL ENGINE startup failed closed",ex);throw new IllegalStateException(ex);}
+ }
+ void restore(CraftWorld w)throws Exception{
+  for(var item:pins.entrySet()){
+   var k=item.getKey();var pin=item.getValue();
+   var key=new ChunkPublicationLedger.Key(k.x(),k.z());
+   var record=ledger.lookup(key).orElse(null);if(record==null)continue;
+   var slice=record.slice();
+   need(slice.key().equals(key)&&slice.worldPlanDigest().equals(manifestDigest)&&slice.evidenceDigest().equals(pin.source)&&slice.sliceDigest().equals(pin.blocks),"journal source drift "+k);
+   var region=w.getWorldFolder().toPath().resolve("region/r."+Math.floorDiv(k.x(),32)+"."+Math.floorDiv(k.z(),32)+".mca");
+   need(Files.isRegularFile(region,LinkOption.NOFOLLOW_LINKS),"existing claim has no region "+k);
+   try(var f=new java.io.RandomAccessFile(region.toFile(),"r")){
+    f.seek(4L*(Math.floorMod(k.x(),32)+32*Math.floorMod(k.z(),32)));int sector=f.readInt();
+    need((sector>>>8)>=2&&(sector&255)>0&&((long)(sector>>>8)+(sector&255))*4096L<=f.length(),"missing or incomplete region slot "+k);
+   }
+   if(record.state()==ChunkPublicationLedger.State.COMMITTED){
+    // A historical receipt authorizes delivery, never a restoration of
+    // original blocks over subsequent gameplay or player modifications.
+    committed.add(k);sendReady.add(k);awaitTick.add(k);
+   }else{
+    // No new claim, no physical world write. Recompute bounded witnesses
+    // and wait for the original native generation to complete on demand.
+    var e=plan.resolve(source,k);
+    need(e.pin().equals(pin.source)&&NativeCityPlan.semanticDigest(k.x(),k.z(),e.output()).equals(pin.blocks)
+      &&NativeCityPlan.protectedDigest(k.x(),k.z(),e).equals(slice.expectedFullDigest()),"restored slice witness drift "+k);
+    reservations.put(k,record);
+    witnesses.put(k,new NativeCityPlan.Entry(null,null,e.output(),e.pin(),List.of(),e.protectedCells()));
+    restoredPrepared.add(k);preparedCarvers.add(k);
+   }
+  }
+  getLogger().info("WWL ENGINE RESUMED committed="+committed.size()+" prepared="+restoredPrepared.size()+" no physical replay");
  }
  @EventHandler public void login(PlayerLoginEvent e){
   if(!ready||Boolean.getBoolean("wwl.engine.loopback-ci")&&(!"WWLCIProbe".equals(e.getPlayer().getName())||e.getAddress()==null||!e.getAddress().isLoopbackAddress()))
@@ -167,6 +211,14 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
  void publish(){
   if(!ready)return;
   for(var k:awaitTick){var h=level.moonrise$getChunkTaskScheduler().chunkHolderManager.getChunkHolder(k.x(),k.z());if(h!=null&&h.isTickingReady()&&h.isEntityTickingReady()){awaitTick.remove(k);getLogger().info("WWL ENGINE TICK RELEASE "+k.x()+","+k.z());}}
+  for(var k:wetSeen){
+   if(committed.contains(k)||failed.contains(k)||!recorded.add(k))continue;
+   try{
+    var f=intentReceipt(k);String pin=pins.get(k).source;
+    if(Files.exists(f))need(Files.readString(f).equals(pin),"native intent receipt changed");
+    else Files.writeString(f,pin,StandardOpenOption.CREATE_NEW);
+   }catch(Exception ex){failed.add(k);getLogger().log(java.util.logging.Level.SEVERE,"WWL ENGINE FAILED intent persistence "+k,ex);}
+  }
   int budget=2;
   for(var k:requested){
    if(sendReady.contains(k)||failed.contains(k)||!preparedCarvers.contains(k))continue;if(budget<=0)break;
@@ -182,16 +234,17 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
     if(pin.marks==0){if(chunk.getFluidTicks().count()!=0||!actual.equals(pin.blocks)){
       changed=verifyNativeEffects(k,chunk,e);fluidTicks=verifyFluidTicks(k,chunk);
       need(changed>0||fluidTicks>0,"unexplained dry native digest drift");
-      need(fluidTicks>0,"unmarked fluid transition without native tick");
+      need(fluidTicks>0||restoredPrepared.contains(k),"unmarked fluid transition without native tick");
       // The journal commits protected geometry when ordinary neighbors may flow.
      }}
-    else {need(wetSeen.contains(k),"original native marks were not qualified before postprocess");changed=verifyNativeEffects(k,chunk,e);fluidTicks=verifyFluidTicks(k,chunk);receipt=NativeCityPlan.protectedDigest(k.x(),k.z(),e);}
+    else {need(wetSeen.contains(k)||restoredPrepared.contains(k)&&Files.isRegularFile(intentReceipt(k))&&Files.readString(intentReceipt(k)).equals(pin.source),"original native marks were not qualified before postprocess");changed=verifyNativeEffects(k,chunk,e);fluidTicks=verifyFluidTicks(k,chunk);receipt=NativeCityPlan.protectedDigest(k.x(),k.z(),e);}
     var r=ledger.commit(reservations.get(k),ChunkPublicationLedger.Observation.full(receipt));need(r.state()==ChunkPublicationLedger.State.COMMITTED,"durable commit refused");
     committed.add(k);FullCapBridge.refreshAfterReceipt(level,k.x(),k.z());sendReady.add(k);requested.remove(k);awaitTick.add(k);witnesses.remove(k);
     getLogger().info("WWL ENGINE COMMITTED "+k.x()+","+k.z()+" scope="+receipt+" protected="+NativeCityPlan.protectedDigest(k.x(),k.z(),e)+" actual="+actual+" nativeMarks="+pin.marks+" nativeFluidChanges="+changed+" nativeFluidTicks="+fluidTicks);
    }catch(Exception|LinkageError ex){failed.add(k);getLogger().log(java.util.logging.Level.SEVERE,"WWL ENGINE publication failed closed "+k,ex);}
   }
  }
+ Path intentReceipt(NativeCityPlan.Key k){return getDataFolder().toPath().resolve("publication-ledger").resolve("intent."+k.x()+"."+k.z());}
  boolean qualifyNativeIntents(int x,int z,Object object){
   var k=new NativeCityPlan.Key(x,z);var e=witnesses.get(k);var pin=pins.get(k);
   if(!ready||failed.contains(k)||e==null||pin==null||pin.marks<=0||!(object instanceof LevelChunk chunk))return false;
@@ -228,16 +281,36 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
   for(int q=-16;q<=79;q++)for(int z=0;z<4;z++)for(int x=0;x<4;x++)need(e.output().biomes().get(((q+16)*4+z)*4+x).equals(chunk.getNoiseBiome(k.x()*4+x,q,k.z()*4+z).unwrapKey().orElseThrow().location().toString()),"native biome drift");
   return changed;
  }
+ private static final java.lang.reflect.Field PENDING=pendingField();
+ static java.lang.reflect.Field pendingField(){
+  try{
+   // Same exact pinned class contract used for the native leaf tick proof.
+   new LeafTickReplay();
+   var f=net.minecraft.world.ticks.LevelChunkTicks.class.getDeclaredField("pendingTicks");f.setAccessible(true);return f;
+  }catch(ReflectiveOperationException ex){throw new IllegalStateException(ex);}
+ }
+ static void verifyFluid(NativeCityPlan.Key k,Object type,net.minecraft.core.BlockPos pos){
+  need(type instanceof net.minecraft.world.level.material.Fluid,"native nonfluid scheduled");
+  String id=net.minecraft.core.registries.BuiltInRegistries.FLUID.getKey((net.minecraft.world.level.material.Fluid)type).toString();
+  need(Set.of("minecraft:water","minecraft:flowing_water","minecraft:lava","minecraft:flowing_lava").contains(id)
+    &&(pos.getX()>>4)==k.x()&&(pos.getZ()>>4)==k.z()&&pos.getY()>=-64&&pos.getY()<320,"unqualified fluid tick "+k+" "+id+" at "+pos);
+ }
  static int verifyFluidTicks(NativeCityPlan.Key k,LevelChunk chunk){
   need(chunk.getFluidTicks() instanceof net.minecraft.world.ticks.LevelChunkTicks<?>,"native fluid queue class");
   var ticks=(net.minecraft.world.ticks.LevelChunkTicks<?>)chunk.getFluidTicks();
-  var list=ticks.getAll().toList();need(list.size()==ticks.count(),"unclassified pending native fluid queues");
-  for(var t:list){
-   need(t.type() instanceof net.minecraft.world.level.material.Fluid,"native nonfluid scheduled");
-   String id=net.minecraft.core.registries.BuiltInRegistries.FLUID.getKey((net.minecraft.world.level.material.Fluid)t.type()).toString();
-   need(Set.of("minecraft:water","minecraft:flowing_water","minecraft:lava","minecraft:flowing_lava").contains(id)&&(t.pos().getX()>>4)==k.x()&&(t.pos().getZ()>>4)==k.z(),"unqualified native fluid tick");
-  }
-  return list.size();
+  var list=ticks.getAll().toList();
+  for(var tick:list)verifyFluid(k,tick.type(),tick.pos());
+  // getAll() enumerates active scheduled ticks only. A reloaded FULL-only
+  // owner may also carry serialized, not-yet-unpacked native SavedTicks.
+  try{
+   Object pending=PENDING.get(ticks);List<?> stored=pending==null?List.of():(List<?>)pending;
+   for(Object v:stored){
+    need(v instanceof net.minecraft.world.ticks.SavedTick<?>,"native SavedTick required");
+    var tick=(net.minecraft.world.ticks.SavedTick<?>)v;verifyFluid(k,tick.type(),tick.pos());
+   }
+   need(list.size()+stored.size()==ticks.count(),"unaccounted native fluid ticks "+k);
+   return ticks.count();
+  }catch(IllegalAccessException ex){throw new IllegalStateException(ex);}
  }
  @Override public void onDisable(){ready=false;if(registration!=null)try{registration.close();}catch(Exception e){throw new IllegalStateException(e);}}
 }
