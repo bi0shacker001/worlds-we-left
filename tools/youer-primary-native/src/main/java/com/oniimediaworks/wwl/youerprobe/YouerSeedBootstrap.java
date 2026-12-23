@@ -36,11 +36,11 @@ final class YouerSeedBootstrap {
   }
  }
  @FunctionalInterface interface Validator {void validate(Result candidate)throws Exception;}
- static Result prepare(Path root,long seed,YouerTerrainSource source,String fingerprint,boolean resume,Validator validator)throws Exception{
+ static Result prepare(Path root,long seed,YouerTerrainSource source,String fingerprint,boolean resume,boolean serverMode,Validator validator)throws Exception{
   Path cache=root.resolve("wwl-generated-city.json");
   if(resume){
    need(Files.isRegularFile(cache,LinkOption.NOFOLLOW_LINKS),"world-generated plan missing; restore world-owned plan from backup");
-   Result result=result(cache,seed);validator.validate(result);return result;
+   Result result=result(cache,seed);if(serverMode&&!result.plan.originAnchored)System.out.println("WWL existing approved legacy site retained; origin applies to new server worlds");validator.validate(result);return result;
   }
   Files.createDirectories(root);
   Path scratch=Files.createTempDirectory(root,"wwl-seed-planning-");
@@ -48,7 +48,10 @@ final class YouerSeedBootstrap {
   Path settings=Path.of("wwl-city","planner.json");
   if(!Files.exists(settings)){settings=scratch.resolve("settings.json");Files.writeString(settings,"{}");}
   else need(Files.isRegularFile(settings,LinkOption.NOFOLLOW_LINKS),"invalid planner settings file");
-  int cx=Integer.getInteger("wwl.youer.site-center-x",0),cz=Integer.getInteger("wwl.youer.site-center-z",0);
+  // A survey window may be biased around the origin to contain the rural
+  // reserve; this never changes the city square anchor.
+  int cx=Integer.getInteger("wwl.youer.site-center-x",0),cz=Integer.getInteger("wwl.youer.site-center-z",serverMode?128:0);
+  need(!serverMode||(Math.abs(cx)<=256&&Math.abs(cz)<=256),"origin survey bias must remain near square");
   int width=Integer.getInteger("wwl.youer.survey-width",1024),depth=Integer.getInteger("wwl.youer.survey-depth",1024);
   int attempts=Integer.getInteger("wwl.youer.site-attempts",4);
   need(width>=640&&width<=1536&&depth>=640&&depth<=1536&&width%16==0&&depth%16==0&&(long)width*depth<=2_000_000L&&attempts>=1&&attempts<=12,"bounded city survey settings");
@@ -58,8 +61,9 @@ final class YouerSeedBootstrap {
   Collections.shuffle(directions,new Random(rng.nextLong()));
   for(int i=1;i<attempts;i++){
    int ring=(i+3)/4,dir=directions.get((i-1)%4);
-   int dx=(dir==0?1:dir==1?-1:0)*ring*1536;
-   int dz=(dir==2?1:dir==3?-1:0)*ring*1536;
+   int shift=serverMode?128:1536;
+   int dx=(dir==0?1:dir==1?-1:0)*ring*shift;
+   int dz=(dir==2?1:dir==3?-1:0)*ring*shift;
    candidates.add(new int[]{cx+dx,cz+dz});
   }
   var ranked=new ArrayList<Map.Entry<int[],YouerSeedScout.Window>>();
@@ -74,7 +78,7 @@ final class YouerSeedBootstrap {
   }
   List<String> refusals=new ArrayList<>();
   long allStart=System.nanoTime();
-  boolean preliminary=!Boolean.getBoolean("wwl.youer.exact-survey-only");
+  boolean preliminary=!serverMode&&!Boolean.getBoolean("wwl.youer.exact-survey-only");
   for(int i=0;i<candidates.size();i++){
    int[] pt=candidates.get(i);int x0=Math.floorDiv(pt[0]-width/2,16)*16,z0=Math.floorDiv(pt[1]-depth/2,16)*16;
    for(int stage=preliminary?0:1;stage<=1;stage++){
@@ -105,6 +109,7 @@ final class YouerSeedBootstrap {
      doc.add("native_refinement",policy);Files.writeString(planFile,doc.toString());
     }
     var generated=result(planFile,seed);planned=true;
+    need(!serverMode||generated.plan.originAnchored,"new server city must be origin anchored");
     System.out.println("WWL seed regional planner seconds="+(System.nanoTime()-start)/1e9);
     start=System.nanoTime();validator.validate(generated);
     Path temp=Files.createTempFile(cache.getParent(),"wwl-city-", ".json");

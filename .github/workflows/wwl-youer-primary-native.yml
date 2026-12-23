@@ -1,7 +1,7 @@
-name: WWL exact Youer 1055 modpack metadata repair package
+name: WWL exact Youer 1055 seed-derived origin city
 on:
   push:
-    branches: [ci/youer-local-native-refinement]
+    branches: [ci/youer-origin-anchor]
 permissions:
   contents: read
   actions: read
@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 120
     env:
       WWL_DESIGNATED_BUILD: '1'
-      WWL_CITY_SEED: '123'
+      WWL_CITY_SEED: '-987654321'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,14 +24,14 @@ jobs:
         with:
           node-version: '22'
       - run: bash tools/youer-primary-native/build-ci.sh
-      - name: Package exact compiled repair
+      - name: Actual ordinary player demand and cold restart
+        run: python3 -B tools/youer-primary-native/city-player.py
+      - name: Package exact tested origin engine
         run: |
-          mkdir -p "$WWL_YOUER_VERIFIED"
-          cp "$WWL_YOUER_PRIMARY_RUNTIME/mods/WWLYouerNativeCity.jar" "$WWL_YOUER_VERIFIED/"
           cd "$WWL_YOUER_VERIFIED"
-          sha256sum WWLYouerNativeCity.jar > SHA256SUMS
+          sha256sum -c SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: WWL-Youer-1055-local-native-refinement
+          name: WWL-Youer-1055-origin-anchor
           path: ${{ env.WWL_YOUER_VERIFIED }}/
           if-no-files-found: error

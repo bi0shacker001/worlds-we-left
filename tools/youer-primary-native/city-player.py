@@ -47,7 +47,7 @@ def visit(restart):
  def seen(s):return any(s in l for l in lines)
  try:
   wait(lambda:seen('Done ('),'server startup',3600)
-  doc=json.loads(plan.read_text());assert doc['world_seed']==seed and doc['runtime_planner_version']=='wwl-runtime-plan-v41'
+  doc=json.loads(plan.read_text());assert doc['world_seed']==seed and doc['runtime_planner_version']=='wwl-runtime-plan-v42-origin' and doc['origin_anchored'] and doc['spawn'][::2]==[0,0]
   targets={tuple(map(int,k.split(','))) for k in doc['chunks']};assert targets and doc['program_counts']['home']>=50
   assert seen('3b807bbe') and seen('WWL YOUER CITY READY '+str(len(targets)))
   if not restart:assert seen('WWL YOUER CITY PLAZA')

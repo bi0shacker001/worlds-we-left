@@ -70,7 +70,7 @@ def local_pad_suitability(S,radius=16,max_relief=16,max_wet=.01):
    n=(2*radius+1)**2;wet_fraction=wet.total([x-radius,x+radius,z-radius,z+radius])/n
    ok[z*W+x]=d<=max_relief and wet_fraction<=max_wet
  return ok,relief
-def search(S,w,h,rural,ring,budgets,limit):
+def search(S,w,h,rural,ring,budgets,limit,anchor=None):
  H,D=S['H'],S['depth'];W,L=S['width'],S['height'];sx,_,sz,_=S['bounds']
  wet=Integral(S,lambda x,z:int(D[z*W+x]>0))
  volume=Integral(S,lambda x,z:D[z*W+x])
@@ -79,13 +79,17 @@ def search(S,w,h,rural,ring,budgets,limit):
  pad_ok,pad_relief=local_pad_suitability(S)
  developable=Integral(S,lambda x,z:pad_ok[z*W+x])
  rough=Integral(S,lambda x,z:sum(abs(H[z*W+x]-H[zz*W+xx]) for xx,zz in ((x+1,z),(x,z+1)) if xx<W and zz<L))
- N=w*h;M=w*(h-rural);U=w*rural;count=0;passes=0;best=None;best_main=None;best_total=None;rank=[]
+ N=w*h;M=w*(h-rural);U=w*rural;count=0;passes=0;best=None;best_main=None;best_total=None;rank={}
  for o in range(4):
   width,height=(w,h) if o%2==0 else (h,w)
   if width+2*ring>W or height+2*ring>L:continue
   for x in range(ring,W-width-ring+1):
    for z in range(ring,L-height-ring+1):
-    count+=1;full=world_box([0,w-1,0,h-1],x,z,w,h,o);main=world_box([0,w-1,0,h-rural-1],x,z,w,h,o)
+    full=world_box([0,w-1,0,h-1],x,z,w,h,o);main=world_box([0,w-1,0,h-rural-1],x,z,w,h,o)
+    if anchor is not None:
+     ax,az=anchor;ax-=sx;az-=sz
+     if not(main[0]+44<=ax<=main[1]-44 and main[2]+42<=az<=main[3]-42):continue
+    count+=1
     wfull=wet.total(full);wmain=wet.total(main);wrural=wfull-wmain
     ffull=wfull/N;fmain=wmain/M;frural=wrural/U;dm=developable.total(main);dr=developable.total(full)-dm;mp=dm/M;rp=dr/U;vol=volume.total(full);mean=elev.total(main)/M;std=math.sqrt(max(0,elev2.total(main)/M-mean**2));edge=rough.total(main)/(2*M)
     # Water reclamation proxy is minimum fill to local standing water+1,
@@ -98,6 +102,10 @@ def search(S,w,h,rural,ring,budgets,limit):
     if rp<budgets['min_rural_local_developable']:bad.append('rural_local_developable_fraction')
     item['rejected_by']=bad
     score=100*fmain+40*ffull+20*frural+2*vol/N+1.7*std+1.5*edge+22*(1-mp)+8*(1-rp)
+    if anchor is not None:
+     item['origin_anchor']=list(anchor)
+     item['origin_plaza_bounds']=[anchor[0]-24,anchor[0]+24,anchor[1]-22,anchor[1]+22]
+     score+=math.hypot((main[0]+main[1])/2+sx-anchor[0],(main[2]+main[3])/2+sz-anchor[1])*0.04
     key=(score,stable(S['world_seed'],'site',x+sx,z+sz,o))
     if best is None or key<best[0]:best=(key,item)
     if best_main is None or (fmain,ffull)<best_main[0]:best_main=((fmain,ffull),item)
@@ -106,11 +114,8 @@ def search(S,w,h,rural,ring,budgets,limit):
     # Preserve spatially distinct candidates in 32x32 origin cells, even when
     # thousands of adjacent translations share almost identical score.
     bucket=(o,x//64,z//64)
-    rank.append((bucket,key,item))
- selected={}
- for bucket,key,item in rank:
-  if bucket not in selected or key<selected[bucket][0]:selected[bucket]=(key,item)
- shortlist=[q[1] for q in sorted(selected.values(),key=lambda q:q[0])[:limit]]
+    if bucket not in rank or key<rank[bucket][0]:rank[bucket]=(key,item)
+ shortlist=[q[1] for q in sorted(rank.values(),key=lambda q:q[0])[:limit]]
  return {'candidate_count':count,'budget_pass_count':passes,'candidate_resolution_blocks':1,'best_score_site':best[1] if best else None,'minimum_main_wet_site':best_main[1] if best_main else None,'minimum_whole_wet_site':best_total[1] if best_total else None,'shortlist':shortlist}
 def layout(S,site,w,h,rural,budgets):
  x,z=site['origin'];o=site['orientation']//90;sx,_,sz,_=S['bounds'];W=S['width'];H0=S['H'];D0=S['depth'];H={};WET=set();dep={}

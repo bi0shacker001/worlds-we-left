@@ -13,11 +13,11 @@ from irregular_parcels_runtime41 import pack
 from planned_terrain27 import solve
 from bridge_network_runtime41 import run as add_bridge
 ROOT=pathlib.Path(__file__).resolve().parent
-DEFAULT_SETTINGS={'schema_version':1,'width':500,'length':750,'rural_depth':250,'transition_width':48,'max_cut_fill':16,'site_attempts':4,'max_extra_bridges':2,'clear_floor_height':3,'fallbacks':[],'program':{'home':50,'civic':16,'pasture':2,'orchard':1,'crop':3}}
+DEFAULT_SETTINGS={'schema_version':1,'width':500,'length':750,'rural_depth':250,'transition_width':48,'max_cut_fill':16,'site_attempts':4,'max_extra_bridges':2,'clear_floor_height':3,'fallbacks':[],'server_mode':True,'spawn_gen':True,'engineered_origin':True,'program':{'home':50,'civic':16,'pasture':2,'orchard':1,'crop':3}}
 def validate(c):
  assert set(c)<=DEFAULT_SETTINGS.keys()
  d={**DEFAULT_SETTINGS,**c,'program':{**DEFAULT_SETTINGS['program'],**c.get('program',{})}}
- assert d['schema_version']==1
+ assert d['schema_version']==1 and type(d['server_mode']) is bool and type(d['spawn_gen']) is bool and type(d['engineered_origin']) is bool
  for k in ('width','length','rural_depth','transition_width','max_cut_fill','site_attempts','max_extra_bridges','clear_floor_height'):assert type(d[k]) is int
  assert 300<=d['width']<=768 and 420<=d['length']<=1024 and 64<=d['rural_depth']<=d['length']-256
  assert 16<=d['transition_width']<=64 and 8<=d['max_cut_fill']<=32 and 1<=d['site_attempts']<=8 and 0<=d['max_extra_bridges']<=4 and 2<=d['clear_floor_height']<=4
@@ -29,9 +29,9 @@ def validate(c):
 def settings(path):return validate(json.loads(path.read_text()) if path else {})
 def write(p,d):p.write_bytes(canonical(d))
 def attempt(S,site,C,O):
- O.mkdir(exist_ok=False);site={**site,**{k:C[k] for k in ('width','length','rural_depth','program')}}
+ O.mkdir(exist_ok=False);site={**site,**{k:C[k] for k in ('width','length','rural_depth','program')},'origin_grade_bound':C['max_cut_fill']}
  g=graph(S,site,C['width'],C['length'],C['rural_depth']);write(O/'graph.json',g)
- r={'plots':[],'road_columns':g['road_columns'],'stair_reservations':g['stair_reservations'],'bridge':{'deck_columns':[],'bank_endpoints':[],'deck_y':63,'piles':[],'water_columns_beneath_deck':0}}
+ r={'plots':[],'road_columns':g['road_columns'],'stair_reservations':g['stair_reservations'],'origin_plaza':g.get('origin_plaza'),'bridge':g.get('bridge',{'deck_columns':[],'bank_endpoints':[],'deck_y':63,'piles':[],'water_columns_beneath_deck':0})}
  pre=civic(S,{'site':site,'plots':[]},r);write(O/'civic.json',pre)
  if not pre['plaza']:raise ValueError('no reserved central civic square')
  m=pack(S,{**g,'road_columns':pre['road_columns'],'reserved_plaza':pre['plaza']});write(O/'main.json',m)
@@ -76,29 +76,69 @@ def compile_plan(profile,O,C,counts,bridge_reports):
   assert key in d['chunks'];d['chunks'][key]['operations']+=c['operations']
  d['source_digests']['parcel_operations_sha256']=sha(parcel.read_bytes())
  q=L['plaza'];x,X,z,Z=q['bounds'];d['spawn']=[(x+X)//2,q['ground_y']+1,(z+Z)//2]
- d['runtime_planner_version']='wwl-runtime-plan-v41';d['program_counts']=counts;d['settings']=C;d['bridge_benefits']=[{k:v for k,v in t.items() if k!='deck_columns'} for t in bridge_reports]
+ if C['server_mode'] and C['spawn_gen']:
+  assert d['spawn'][0]==0 and d['spawn'][2]==0 and q['bounds']==[-24,24,-22,22]
+  d['origin_anchored']=True
+  d['origin_policy']={'anchor':[0,0],'plaza_bounds':q['bounds'],'terrain_mode':'native-fit','actual_source_profile_sha256':d['source_profile_sha256']}
+ else:d['origin_anchored']=False
+ d['runtime_planner_version']='wwl-runtime-plan-v42-origin';d['program_counts']=counts;d['settings']=C;d['bridge_benefits']=[{k:v for k,v in t.items() if k!='deck_columns'} for t in bridge_reports]
  d['scope']='seed-derived shared terrain/roads/aboveground native candidate; actual loader preflight and emission required'
  return d
+def generate(profile,S,O,requested,variants,mode):
+ all_attempts=[]
+ for variant,C in enumerate(variants):
+  limit=C['site_attempts']
+  if mode=='native-fit' and C['server_mode'] and C['engineered_origin']:limit=min(limit,2)
+  report=search(S,C['width'],C['length'],C['rural_depth'],C['transition_width'],DEFAULT,limit*2,anchor=(0,0) if C['server_mode'] else None)
+  report.update(world_seed=S['world_seed'],source_profile_sha256=S['digest'],settings=C,attempts=[],terrain_mode=mode);write(O/f'site-search-{variant}.json',report)
+  for i,site in enumerate(report['shortlist'][:limit]):
+   q=O/f'variant-{variant}-attempt-{i+1:02d}'
+   try:
+    counts,bridges=attempt(S,site,C,q);d=compile_plan(profile,q,C,counts,bridges)
+    d['requested_settings']=requested;d['resolved_variant']=variant
+    all_attempts.append({'variant':variant,'site':site,'status':'terrain and aboveground geometry pass','program_counts':counts,'bridge_count':len(bridges)})
+    report.update(status='terrain-confirmed, native preflight required',selected_variant=variant,selected_attempt=i+1,layout_sha256=d['plan_digest'],chunks=len(d['chunks']),attempts=all_attempts)
+    return d,report
+   except (AssertionError,ValueError,KeyError,IndexError,ZeroDivisionError,subprocess.CalledProcessError) as e:
+    all_attempts.append({'variant':variant,'site':site,'status':'declined','reason':str(e)});print('WWL_RUNTIME_PLAN_ATTEMPT_DECLINED',mode,variant,i+1,str(e),flush=True)
+ return None,{'world_seed':S['world_seed'],'source_profile_sha256':S['digest'],'requested_settings':requested,'attempts':all_attempts,'status':'declined: no complete terrain and program within supplied profile','terrain_mode':mode}
+
 def main():
  p=argparse.ArgumentParser();p.add_argument('--profile',type=pathlib.Path,required=True);p.add_argument('--settings',type=pathlib.Path);p.add_argument('--out',type=pathlib.Path,required=True);a=p.parse_args()
  requested=settings(a.settings);S=read_profile(a.profile);a.out.mkdir(exist_ok=False,parents=True)
+ if not requested['spawn_gen']:
+  write(a.out/'runtime-report.json',{'world_seed':S['world_seed'],'status':'spawn-generation-disabled','requested_settings':requested,'source_profile_sha256':S['digest']})
+  print('WWL_RUNTIME_SPAWN_GENERATION_DISABLED',S['world_seed'],flush=True);return 0
  variants=[requested]
  for f in requested['fallbacks']:
   variants.append(validate({**requested,**f,'program':{**requested['program'],**f.get('program',{})},'fallbacks':[]}))
- all_attempts=[]
- for variant,C in enumerate(variants):
-  report=search(S,C['width'],C['length'],C['rural_depth'],C['transition_width'],DEFAULT,C['site_attempts']*2)
-  report.update(world_seed=S['world_seed'],source_profile_sha256=S['digest'],settings=C,attempts=[]);write(a.out/f'site-search-{variant}.json',report)
-  for i,site in enumerate(report['shortlist'][:C['site_attempts']]):
-   O=a.out/f'variant-{variant}-attempt-{i+1:02d}'
-   try:
-    counts,bridges=attempt(S,site,C,O);d=compile_plan(a.profile,O,C,counts,bridges)
-    d['requested_settings']=requested;d['resolved_variant']=variant
-    write(a.out/'city-plan.json',d);all_attempts.append({'variant':variant,'site':site,'status':'terrain and aboveground geometry pass','program_counts':counts,'bridge_count':len(bridges)})
-    report.update(status='terrain-confirmed, native preflight required',plan_sha256=sha((a.out/'city-plan.json').read_bytes()),selected_variant=variant,selected_attempt=i+1,layout_sha256=d['plan_digest'],chunks=len(d['chunks']),attempts=all_attempts);write(a.out/'runtime-report.json',report)
-    print('WWL_RUNTIME_PLAN_PASS',S['world_seed'],counts,len(d['chunks']),report['plan_sha256'],flush=True);return 0
-   except (AssertionError,ValueError,KeyError,IndexError,ZeroDivisionError,subprocess.CalledProcessError) as e:
-    all_attempts.append({'variant':variant,'site':site,'status':'declined','reason':str(e)});print('WWL_RUNTIME_PLAN_ATTEMPT_DECLINED',variant,i+1,str(e),flush=True)
- report={'world_seed':S['world_seed'],'source_profile_sha256':S['digest'],'requested_settings':requested,'attempts':all_attempts,'status':'declined: no complete terrain+program within supplied native profile; scout another deterministic site'}
- write(a.out/'runtime-report.json',report);print('WWL_RUNTIME_PLAN_DECLINED',S['world_seed'],flush=True);return 2
+ native_possible=True
+ if requested['server_mode']:
+  sx,X,sz,Z=S['bounds'];Q=rect([-24,24,-22,22]);I=lambda q:(q[1]-sz)*S['width']+q[0]-sx
+  native_possible=all(sx<=x<=X and sz<=z<=Z for x,z in Q)
+  if native_possible:
+   heights=[S['H'][I(q)] for q in Q];native_possible=not any(S['depth'][I(q)] for q in Q) and max(heights)-min(heights)<=2*requested['max_cut_fill']
+ if native_possible:
+  d,report=generate(a.profile,S,a.out,requested,variants,'native-fit')
+ else:
+  d=None;report={'status':'declined: exact origin plaza requires engineered terrain','world_seed':S['world_seed'],'source_profile_sha256':S['digest'],'attempts':[]}
+ if d is None and requested['server_mode'] and requested['engineered_origin']:
+  write(a.out/'native-fit-report.json',report)
+  from origin_engineering42 import derive,merge
+  try:
+   profile=a.out/'authored-engineered-profile.json'
+   records,audit=derive(a.profile,profile,requested);write(a.out/'engineered-terrain-audit.json',audit)
+   O=a.out/'engineered';O.mkdir()
+   authored=read_profile(profile);authored['engineered_records']=records;authored['actual_native']=S
+   d,report=generate(profile,authored,O,requested,variants,'engineered-core-v1')
+   if d is not None:d=merge(d,records,audit,S)
+   report['engineered_terrain_audit']=audit
+  except (AssertionError,ValueError,KeyError,IndexError) as e:
+   d=None;report={'world_seed':S['world_seed'],'status':'declined: engineered origin requires further terrain qualification','reason':str(e),'source_profile_sha256':S['digest']}
+ if d is None:
+  write(a.out/'runtime-report.json',report);print('WWL_RUNTIME_PLAN_DECLINED',S['world_seed'],report.get('reason',''),flush=True);return 2
+ write(a.out/'city-plan.json',d)
+ report['plan_sha256']=sha((a.out/'city-plan.json').read_bytes());report['chunks']=len(d['chunks'])
+ write(a.out/'runtime-report.json',report)
+ print('WWL_RUNTIME_PLAN_PASS',S['world_seed'],d['program_counts'],len(d['chunks']),report['plan_sha256'],flush=True);return 0
 if __name__=='__main__':raise SystemExit(main())

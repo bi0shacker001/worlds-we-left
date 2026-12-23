@@ -19,7 +19,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class PrimaryChunkStatusMixin {
  @Inject(method="generateStructureStarts(Lnet/minecraft/world/level/chunk/status/WorldGenContext;Lnet/minecraft/world/level/chunk/status/ChunkStep;Lnet/minecraft/util/StaticCache2D;Lnet/minecraft/world/level/chunk/ChunkAccess;)Ljava/util/concurrent/CompletableFuture;",at=@At("HEAD"),cancellable=true,require=1,remap=false)
  private static void wwl$primaryStructures(WorldGenContext ctx,ChunkStep step,StaticCache2D<?> cache,ChunkAccess chunk,CallbackInfoReturnable<CompletableFuture<ChunkAccess>> ci){
-  if(ctx.level().dimension().equals(net.minecraft.world.level.Level.OVERWORLD)){
+  if(YouerCityEngine.active()&&ctx.level().dimension().equals(net.minecraft.world.level.Level.OVERWORLD)){
    YouerCityEngine.identity(ctx.level());
    ci.setReturnValue(CompletableFuture.completedFuture(chunk));
   }

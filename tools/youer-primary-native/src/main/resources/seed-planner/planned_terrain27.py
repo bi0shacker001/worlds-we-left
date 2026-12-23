@@ -53,12 +53,32 @@ def solve(S,proof,width=48,max_delta=20):
  members=collections.defaultdict(list)
  for q,r in root.items():members[r].append(q)
  fixed={q:H(q) for q in outer|under}
+ engineered=S.get('engineered_records',{});actual=S.get('actual_native');
+ if engineered:
+  # Authored wet shoreline is an immutable hydraulic boundary. Dry road/pad
+  # refinement cannot drown reclaimed land nor change the centered plaza.
+  for q in domain:
+   v=engineered.get(q)
+   if -24<=q[0]<=24 and -22<=q[1]<=22 or v and any(valid(t) and wet(t) for t in adj(q)):fixed[q]=H(q)
  for q in bankanchors:fixed[q]=deck_y
  lo={};hi={};desired={}
  errors=[]
  for r,M in members.items():
   lo[r]=max(H(q)-max_delta for q in M);hi[r]=min(H(q)+max_delta for q in M)
   for q in M:
+   if actual is not None:
+    original=actual['H'][idx(q)];lo[r]=max(lo[r],original-64);hi[r]=min(hi[r],original+64)
+    v=engineered.get(q)
+    if v and v['native_water_top_y'] is not None:lo[r]=max(lo[r],v['native_water_top_y']+1)
+    # Wet cells cannot join dry grading groups; constrain the adjacent
+    # dry verge against the exact immutable water surface; submerged
+    # bed slopes are independently audited by the terrain landform.
+    for t in adj(q):
+     if valid(t) and wet(t):
+      surface=H(t)+D0[idx(t)]-1
+      nativeWet=actual['H'][idx(t)]+actual['depth'][idx(t)]-1
+      nativeDry=max(original,original+actual['depth'][idx(q)]-1)
+      step=max(2,abs(nativeDry-nativeWet));lo[r]=max(lo[r],surface-step);hi[r]=min(hi[r],surface+step)
    if q in fixed:lo[r]=max(lo[r],fixed[q]);hi[r]=min(hi[r],fixed[q])
    w=[t for t in adj(q) if valid(t) and wet(t)]
    if w:lo[r]=max(lo[r],min(H(q),max(H(t)+D0[idx(t)] for t in w)))
