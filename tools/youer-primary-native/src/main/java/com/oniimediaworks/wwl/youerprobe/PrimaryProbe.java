@@ -73,7 +73,10 @@ public final class PrimaryProbe {
   Slice s=slices.get(key(c));if(s==null)return null;
   ServerLevel l=ctx.level();
   if(!l.dimension().equals(Level.OVERWORLD))return null;
-  need(l.getSeed()==SEED&&WORLD.equals(l.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).getFileName().toString()),"world identity");
+  Path actual=l.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).toAbsolutePath().normalize();
+  Path expected=Path.of(System.getProperty("wwl.youer.world-root")).toAbsolutePath().normalize();
+  need(l.getSeed()==SEED&&actual.equals(expected)&&WORLD.equals(expected.getFileName().toString()),"world identity actual="+actual+" expected="+expected+" seed="+l.getSeed());
+  System.out.println("WWL YOUER PRIMARY IDENTITY "+actual+" seed="+l.getSeed()+" dimension="+l.dimension().location());
   need(c instanceof ProtoChunk&&!c.getClass().getSimpleName().contains("Imposter"),"new ProtoChunk only");
   return s;
  }
