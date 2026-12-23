@@ -144,6 +144,7 @@ public final class NativeReferenceProbe extends JavaPlugin {
  @Override public boolean onCommand(CommandSender sender,Command c,String l,String[] args){
   if(!(sender instanceof ConsoleCommandSender))return true;
   if(c.getName().equalsIgnoreCase("wwlvirtualprofile"))return profile(args);
+  if(c.getName().equalsIgnoreCase("wwlvirtualfeature"))return featureProbe(args);
   if(c.getName().equalsIgnoreCase("wwlvirtualdirect"))return directCommand(args);
   if(directMode)throw new IllegalStateException("reference command not available in direct mode");
   if(args.length==1&&args[0].equals("fingerprint")){
@@ -229,6 +230,23 @@ public final class NativeReferenceProbe extends JavaPlugin {
     });
    });
   }catch(RuntimeException|Error ex){directBusy.set(false);throw ex;}
+  return true;
+ }
+
+ private boolean featureProbe(String[] args){
+  if(args.length!=0||directMode)throw new IllegalArgumentException("wwlvirtualfeature isolated analytical probe only");
+  World world=getServer().getWorld(NAME);
+  if(!(world instanceof CraftWorld w)||!Boolean.getBoolean("wwl.virtual.scratch")||w.getSeed()!=SEED||!w.getPlayers().isEmpty())
+   throw new IllegalStateException("scratch identity");
+  if(!profileBusy.compareAndSet(false,true))throw new IllegalStateException("one detached task at a time");
+  try{
+   var source=getOrCreateVirtualSource(w);var nativeFeature=getOrCreateSampler(w).configuredMushroom();
+   profileWorker.execute(()->{
+    try{NativeFeatureFixture.run(source,nativeFeature,getLogger()::info);}
+    catch(RuntimeException|Error ex){getLogger().log(java.util.logging.Level.SEVERE,"WWL NATIVE FEATURE FAILED",ex);}
+    finally{profileBusy.set(false);}
+   });
+  }catch(RuntimeException|Error ex){profileBusy.set(false);throw ex;}
   return true;
  }
 
