@@ -29,9 +29,9 @@ def durable(x,z):
 def reader():
  for line in proc.stdout:
   lines.append(line)
-  m=re.search(r'WWL ENGINE COMMITTED (-?\d+),(-?\d+) scope=([0-9a-f]{64}) protected=([0-9a-f]{64}) actual=([0-9a-f]{64}) nativeMarks=(\d+) nativeFluidChanges=(\d+) nativeFluidTicks=(\d+)',line)
+  m=re.search(r'WWL ENGINE COMMITTED (-?\d+),(-?\d+) scope=([0-9a-f]{64}) protected=([0-9a-f]{64}) actual=([0-9a-f]{64}) nativeMarks=(\d+) nativeFluidChanges=(\d+) nativeFluidTicks=(\d+) nativeGravityTicks=(\d+) nativeGravityFalling=(\d+)',line)
   if m:
-   x,z,scope,prot,actual,marks,changes,ticks=m.groups();commits[int(x),int(z)]={'scope':scope,'protected':prot,'actual':actual,'marks':int(marks),'changes':int(changes),'ticks':int(ticks)}
+   x,z,scope,prot,actual,marks,changes,ticks,gravity,falling=m.groups();commits[int(x),int(z)]={'scope':scope,'protected':prot,'actual':actual,'marks':int(marks),'changes':int(changes),'ticks':int(ticks),'gravity':int(gravity),'falling':int(falling)}
    if len(commits)%32==0:print('ENGINE commits',len(commits),'/',len(targets),flush=True)
   t=re.search(r'WWL ENGINE TICK RELEASE (-?\d+),(-?\d+)',line)
   if t:ticked.add((int(t.group(1)),int(t.group(2))))
@@ -148,7 +148,7 @@ from cold_city_player import verify
 proof=verify(runtime/world,base/'planned-protection',commits,seed)
 artifact=out/'city-player-artifact';artifact.mkdir()
 audit={'world_seed':seed,'world_generated_plan_sha256':hashlib.sha256(plan.read_bytes()).hexdigest(),
- 'actual_normal_view_all_chunks':len(targets),'native_tick_release_all_chunks':len(ticked),'cold_protected_digest':proof,
+ 'actual_normal_view_all_chunks':len(targets),'native_tick_release_all_chunks':len(ticked),'cold_protected_digest':proof,'native_gravity_ticks':sum(v['gravity'] for v in commits.values()),'native_gravity_falling':sum(v['falling'] for v in commits.values()),
  'spawn':doc['spawn'],'scope':'seed-based startup, no external plan or acceptance file; ordinary native player demand, restart and protected cold state'}
 (artifact/'seed-player-audit.json').write_text(json.dumps(audit,sort_keys=True)+'\n')
 for f in ('admission-agent.jar','admission-bridge.jar','fullcap-agent.jar','fullcap-bridge.jar'):shutil.copyfile(runtime/f,artifact/f)

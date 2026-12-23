@@ -1,7 +1,7 @@
-name: WWL exact seed123 FULL metadata diagnostic
+name: WWL native unprotected gravity and actual seed123 complete traversal
 on:
   push:
-    branches: [ci/wwl-seed-metadata-diagnosis]
+    branches: [ci/wwl-seed-native-gravity]
 permissions:
   contents: read
 jobs:
@@ -33,7 +33,7 @@ jobs:
         run: python3 tools/native-inventory-detached/engine-seed-player-ci.py
       - uses: actions/upload-artifact@v4
         with:
-          name: WWL-seed-metadata-engine-${{ matrix.seed }}
+          name: WWL-seed-gravity-engine-${{ matrix.seed }}
           retention-days: 14
           if-no-files-found: error
           path: ${{ env.WWL_NATIVE_OUTPUT }}/city-player-artifact/
