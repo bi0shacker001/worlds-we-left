@@ -84,13 +84,12 @@ final class SeedCityBootstrap {
     int x0=Math.floorDiv(pt[0]-width/2,16)*16,z0=Math.floorDiv(pt[1]-depth/2,16)*16;
     surveyWindows.add(new NativeSitePatchScout.SurveyWindow(i,x0,x0+width-1,z0,z0+depth-1));
    }
-   var ranked=NativeSitePatchScout.rank(source,surveyWindows,cityWidth,cityLength,ruralDepth,ring,8,64,
-       workers,c.getLong("city.site-patch-budget-ms",180000L));
+   long timingGoal=c.getLong("city.site-patch-budget-ms",180000L);
+   var ranked=NativeSitePatchScout.rank(source,surveyWindows,cityWidth,cityLength,ruralDepth,ring,8,64,workers,timingGoal);
    plugin.getLogger().info("WWL seed actual patch scout stage="+ranked.stage()+" patches="+ranked.sampledPatches()+" elapsedMs="+ranked.elapsedMillis()+" budgetExpired="+ranked.timeBudgetExpired());
-   // Time must not silently influence city selection across machines:
-   // a truncated scout cannot change candidate priority. Fail explicitly
-   // before any physical world generation and let admin increase its budget.
-   need(!ranked.timeBudgetExpired(),"actual patch scout exceeded configured time budget; no world published");
+   // Fixed sample count, regardless of hardware speed. Wall time is an
+   // advisory target, never an excuse to decline or reorder a valid seed.
+   if(ranked.elapsedMillis()>timingGoal)plugin.getLogger().warning("WWL seed actual patch scout exceeded advisory timing goal; all bounded samples completed");
    var ordering=new ArrayList<int[]>();var seen=new HashSet<Integer>();
    for(var hit:ranked.ranked()){
     int id=hit.window().id();int[] pt=candidates.get(id);
@@ -154,8 +153,9 @@ final class SeedCityBootstrap {
     start=System.nanoTime();
     var process=new ProcessBuilder("python3","-B",planner.resolve("seed_city_runtime.py").toString(),"--profile",survey.toString(),"--out",output.toString(),"--settings",settings.toString())
        .redirectErrorStream(true).redirectOutput(scratch.resolve("planner-"+attempt+".log").toFile()).start();
-    if(!process.waitFor(20,TimeUnit.MINUTES)){process.destroyForcibly();throw new IOException("planner timed out");}
-    if(process.exitValue()!=0){
+    int exit;
+    try{exit=process.waitFor();}catch(InterruptedException ex){process.destroyForcibly();throw ex;}
+    if(exit!=0){
      Path log=scratch.resolve("planner-"+attempt+".log");
      var lines=Files.readAllLines(log);
      String details=String.join(" | ",lines.subList(Math.max(0,lines.size()-8),lines.size()));

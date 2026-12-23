@@ -114,8 +114,9 @@ public final class NativeSitePatchScout {
   * survey extents by default. Unscouted/time-budget-expired windows remain
   * fallback candidates in original order. At most 64 patches/window, 12 windows.
   *
-  * Optional wall budget affects which windows completed, not ranking of full
-  * completed windows. No seed-specific assumptions.
+  * Work is bounded by deterministic sample counts. Wall target is an
+  * advisory timing measurement only; never alters ranked candidates.
+  * No seed-specific assumptions.
   */
  public static Result rank(VirtualTerrainSource source,List<SurveyWindow> original,int cityWidth,int cityLength,int ruralDepth,int ring,
                           int grid,int translationStride,int workers,long timeBudgetMillis)throws InterruptedException{
@@ -124,7 +125,7 @@ public final class NativeSitePatchScout {
      cityWidth<16||cityWidth>1536||cityLength<16||cityLength>1536||ruralDepth<16||ruralDepth>=cityLength||ring<0||ring>256||
      grid<2||grid>8||translationStride<32||translationStride>256||workers<1||workers>(hosted?2:4)||timeBudgetMillis<1000||timeBudgetMillis>180000)
    throw new IllegalArgumentException("bounded patch scout settings");
-  long start=System.nanoTime(),deadline=start+TimeUnit.MILLISECONDS.toNanos(timeBudgetMillis);
+  long start=System.nanoTime();
   AtomicInteger sequence=new AtomicInteger();ExecutorService pool=Executors.newFixedThreadPool(workers,r->{
    Thread t=new Thread(r,"wwl-native-patch-scout-"+sequence.incrementAndGet());t.setDaemon(true);return t;});
   ThreadLocal<DetachedTerrain.PreliminaryWorker> worker=ThreadLocal.withInitial(source::newPreliminaryWorker);
@@ -133,13 +134,12 @@ public final class NativeSitePatchScout {
   ArrayDeque<Future<NativeSeedProfile.SurfaceChunk>> inFlight=new ArrayDeque<>();
   try{
    for(SurveyWindow window:original){
-    if(expired||aborted||System.nanoTime()>=deadline){if(!aborted)expired=true;skipped.add(new Unscouted(window,aborted?"prior scout failure; fallback original order":"wall budget expired"));continue;}
+    if(aborted){skipped.add(new Unscouted(window,"prior scout failure; fallback original order"));continue;}
     List<Coord> coords=coordinates(window,grid);List<Patch> patches=new ArrayList<>(coords.size());int submitted=0,consumed=0;
     try{
      while(submitted<coords.size()&&inFlight.size()<2*workers){Coord c=coords.get(submitted++);inFlight.add(pool.submit(()->source.preliminaryProfileOnWorker(worker.get(),c.x,c.z)));}
      while(consumed<coords.size()){
-      long left=deadline-System.nanoTime();if(left<=0)throw new TimeoutException("native patch wall budget");
-      var chunk=inFlight.getFirst().get(left,TimeUnit.NANOSECONDS);inFlight.removeFirst();
+      var chunk=inFlight.getFirst().get();inFlight.removeFirst();
       Coord expected=coords.get(consumed++);
       if(chunk.cx()!=expected.x||chunk.cz()!=expected.z)throw new IllegalStateException("native patch coordinate drift");
       patches.add(measure(chunk));sampled++;
@@ -150,8 +150,6 @@ public final class NativeSitePatchScout {
      StringBuilder evidence=new StringBuilder("wwl-patch-scout-evidence/v1|").append(source.identity().seed()).append('|').append(window).append('|').append(PreliminaryClimate.POLICY);
      for(Patch p:patches)evidence.append('|').append(p.digest());
      ranked.add(new Ranked(window,focus,patches.size(),considered[0],sha(evidence.toString())));
-    }catch(TimeoutException ex){
-     expired=true;skipped.add(new Unscouted(window,"wall budget expired before complete candidate"));
     }catch(ExecutionException ex){
      if(ex.getCause() instanceof Error fatal)throw fatal;
      aborted=true;skipped.add(new Unscouted(window,"native patch scout declined: "+(ex.getCause()==null?ex:ex.getCause())));
