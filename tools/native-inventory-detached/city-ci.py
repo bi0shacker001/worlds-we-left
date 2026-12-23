@@ -20,7 +20,7 @@ def reader():
    x,z,sha,at,total=m.groups();k=(int(x),int(z))
    assert k in targets and k not in expected;expected[k]=sha
    if int(at)%32==0 or int(at)==int(total):print(line.rstrip(),flush=True)
-  elif any(s in line for s in ('WWL CITY QUALIFIED','WWL CITY FAIL','WWL CITY MAP COMPLETE','WWL CITY FULL COMPLETE','WWL CITY BASELINE','Done (','ERROR','Exception','Caused by','Saved the game','Stopping server')):print(line.rstrip(),flush=True)
+  elif any(s in line for s in ('WWL CITY QUALIFIED','WWL CITY VIRTUAL REFUSAL','WWL CITY VIRTUAL PROGRESS','WWL CITY FAIL','WWL CITY MAP COMPLETE','WWL CITY FULL COMPLETE','WWL CITY BASELINE','Done (','ERROR','Exception','Caused by','Saved the game','Stopping server')):print(line.rstrip(),flush=True)
 threading.Thread(target=reader,daemon=True).start()
 def wait(s,secs):
  end=time.monotonic()+secs

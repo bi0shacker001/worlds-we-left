@@ -94,7 +94,13 @@ public final class NativeCityProbe extends JavaPlugin implements Listener {
     worker.execute(()->{
      try{
       List<NativeCityPlan.Key> order=ordered();
-      for(var k:order){var e=plan.resolve(source,k);expected.put(k,digest(k.x(),k.z(),e.output()));pins.put(k,e.pin());}
+      int rejected=0;Map<String,Integer> reasons=new TreeMap<>();
+      for(var k:order){
+       try{var e=plan.resolve(source,k);expected.put(k,digest(k.x(),k.z(),e.output()));pins.put(k,e.pin());}
+       catch(IllegalArgumentException ex){rejected++;String message=ex.getMessage();String category=message==null?"unknown":message.split(" at | [0-9]+ ",2)[0];reasons.merge(category,1,Integer::sum);if(rejected<=30)getLogger().warning("WWL CITY VIRTUAL REFUSAL "+k+" "+message);}
+       if((expected.size()+rejected)%64==0)getLogger().info("WWL CITY VIRTUAL PROGRESS qualified="+expected.size()+" rejected="+rejected+" total="+order.size());
+      }
+      need(rejected==0,"full city native rejects="+rejected+" reasons="+reasons);
       plan.verifyIrrigation(source);
       Bukkit.getScheduler().runTask(this,()->{
        try{for(var k:order)assertVirgin(w,k);

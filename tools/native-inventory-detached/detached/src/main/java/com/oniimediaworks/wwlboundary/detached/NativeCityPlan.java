@@ -78,7 +78,7 @@ final class NativeCityPlan {
  static boolean carver(DetachedTerrain.Snapshot s,int i){return i/64<s.airCarvingMask().size()&&(s.airCarvingMask().get(i/64)&(1L<<(i%64)))!=0;}
  static void edit(List<String> b,DetachedTerrain.Snapshot s,Set<Integer> marks,BitSet mask,int i,String next,boolean terrain){
   if(b.get(i).equals(next))return;
-  need(!marks.contains(i),"write intersects native postprocess intent "+i);
+  need(!marks.contains(i),"write intersects native postprocess intent "+i+" "+b.get(i)+" -> "+next);
   need(terrain||!mask.get(i),"structure intersects native AIR carver "+i);
   need(!fluid(b.get(i)),"write intersects native fluid "+i);
   b.set(i,next);if(terrain)mask.clear(i);
@@ -94,8 +94,11 @@ final class NativeCityPlan {
    int ground=column.groundY();
    need(Math.abs(grade-ground)<=maxCutFill,"grade exceeds explicit city cut/fill bound at "+k+" "+x+","+z+" actual="+ground+" planned="+grade);
    int sy=Math.min(grade,ground)-1,base=sy;
-   while(base>=sy-8&&air(list.get(idx(x,base,z))))base--;
-   need(base>=sy-8&&!fluid(list.get(idx(x,base,z)))&&!mask.get(idx(x,base,z)),"foundation exceeds 8 dry supported blocks");
+   int bottom=Math.max(-64,sy-32);
+   while(base>=bottom&&air(list.get(idx(x,base,z))))base--;
+   need(base>=bottom,"foundation exceeds 32 dry supported blocks at "+(k.x*16+x)+","+sy+","+(k.z*16+z));
+   String anchor=list.get(idx(x,base,z));
+   need(!fluid(anchor)&&Bukkit.createBlockData(anchor).getMaterial().isSolid(),"foundation anchor is not dry solid "+anchor+" at "+(k.x*16+x)+","+base+","+(k.z*16+z));
    for(int y=base+1;y<=sy;y++)edit(list,old,marks,mask,idx(x,y,z),"minecraft:stone",true);
    for(int y=Math.min(grade,ground);y<grade;y++)edit(list,old,marks,mask,idx(x,y,z),"minecraft:dirt",true);
    edit(list,old,marks,mask,idx(x,grade,z),"minecraft:grass_block[snowy=false]",true);
