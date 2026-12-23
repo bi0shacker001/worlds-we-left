@@ -10,7 +10,7 @@ targets={(-21,22),(-20,22),(-32,31)}
 (runtime/'eula.txt').write_text('eula=true\n')
 (runtime/'server.properties').write_text(f'level-name=wwl-virtual-scratch\nlevel-seed={seed}\nserver-ip=127.0.0.1\nserver-port=25591\n'
  'generate-structures=false\nallow-nether=false\nview-distance=3\nsimulation-distance=3\nenable-rcon=false\nmax-tick-time=-1\nonline-mode=false\nenforce-secure-profile=false\nallow-flight=true\n')
-(runtime/'bukkit.yml').write_text('settings:\n  allow-end: false\nworlds:\n  wwl-virtual-scratch:\n    generator: WWLDirectRC8LedgerProbe:detached-integrated-player\n')
+(runtime/'bukkit.yml').write_text('settings:\n  allow-end: false\nworlds:\n  wwl-virtual-scratch:\n    generator: WWLDetachedTerrainProbe:detached-integrated-player\n')
 proc=subprocess.Popen(['java','-Xms512M','-Xmx3G','-XX:ActiveProcessorCount=2','-Dwwl.admission.managed-worlds=wwl-virtual-scratch','-Dwwl.virtual.scratch=true','-Dwwl.virtual.player-scratch=true','-Dwwl.virtual.registry.sha256=063653af24cad54635f980cd3c3584626d7d0d41728363dd33f6a4683a41915d','-javaagent:admission-agent.jar','-javaagent:fullcap-agent.jar','-jar','paper.jar','nogui'],cwd=runtime,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
 lines=[];botlogs=[];received={};errors=[]
 def durable(x,z):
@@ -68,7 +68,7 @@ try:
  assert not received
  cmd('gamemode spectator WWLCIProbe')
  # Teleport only to explicitly unowned fixture guard; normal player view
- # requests generate nearby target chunks. Never invoke wwldirectrc6.
+ # requests generate nearby target chunks. Never invoke wwlvirtualdirect.
  cmd('tp WWLCIProbe -351.5 100 360.5')
  wait(lambda:{(-21,22),(-20,22)}.issubset(received),'primary actual integrated player-view pair',90)
  for x,z in ((-21,22),(-20,22)):
