@@ -95,6 +95,7 @@ public final class NativeCityProbe extends JavaPlugin implements Listener {
      try{
       List<NativeCityPlan.Key> order=ordered();
       for(var k:order){var e=plan.resolve(source,k);expected.put(k,digest(k.x(),k.z(),e.output()));pins.put(k,e.pin());}
+      plan.verifyIrrigation(source);
       Bukkit.getScheduler().runTask(this,()->{
        try{for(var k:order)assertVirgin(w,k);
         qualified=true;getLogger().info("WWL CITY QUALIFIED "+order.size()+" virtual slices; zero physical targets; plan="+plan.digest);
@@ -112,7 +113,12 @@ public final class NativeCityProbe extends JavaPlugin implements Listener {
  void next(CraftWorld w,List<NativeCityPlan.Key> order,int i,ArrayDeque<NativeCityPlan.Key> retained){
   if(failed)return;
   if(i==order.size()){
-   getLogger().info("WWL CITY FULL COMPLETE "+i+" scoped slices; retain final batch until clean stop");return;
+   getLogger().info("WWL CITY FULL COMPLETE "+i+" scoped slices; begin unowned baseline context for offline map only");
+   int minX=order.stream().mapToInt(NativeCityPlan.Key::x).min().orElseThrow(),maxX=order.stream().mapToInt(NativeCityPlan.Key::x).max().orElseThrow();
+   int minZ=order.stream().mapToInt(NativeCityPlan.Key::z).min().orElseThrow(),maxZ=order.stream().mapToInt(NativeCityPlan.Key::z).max().orElseThrow();
+   need((long)(maxX-minX+1)*(maxZ-minZ+1)<=2304,"offline map bounds");
+   List<NativeCityPlan.Key> context=new ArrayList<>();for(int z=minZ;z<=maxZ;z++)for(int x=minX;x<=maxX;x++){var k=new NativeCityPlan.Key(x,z);if(!plan.slices.containsKey(k))context.add(k);}
+   nextContext(w,context,0,retained);return;
   }
   var k=order.get(i);
   w.getChunkAtAsync(k.x(),k.z(),true).whenComplete((chunk,error)->Bukkit.getScheduler().runTask(this,()->{
@@ -127,6 +133,21 @@ public final class NativeCityProbe extends JavaPlugin implements Listener {
     getLogger().info("WWL CITY FULL "+k.x()+","+k.z()+" "+actual+" "+(i+1)+"/"+order.size());
     next(w,order,i+1,retained);
    }catch(Exception|LinkageError ex){failed=true;getLogger().log(java.util.logging.Level.SEVERE,"WWL CITY FAIL full "+k,ex);}
+  }));
+ }
+ void nextContext(CraftWorld w,List<NativeCityPlan.Key> order,int i,ArrayDeque<NativeCityPlan.Key> retained){
+  if(failed)return;
+  if(i==order.size()){getLogger().info("WWL CITY MAP COMPLETE context="+i+"; actual public scratch, no player admission");return;}
+  var k=order.get(i);
+  w.getChunkAtAsync(k.x(),k.z(),true).whenComplete((chunk,error)->Bukkit.getScheduler().runTask(this,()->{
+   try{
+    need(error==null&&chunk!=null,"baseline FULL callback");
+    var full=w.getHandle().getChunkSource().moonrise$getFullChunkIfLoaded(k.x(),k.z());need(full!=null,"baseline FULL missing");
+    need(w.addPluginChunkTicket(k.x(),k.z(),this),"baseline retain");
+    retained.add(k);if(retained.size()>16){var old=retained.remove();w.removePluginChunkTicket(old.x(),old.z(),this);}
+    if(i%64==0)getLogger().info("WWL CITY BASELINE "+(i+1)+"/"+order.size());
+    nextContext(w,order,i+1,retained);
+   }catch(Exception|LinkageError ex){failed=true;getLogger().log(java.util.logging.Level.SEVERE,"WWL CITY FAIL baseline "+k,ex);}
   }));
  }
 }
