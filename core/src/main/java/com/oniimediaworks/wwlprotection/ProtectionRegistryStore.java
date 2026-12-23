@@ -37,6 +37,9 @@ public final class ProtectionRegistryStore implements AutoCloseable {
    lockChannel.close();throw e;
   }
  }
+ /** Read persisted identity for loader startup, validated against independent
+  * actual world UID/seed by caller before opening. */
+ public static Identity persistedIdentity(Path file)throws IOException{return read(file).identity();}
  public static ProtectionRegistryStore open(Path file,Identity identity) throws IOException{
   return new ProtectionRegistryStore(file,identity);
  }
