@@ -9,6 +9,7 @@ mkdir -p build/classes
 sha256sum src/main/java/com/oniimediaworks/wwlboundary/detached/VirtualTerrainSource.java
 grep -n 'Identity' src/main/java/com/oniimediaworks/wwlboundary/detached/VirtualTerrainSource.java
 javac --release 21 -proc:none -cp "$CP" -d build/classes $(find src/main/java core-snapshot -name '*.java')
+java -cp build/classes com.oniimediaworks.wwlboundary.RegionGradeResolverTest
 python3 - <<'PY'
 import pathlib,zipfile,hashlib
 p=pathlib.Path('build/WWLDetachedTerrainProbe.jar')

@@ -17,7 +17,7 @@ final class IntegratedVirtualFixture {
  static final Rect PAD=new Rect(-326,354,-313,365);
  static final Rect BUILDING=new Rect(-324,356,-317,360);
  static final int TREE_Z=363;
- static final String RULE="wwl-integrated-native-public/v1";
+ static final String RULE="wwl-integrated-native-public/v2-shared-variable-grade";
  record Entry(DetachedTerrain.Snapshot terrain,DetachedTerrain.Snapshot structure,DetachedTerrain.Snapshot output,String sourceDigest,String planDigest,int marks,int fluids){}
  private final Map<Integer,Entry> entries;
  private final int grade;
@@ -61,33 +61,36 @@ final class IntegratedVirtualFixture {
   Collections.sort(samples);int grade=samples.get(samples.size()/2)+(testRaise?1:0);
   Map<Pos,String> graded=new HashMap<>();
   String grass=decode("minecraft:grass_block[snowy=false]");
+  // One canonical non-flat terrain field, including a one-block natural verge
+  // around the flat structural grade. It is not a separate raised path field.
+  List<RegionGradeResolver.Target> gradeField=new ArrayList<>();
   for(int z=PAD.minZ();z<=PAD.maxZ();z++)for(int x=PAD.minX();x<=PAD.maxX();x++){
-   int gy=grounds.get(((long)x<<32)|(z&0xffffffffL));
-   if(Math.abs(gy-grade)>3)throw new IllegalArgumentException("pad grade exceeds modest adjustment "+x+","+z+" "+gy+"->"+grade);
-   int bottom=Math.min(gy,grade)-1;
-   Pos foundation=new Pos(x,bottom,z);
-   if(air(read(data,foundation))||intersectsCarve(nativeChunks.get(Math.floorDiv(x,16)).snapshot(),foundation))throw new IllegalArgumentException("pad support cavity");
-   for(int y=Math.min(gy,grade);y<grade;y++)graded.put(new Pos(x,y,z),"minecraft:dirt");
-   graded.put(new Pos(x,grade,z),grass);
-   // Any cut is bounded to existing qualified ground + snow, never below local grade.
-   for(int y=grade+1;y<320;y++){
-    Pos p=new Pos(x,y,z);String original=read(data,p);
-    if(air(original))continue;
-    if(y>gy&&!original.startsWith("minecraft:snow["))throw new IllegalArgumentException("unqualified upper pad obstruction "+p+" "+original);
-    if(y>Math.max(grade,gy)+1)throw new IllegalArgumentException("unbounded obstruction "+p);
-    graded.put(p,"minecraft:air");
-   }
+   boolean edge=x==PAD.minX()||x==PAD.maxX()||z==PAD.minZ()||z==PAD.maxZ();
+   int y=grade-(testRaise&&edge?1:0);
+   gradeField.add(new RegionGradeResolver.Target(new RegionGradeResolver.Column(x,z),y,grass));
   }
-  graded.entrySet().removeIf(e->read(data,e.getKey()).equals(e.getValue()));
-  if(testRaise&&graded.isEmpty())throw new IllegalStateException("player fixture requires actual nonzero grading");
-  for(var e:graded.entrySet()){
-   if(intersectsCarve(nativeChunks.get(Math.floorDiv(e.getKey().x(),16)).snapshot(),e.getKey()))throw new IllegalArgumentException("grade intersects exact native AIR carver bit");
-   put(data,e.getKey(),e.getValue());
+  var resolvedGrade=RegionGradeResolver.resolve(new RegionGradeResolver.Terrain(){
+   public String identityDigest(){return nativeDigest;}
+   public int minY(){return -64;}public int maxY(){return 319;}
+   public int groundY(RegionGradeResolver.Column c){
+    if(!in(REGION,c.x(),c.z()))throw new IllegalArgumentException("unavailable native grade context");
+    Integer known=grounds.get(((long)c.x()<<32)|(c.z()&0xffffffffL));
+    return known!=null?known:source.sample(c.x(),c.z()).orElseThrow().groundY();
+   }
+   public String state(Pos p){return read(data,p);}
+   public RegionGradeResolver.Owner owner(RegionGradeResolver.Column c){return in(PAD,c.x(),c.z())?RegionGradeResolver.Owner.FRESH:in(REGION,c.x(),c.z())?RegionGradeResolver.Owner.RESERVED:RegionGradeResolver.Owner.UNKNOWN;}
+   public boolean carved(Pos p){return intersectsCarve(nativeChunks.get(Math.floorDiv(p.x(),16)).snapshot(),p);}
+  },gradeField,List.of(),3,512,4096);
+  if(!resolvedGrade.requiredStructures().isEmpty())throw new IllegalStateException("unconfirmed retaining/stair edge obligations");
+  if(testRaise&&(resolvedGrade.edits().isEmpty()||resolvedGrade.minGrade()==resolvedGrade.maxGrade()))throw new IllegalStateException("nonzero variable-grade fixture required");
+  for(var e:resolvedGrade.edits()){
+   if(!read(data,e.position()).equals(e.exactBefore())||graded.put(e.position(),e.exactAfter())!=null)throw new IllegalStateException("grade preimage changed");
+   put(data,e.position(),e.exactAfter());
   }
   Map<Integer,List<String>> terrainSlices=new TreeMap<>();
   data.forEach((cx,blocks)->terrainSlices.put(cx,List.copyOf(blocks)));
-  String gradeDigest=sha(nativeDigest+changesDigest(graded));
-  log.accept("WWL INTEGRATED GRADE y="+grade+" changed="+graded.size()+" columns="+samples.size()+" min="+samples.getFirst()+" max="+samples.getLast()+" digest="+gradeDigest);
+  String gradeDigest=resolvedGrade.gradeDigest();
+  log.accept("WWL INTEGRATED GRADE y="+grade+" changed="+graded.size()+" columns="+samples.size()+" min="+samples.getFirst()+" max="+samples.getLast()+" sharedRange="+resolvedGrade.minGrade()+".."+resolvedGrade.maxGrade()+" digest="+gradeDigest);
   // Structure support/clearance are bound to finalized shared grade. Pavilion: one
   // stone platform, four log posts, simple plank canopy crossing the seam.
   Map<Pos,String> writes=new HashMap<>();Map<Pos,Set<String>> req=new HashMap<>();Set<Pos> clearance=new HashSet<>();
