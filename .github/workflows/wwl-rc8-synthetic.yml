@@ -8,9 +8,14 @@ permissions:
 jobs:
   public-synthetic:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [flat, terraces, rolling, rugged]
     env:
       WWL_DESIGNATED_BUILD: '1'
+      WWL_SYNTHETIC_CASE: ${{ matrix.case }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,5 +26,5 @@ jobs:
           java-version: '21'
       - name: Compile exact Paper 133 adapter and test public synthetic policy and reader
         run: bash tools/ci-direct-rc8/build-ci.sh
-      - name: Run isolated synthetic native FULL publication smoke
+      - name: Run both native synthetic request orders and temporal verification
         run: python3 tools/ci-direct-rc8/smoke-ci.py

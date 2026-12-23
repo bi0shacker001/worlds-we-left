@@ -20,7 +20,7 @@ printf '%s  %s\n' 020b6831758cfbaad2890d77eb05d664758319c12a1b190f6abf40323e9612
 cp_native="$(find "$runtime/libraries" -name '*.jar' -type f -printf '%p:' | sort)"
 [[ -n "$cp_native" ]]
 cp_native="$out/gson.jar:$cp_native"
-python3 make-synthetic.py "$out/synthetic"
+python3 make-synthetic.py "$out/synthetic" "${WWL_SYNTHETIC_CASE:?}"
 mapfile -t pins < "$out/synthetic/reader-args"
 mkdir -p "$out/classes" "$out/tests"
 java -jar "$out/ecj.jar" -21 -proc:none -cp "$cp_native" -d "$out/classes" \
@@ -30,7 +30,7 @@ java -jar "$out/ecj.jar" -21 -proc:none -cp "$cp_native" -d "$out/classes" \
 java -jar "$out/ecj.jar" -21 -proc:none -cp "$out/classes:$cp_native" -d "$out/tests" \
   tests/*.java ../../core/tests/WorldGenerationPolicyTest.java
 cp_tests="$out/classes:$out/tests:$cp_native"
-for t in ChunkPublicationLedgerTest ChunkSemanticDigestTest DirectGenerationSchedulerTest OrganicApronPolicyTest RegionalFeaturePlannerTest SeededVanillaFeatureCandidatesTest WorldGenerationPolicyTest; do
+for t in ChunkPublicationLedgerTest ChunkSemanticDigestTest DirectGenerationSchedulerTest OrganicApronPolicyTest RegionalFeaturePlannerTest SeededVanillaFeatureCandidatesTest NativeOriginPolicyTest WorldGenerationPolicyTest; do
  java -cp "$cp_tests" "com.oniimediaworks.wwlboundary.$t"
 done
 java -cp "$cp_tests" com.oniimediaworks.firstlightworld.ChestMetadataTest

@@ -43,11 +43,12 @@ public final class DirectRC6 extends JavaPlugin implements Listener {
  static boolean vegetation(String s){String n=base(s);return n.endsWith("_log")||n.endsWith("_wood")||n.endsWith("_leaves")||Set.of("mushroom_stem","red_mushroom_block","brown_mushroom_block","poppy","dandelion","blue_orchid","allium","azure_bluet","red_tulip","orange_tulip","white_tulip","pink_tulip","oxeye_daisy","cornflower","lily_of_the_valley","short_grass","tall_grass","fern","large_fern","dead_bush","sweet_berry_bush","sunflower","lilac","rose_bush","peony","brown_mushroom","red_mushroom","cactus","sugar_cane","bamboo","bamboo_sapling","vine","lily_pad","pink_petals","mangrove_roots","muddy_mangrove_roots","azalea","flowering_azalea","azalea_leaves","flowering_azalea_leaves","kelp","kelp_plant","seagrass","tall_seagrass","wheat","carrots","potatoes","beetroots","pumpkin_stem","melon_stem").contains(n);}
  static boolean authoredFlora(String s){String n=base(s);return vegetation(s)&&!n.endsWith("_log")&&!n.endsWith("_wood");}
  @Override public boolean onCommand(CommandSender sender,Command cmd,String l,String[] args){
-  if(!(sender instanceof ConsoleCommandSender)||args.length!=2)return true;
-  int x=Integer.parseInt(args[0]),z=Integer.parseInt(args[1]);World w=getServer().getWorld("seamtest");
+  if(!(sender instanceof ConsoleCommandSender))return true;
+  boolean recheck=args.length==3&&args[0].equals("recheck");if(!recheck&&args.length!=2)return true;
+  int x=Integer.parseInt(args[recheck?1:0]),z=Integer.parseInt(args[recheck?2:1]);World w=getServer().getWorld("seamtest");
   if(w==null||!(w.getGenerator() instanceof Writer p)||!p.targets.containsKey(new Chunk(x,z))||!w.getPlayers().isEmpty())throw new IllegalStateException("disposable targets only");
-  w.getChunkAtAsync(x,z,true).whenComplete((c,e)->{
-    Runnable verify=()->{try{if(e!=null||c==null)throw new IllegalStateException("native load failed",e);p.verify(c);getLogger().info("DIRECT RC6 FULL "+x+","+z);}catch(Exception failure){getLogger().severe("DIRECT RC6 FAILED "+failure);throw new IllegalStateException(failure);}};
+  w.getChunkAtAsync(x,z,!recheck).whenComplete((c,e)->{
+    Runnable verify=()->{try{if(e!=null||c==null)throw new IllegalStateException("native load failed",e);if(recheck)p.recheck(c);else{p.verify(c);getLogger().info("DIRECT RC6 FULL "+x+","+z);}}catch(Exception failure){getLogger().severe("DIRECT RC6 FAILED "+failure);throw new IllegalStateException(failure);}};
     if(Bukkit.isPrimaryThread())verify.run();else Bukkit.getScheduler().runTask(this,verify);
   });return true;
  }
@@ -111,6 +112,14 @@ public final class DirectRC6 extends JavaPlugin implements Listener {
     observations.put(k,Observation.full(committed.slice().expectedFullDigest()));
     if(!scheduler.mayReadPublished(publicationSlices.get(k)))throw new IllegalStateException("publication receipt invalid");
     getLogger().info("DIRECT RC6 LEDGER COMMITTED "+c.x+","+c.z+" "+committed.slice().expectedFullDigest());
+  }
+  void recheck(org.bukkit.Chunk chunk)throws Exception{
+    Chunk c=new Chunk(chunk.getX(),chunk.getZ());Key k=journalKey(c);
+    if(!targets.containsKey(c)||!chunk.isLoaded()||!chunk.getWorld().getPlayers().isEmpty()||!Bukkit.isPrimaryThread()
+       ||!scheduler.mayReadPublished(publicationSlices.get(k)))throw new IllegalStateException("not published");
+    String actual=ChunkSemanticDigest.hash(actualSnapshot(c,chunk));
+    if(!actual.equals(publicationSlices.get(k).expectedFullDigest()))throw new IllegalStateException("published chunk changed after neighbor generation");
+    getLogger().info("DIRECT RC6 RECHECK "+c.x+","+c.z+" "+actual);
   }
   DirectPlan.Slice slice(Chunk c){return slices.computeIfAbsent(c,k->reader.slice(k.x,k.z));}
   Writer(String n,long s,Pin p,Map<Chunk,Donor> c,Map<Chunk,String> t,DirectPlan r){name=n;seed=s;pin=p;chunks=c;targets=t;reader=r;}

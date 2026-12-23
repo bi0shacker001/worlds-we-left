@@ -26,3 +26,14 @@ independent cold block/biome/NBT re-read, reversed native order or open wild
 feature guard. Neither private plan generation nor production runtime
 qualification is claimed. Native smoke must fail closed on error.
 All compilation/runtime verification happens on GitHub-hosted CI only.
+
+Multi-seed matrix: Flat/public 42 (plains), terraces/public 123
+(forest), rolling/public -987654321 (dark forest), rugged/public 20261223
+(birch forest). Distinct synthetic per-column height functions, generated
+source image and native biome assignment; still no authentic native donor
+survey or procedural city calibration. Each matrix job starts independent
+scratch worlds, verifies all four FULL receipts in forward and reverse
+request order, reads already committed outputs again without requesting
+generation, and compares actual semantic hashes across both trials.
+Pure whole-origin policy and exact scope/namespace tests run in each job.
+Selective mod policy is not yet wired into actual native generation callbacks.
