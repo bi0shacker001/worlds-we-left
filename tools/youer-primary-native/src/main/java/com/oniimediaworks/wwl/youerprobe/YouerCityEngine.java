@@ -40,6 +40,7 @@ public final class YouerCityEngine {
  static volatile Map<Long,Integer> distance=Map.of();
  static volatile boolean ready;
  static volatile Map<Long,Snapshot> diagnosis=Map.of();
+ static final Map<String,Snapshot> stages=new ConcurrentHashMap<>();
  static final boolean DIAG=HOSTED&&Boolean.getBoolean("wwl.youer.diagnose");
  YouerCityPlan plan;
  BlockPos spawn;
@@ -106,7 +107,7 @@ public final class YouerCityEngine {
    var samples=new HashMap<Long,Snapshot>();
    var d=new HashMap<Long,Integer>();
    for(int x=89;x<=94;x++)for(int z=15;z<=20;z++){
-    long k=ChunkPos.asLong(x,z);samples.put(k,sampler.sample(x,z));d.put(k,0);
+    long k=ChunkPos.asLong(x,z);samples.put(k,sampler.sample(x,z,(stage,snapshot)->stages.put(stage+"/"+k,snapshot)));d.put(k,0);
    }
    diagnosis=Map.copyOf(samples);distance=Map.copyOf(d);
    spawn=new BlockPos(1466,87,296);ready=true;
@@ -167,6 +168,7 @@ public final class YouerCityEngine {
  public static boolean skipDecoration(WorldGenLevel region,ChunkAccess c){
   var level=region.getLevel();if(!level.dimension().equals(Level.OVERWORLD))return false;
   identity(level);
+  if(DIAG)return true;
   int d=distance.getOrDefault(c.getPos().toLong(),5);
   // Native FEATURES is allowed to write across a one-chunk border. Decide
   // once for the whole origin. Never trim individual trees at owner edges.
@@ -175,13 +177,11 @@ public final class YouerCityEngine {
   long h=net.minecraft.util.Mth.getSeed(c.getPos().x,0,c.getPos().z)^SEED;
   return Math.floorMod(h,4)>=d-1;
  }
- public static boolean pending(ChunkAccess c){return entered.get(c.getPos().toLong())==c;}
- public static void before(WorldGenContext ctx,ChunkAccess c){
-  if(!ctx.level().dimension().equals(Level.OVERWORLD))return;
-  identity(ctx.level());long k=c.getPos().toLong();
-  if(DIAG){
-   Snapshot expected=diagnosis.get(k);
-   if(expected!=null){
+ public static void diagnosticStage(String stage,WorldGenContext ctx,ChunkAccess c){
+  if(!DIAG||!ctx.level().dimension().equals(Level.OVERWORLD)||!(c instanceof ProtoChunk))return;
+  long k=c.getPos().toLong();
+  Snapshot expected=stage.equals("CARVERS")?diagnosis.get(k):stages.get(stage+"/"+k);
+  if(expected==null)return;
     var actual=YouerDetachedTerrain.snapshot((ProtoChunk)c);var cmp=YouerDetachedTerrain.compare(expected,actual);
     Map<String,Integer> diff=new TreeMap<>(),biomes=new TreeMap<>();List<String> examples=new ArrayList<>();
     for(int i=0;i<98304;i++)if(!expected.blocks().get(i).equals(actual.blocks().get(i))){
@@ -193,10 +193,13 @@ public final class YouerCityEngine {
     var a=BitSet.valueOf(expected.airCarvingMask().stream().mapToLong(Long::longValue).toArray());
     var b=BitSet.valueOf(actual.airCarvingMask().stream().mapToLong(Long::longValue).toArray());
     int ea=a.cardinality(),eb=b.cardinality();a.xor(b);
-    System.out.println("WWL YOUER DIAG "+c.getPos()+" "+cmp+" block="+diff+" examples="+examples+" biome="+biomes+" carver="+ea+"/"+eb+" xor="+a.cardinality());
-   }
-   return;
-  }
+    System.out.println("WWL YOUER DIAG "+(stage.equals("CARVERS")?"":stage+" ")+c.getPos()+" "+cmp+" block="+diff+" examples="+examples+" biome="+biomes+" carver="+ea+"/"+eb+" xor="+a.cardinality());
+ }
+ public static boolean pending(ChunkAccess c){return entered.get(c.getPos().toLong())==c;}
+ public static void before(WorldGenContext ctx,ChunkAccess c){
+  if(!ctx.level().dimension().equals(Level.OVERWORLD))return;
+  identity(ctx.level());long k=c.getPos().toLong();
+  if(DIAG){diagnosticStage("CARVERS",ctx,c);return;}
   var s=slices.get(k);if(s==null)return;
   need(c instanceof ProtoChunk&&!c.getClass().getSimpleName().contains("Imposter")&&c.getPersistedStatus()==ChunkStatus.CARVERS,"virgin CARVERS only "+c.getPos());
   ProtoChunk p=(ProtoChunk)c;

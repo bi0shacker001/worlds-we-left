@@ -28,6 +28,14 @@ public abstract class PrimaryChunkStatusMixin {
  private static void wwlCityDecoration(ChunkGenerator generator,WorldGenLevel level,ChunkAccess chunk,StructureManager structures){
   if(!YouerCityEngine.skipDecoration(level,chunk))generator.applyBiomeDecoration(level,chunk,structures);
  }
+ @Inject(method="generateNoise(Lnet/minecraft/world/level/chunk/status/WorldGenContext;Lnet/minecraft/world/level/chunk/status/ChunkStep;Lnet/minecraft/util/StaticCache2D;Lnet/minecraft/world/level/chunk/ChunkAccess;)Ljava/util/concurrent/CompletableFuture;",at=@At("RETURN"),cancellable=true,require=1,remap=false)
+ private static void wwlNoiseDiagnostic(WorldGenContext ctx,ChunkStep step,StaticCache2D<?> cache,ChunkAccess chunk,CallbackInfoReturnable<CompletableFuture<ChunkAccess>> ci){
+  ci.setReturnValue(ci.getReturnValue().thenApply(result->{YouerCityEngine.diagnosticStage("NOISE",ctx,result);return result;}));
+ }
+ @Inject(method="generateSurface(Lnet/minecraft/world/level/chunk/status/WorldGenContext;Lnet/minecraft/world/level/chunk/status/ChunkStep;Lnet/minecraft/util/StaticCache2D;Lnet/minecraft/world/level/chunk/ChunkAccess;)Ljava/util/concurrent/CompletableFuture;",at=@At("RETURN"),cancellable=true,require=1,remap=false)
+ private static void wwlSurfaceDiagnostic(WorldGenContext ctx,ChunkStep step,StaticCache2D<?> cache,ChunkAccess chunk,CallbackInfoReturnable<CompletableFuture<ChunkAccess>> ci){
+  ci.setReturnValue(ci.getReturnValue().thenApply(result->{YouerCityEngine.diagnosticStage("SURFACE",ctx,result);return result;}));
+ }
  @Inject(method="generateFeatures(Lnet/minecraft/world/level/chunk/status/WorldGenContext;Lnet/minecraft/world/level/chunk/status/ChunkStep;Lnet/minecraft/util/StaticCache2D;Lnet/minecraft/world/level/chunk/ChunkAccess;)Ljava/util/concurrent/CompletableFuture;",at=@At("HEAD"),require=1,remap=false)
  private static void wwlBeforeFeatures(WorldGenContext ctx,ChunkStep step,StaticCache2D<?> cache,ChunkAccess chunk,CallbackInfoReturnable<CompletableFuture<ChunkAccess>> ci){
   YouerCityEngine.before(ctx,chunk);

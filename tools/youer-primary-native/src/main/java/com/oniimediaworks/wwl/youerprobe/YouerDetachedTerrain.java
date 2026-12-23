@@ -55,7 +55,8 @@ public final class YouerDetachedTerrain {
    @Override public List<StructureStart> startsForStructure(ChunkPos pos,Predicate<Structure> filter){return List.of();}
   };
  }
- public Snapshot sample(int cx,int cz){
+ public Snapshot sample(int cx,int cz){return sample(cx,cz,null);}
+ public Snapshot sample(int cx,int cz,java.util.function.BiConsumer<String,Snapshot> capture){
   // Only bounded hosted preflight; no existing storage or real chunk reads.
   // Fresh independent RandomState avoids mutable per-sample coupling.
   RandomState random=RandomState.create(generator.generatorSettings().value(),registries.lookupOrThrow(Registries.NOISE),seed);
@@ -69,6 +70,7 @@ public final class YouerDetachedTerrain {
   proto.setPersistedStatus(ChunkStatus.BIOMES);
   require(generator.fillFromNoise(Blender.empty(),random,structures,proto).join()==proto,"native noise stage switched chunk");
   proto.setPersistedStatus(ChunkStatus.NOISE);
+  if(capture!=null)capture.accept("NOISE",snapshot(proto));
   BiomeManager biomeManager=new BiomeManager(
     (qx,qy,qz)->generator.getBiomeSource().getNoiseBiome(qx,qy,qz,random.sampler()),
     BiomeManager.obfuscateSeed(seed));
@@ -80,6 +82,7 @@ public final class YouerDetachedTerrain {
   random.surfaceSystem().buildSurface(random,biomeManager,biomes,generator.generatorSettings().value().useLegacyRandomSource(),
     new WorldGenerationContext(generator,height),proto,noise,detachedSurfaceRule);
   proto.setPersistedStatus(ChunkStatus.SURFACE);
+  if(capture!=null)capture.accept("SURFACE",snapshot(proto));
   CarvingContext context=new CarvingContext(generator,registries,proto.getHeightAccessorForGeneration(),noise,random,detachedSurfaceRule);
   CarvingMask mask=proto.getOrCreateCarvingMask(Carving.AIR);
   WorldgenRandom rng=new WorldgenRandom(new LegacyRandomSource(0L));
