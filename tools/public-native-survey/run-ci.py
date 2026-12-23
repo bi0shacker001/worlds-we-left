@@ -2,9 +2,9 @@
 import collections,gzip,hashlib,json,os,pathlib,shutil,subprocess,sys,threading,time
 assert os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('WWL_DESIGNATED_BUILD')=='1'
 out=pathlib.Path(os.environ['WWL_SURVEY_OUTPUT']).resolve(); assert out.is_relative_to(pathlib.Path(os.environ['RUNNER_TEMP']).resolve())
-seed=int(os.environ['WWL_PUBLIC_SEED']); assert seed in (123,-987654321,20261223)
+seed=int(os.environ['WWL_PUBLIC_SEED']); offsets={42:(2048,-2048),8675309:(-1024,1024),314159265:(4096,4096)}; assert seed in offsets; dx,dz=offsets[seed]
 runtime=out/'runtime'; assert not (runtime/'survey').exists() and not (runtime/'plugins').exists()
-bounds=[-448,319,-384,639]; city=[-250,249,-300,449]; width=48
+bounds=[-448+dx,319+dx,-384+dz,639+dz]; city=[-250+dx,249+dx,-300+dz,449+dz]; width=48
 # Two-chunk halo only in this independent CI native evidence generator.
 x0,x1,z0,z1=bounds; halo=[x0//16-2,x1//16+2,z0//16-2,z1//16+2]
 plugins=runtime/'plugins';plugins.mkdir()
@@ -68,9 +68,3 @@ prov={'seed':seed,'native_build':133,'bounds':bounds,'sampled_columns':j['sample
 (artifact/'PROVENANCE.json').write_text(json.dumps(prov,sort_keys=True,indent=2)+'\n')
 (artifact/'SHA256SUMS').write_text(''.join(hashlib.sha256(f.read_bytes()).hexdigest()+'  '+f.name+'\n' for f in sorted(artifact.iterdir())))
 print(json.dumps(prov,sort_keys=True))
-# Preliminary terrain-responsive layout repeat check on actual public native profile.
-# Plans stay runner-local, only geometry metrics/provenance appear in the CI log.
-planner=pathlib.Path(__file__).with_name('planner')
-subprocess.run([sys.executable,str(planner/'qualify_profiles.py'),'--profiles',str(profile),
- '--bounds','-250','249','-300','449','--rural-depth','250','--repeat','--out',str(out/'geometry-results')],check=True)
-

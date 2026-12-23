@@ -1,8 +1,8 @@
-name: WWL public-seed actual native donor surveys
+name: WWL separated public-seed native donor surveys round 2
 on:
   workflow_dispatch:
   push:
-    branches: [ci/public-native-survey]
+    branches: [ci/public-native-survey-round2]
 permissions:
   contents: read
 jobs:
@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        seed: [123, -987654321, 20261223]
+        seed: [42, 8675309, 314159265]
     env:
       WWL_DESIGNATED_BUILD: '1'
       WWL_PUBLIC_SEED: ${{ matrix.seed }}
@@ -31,7 +31,7 @@ jobs:
       - name: Upload only public numerical survey and provenance
         uses: actions/upload-artifact@v4
         with:
-          name: WWL-public-native-${{ matrix.seed }}
+          name: WWL-public-native-round2-${{ matrix.seed }}
           retention-days: 14
           if-no-files-found: error
           path: |
