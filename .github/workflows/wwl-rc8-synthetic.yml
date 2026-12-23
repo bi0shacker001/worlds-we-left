@@ -1,0 +1,25 @@
+name: WWL RC8 synthetic boundary integration
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/selective-rc8-synthetic]
+permissions:
+  contents: read
+jobs:
+  public-synthetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      WWL_DESIGNATED_BUILD: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Compile exact Paper 133 adapter and test public synthetic policy and reader
+        run: bash tools/ci-direct-rc8/build-ci.sh
+      - name: Run isolated synthetic native FULL publication smoke
+        run: python3 tools/ci-direct-rc8/smoke-ci.py

@@ -1,0 +1,8 @@
+name: WWLDirectRC8LedgerProbe
+version: 0.1.0-alpha.1
+main: com.oniimediaworks.wwlboundary.directrc6.DirectRC6
+api-version: '1.21'
+load: STARTUP
+commands:
+  wwldirectrc6:
+    description: request isolated fresh test chunk

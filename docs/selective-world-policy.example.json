@@ -1,0 +1,205 @@
+{
+  "schemaVersion": 1,
+  "dimensions": [
+    {
+      "world": "wwl:example",
+      "dimension": "minecraft:overworld",
+      "rules": [
+        {
+          "stage": "TERRAIN",
+          "registry": "minecraft:worldgen/noise_settings",
+          "selector": "minecraft:*",
+          "mode": "REGIONAL_PLAN",
+          "presence": "OPTIONAL"
+        },
+        {
+          "stage": "BIOME_ASSIGNMENT",
+          "registry": "minecraft:worldgen/biome",
+          "selector": "minecraft:*",
+          "mode": "REGIONAL_PLAN",
+          "presence": "OPTIONAL"
+        },
+        {
+          "stage": "CARVERS",
+          "registry": "minecraft:worldgen/configured_carver",
+          "selector": "minecraft:*",
+          "mode": "REGIONAL_PLAN",
+          "presence": "OPTIONAL"
+        },
+        {
+          "stage": "ORES",
+          "registry": "minecraft:worldgen/placed_feature",
+          "selector": "minecraft:*",
+          "mode": "REGIONAL_PLAN",
+          "presence": "OPTIONAL"
+        },
+        {
+          "stage": "STRUCTURES",
+          "registry": "minecraft:worldgen/structure",
+          "selector": "minecraft:*",
+          "mode": "REGIONAL_PLAN",
+          "presence": "OPTIONAL"
+        },
+        {
+          "stage": "VEGETATION",
+          "registry": "minecraft:worldgen/placed_feature",
+          "selector": "minecraft:*",
+          "mode": "REGIONAL_PLAN",
+          "presence": "OPTIONAL"
+        },
+        {
+          "stage": "OTHER_FEATURES",
+          "registry": "minecraft:worldgen/placed_feature",
+          "selector": "minecraft:*",
+          "mode": "REGIONAL_PLAN",
+          "presence": "OPTIONAL"
+        },
+        {
+          "stage": "ENTITY_SPAWNER",
+          "registry": "minecraft:entity_type",
+          "selector": "minecraft:*",
+          "mode": "REGIONAL_PLAN",
+          "presence": "OPTIONAL"
+        },
+        {
+          "stage": "STRUCTURES",
+          "registry": "wwl:authored_structure",
+          "selector": "wwl:firstlight",
+          "mode": "REGIONAL_PLAN",
+          "presence": "OPTIONAL"
+        }
+      ]
+    },
+    {
+      "world": "wwl:example",
+      "dimension": "example:old_world",
+      "rules": [
+        {
+          "stage": "TERRAIN",
+          "registry": "minecraft:worldgen/noise_settings",
+          "selector": "minecraft:*",
+          "mode": "REGIONAL_PLAN",
+          "presence": "OPTIONAL"
+        },
+        {
+          "stage": "BIOME_ASSIGNMENT",
+          "registry": "minecraft:worldgen/biome",
+          "selector": "minecraft:*",
+          "mode": "REGIONAL_PLAN",
+          "presence": "OPTIONAL"
+        },
+        {
+          "stage": "CARVERS",
+          "registry": "minecraft:worldgen/configured_carver",
+          "selector": "minecraft:*",
+          "mode": "REGIONAL_PLAN",
+          "presence": "OPTIONAL"
+        },
+        {
+          "stage": "ORES",
+          "registry": "minecraft:worldgen/placed_feature",
+          "selector": "minecraft:*",
+          "mode": "REGIONAL_PLAN",
+          "presence": "OPTIONAL"
+        },
+        {
+          "stage": "STRUCTURES",
+          "registry": "minecraft:worldgen/structure",
+          "selector": "minecraft:*",
+          "mode": "REGIONAL_PLAN",
+          "presence": "OPTIONAL"
+        },
+        {
+          "stage": "VEGETATION",
+          "registry": "minecraft:worldgen/placed_feature",
+          "selector": "minecraft:*",
+          "mode": "REGIONAL_PLAN",
+          "presence": "OPTIONAL"
+        },
+        {
+          "stage": "OTHER_FEATURES",
+          "registry": "minecraft:worldgen/placed_feature",
+          "selector": "minecraft:*",
+          "mode": "REGIONAL_PLAN",
+          "presence": "OPTIONAL"
+        },
+        {
+          "stage": "ENTITY_SPAWNER",
+          "registry": "minecraft:entity_type",
+          "selector": "minecraft:*",
+          "mode": "REGIONAL_PLAN",
+          "presence": "OPTIONAL"
+        },
+        {
+          "stage": "STRUCTURES",
+          "registry": "minecraft:worldgen/structure",
+          "selector": "lostcities:*",
+          "mode": "REGIONAL_PLAN",
+          "presence": "OPTIONAL"
+        }
+      ]
+    },
+    {
+      "world": "wwl:example",
+      "dimension": "example:abyss",
+      "rules": [
+        {
+          "stage": "TERRAIN",
+          "registry": "minecraft:worldgen/noise_settings",
+          "selector": "minecraft:*",
+          "mode": "REGIONAL_PLAN",
+          "presence": "OPTIONAL"
+        },
+        {
+          "stage": "BIOME_ASSIGNMENT",
+          "registry": "minecraft:worldgen/biome",
+          "selector": "minecraft:*",
+          "mode": "REGIONAL_PLAN",
+          "presence": "OPTIONAL"
+        },
+        {
+          "stage": "CARVERS",
+          "registry": "minecraft:worldgen/configured_carver",
+          "selector": "minecraft:*",
+          "mode": "REGIONAL_PLAN",
+          "presence": "OPTIONAL"
+        },
+        {
+          "stage": "ORES",
+          "registry": "minecraft:worldgen/placed_feature",
+          "selector": "minecraft:*",
+          "mode": "REGIONAL_PLAN",
+          "presence": "OPTIONAL"
+        },
+        {
+          "stage": "STRUCTURES",
+          "registry": "minecraft:worldgen/structure",
+          "selector": "minecraft:*",
+          "mode": "REGIONAL_PLAN",
+          "presence": "OPTIONAL"
+        },
+        {
+          "stage": "VEGETATION",
+          "registry": "minecraft:worldgen/placed_feature",
+          "selector": "minecraft:*",
+          "mode": "REGIONAL_PLAN",
+          "presence": "OPTIONAL"
+        },
+        {
+          "stage": "OTHER_FEATURES",
+          "registry": "minecraft:worldgen/placed_feature",
+          "selector": "minecraft:*",
+          "mode": "REGIONAL_PLAN",
+          "presence": "OPTIONAL"
+        },
+        {
+          "stage": "ENTITY_SPAWNER",
+          "registry": "minecraft:entity_type",
+          "selector": "minecraft:*",
+          "mode": "REGIONAL_PLAN",
+          "presence": "OPTIONAL"
+        }
+      ]
+    }
+  ]
+}

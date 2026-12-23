@@ -1,0 +1,68 @@
+"""Source-generated public fixture, never load an existing world or private donor."""
+import hashlib,json,math,pathlib,sys
+root=pathlib.Path(sys.argv[1]); root.mkdir(parents=True)
+data=root/'data'; plan=data/'plan'; plan.mkdir(parents=True)
+seed=42
+def write(p,obj):
+    raw=(json.dumps(obj,sort_keys=True,separators=(',',':'))+'\n').encode()
+    p.write_bytes(raw)
+    return hashlib.sha256(raw).hexdigest()
+bounds=[0,31,0,15]; shore_bounds=[32,47,0,15]
+layout=write(plan/'city-layout.json',{'fixture':'public synthetic rectangles, not Firstlight'})
+state='minecraft:chest[facing=north,type=single,waterlogged=false]'
+def city(cx):
+    ops=[[0,64,0,15,64,15,'minecraft:polished_andesite'],
+         [2,65,2,2,65,2,state]]
+    return {'grade_mask':[[0,0,15,15]],'grade_columns':[[0,0,15,15,64]],'operations':ops,
+            'block_entities':[{'id':'minecraft:chest','x':cx*16+2,'y':65,'z':2,
+                'local_pos':[2,65,2],'block_state':state,
+                'nbt': {'Items':[]} if cx==0 else {'LootTable':'minecraft:chests/village/village_plains_house','LootTableSeed':42}}]}
+version='wwl-public-synthetic/1'
+opsha=write(plan/'city-operations.json',dict(schema_version=2,world_seed=seed,generator_version=version,
+    ground_block_y=64,city_layout_sha256=layout,bounds=bounds,chunks={'0,0':city(0),'1,0':city(1)}))
+base={'schema_version':1,'world_seed':seed,'generator_version':version,'city_bounds':bounds,
+      'city_grade_y':64,'city_layout_sha256':layout,'city_operations_sha256':opsha,
+      'rules':{'base_generator':'vanilla-seeded','transition_width':32,
+        'seam':{'enabled':False,'band_blocks':4,'max_delta':4,'policy':'preview'},
+        'city':{'generation_policy':'fresh-test','biome':'minecraft:plains',
+                'elevation_policy':'shared-graded-field-v1','basements':{'enabled':True,'min_y':-64}},
+        'lifecycle':{'enabled':False,'mode':'protective','protected_city':True,
+                'preserve_player_inventory':True,'rollover_seconds':None,'rules_version':1}}}
+src=write(plan/'source-manifest.json',base)
+profile=hashlib.sha256(b'public synthetic flat terrain v1').hexdigest()
+shore_ops=[[0,64,0,15,64,15,'minecraft:stone_bricks']]
+shore_chunks=write(plan/'shoreline-chunks.json',{'2,0':{'grade_mask':[[0,0,15,15]],'grade_columns':[[0,0,15,15,64]],'operations':shore_ops}})
+shore_resolved=write(plan/'shoreline-resolved-plan.json',{'schema_version':1,'world_seed':seed,'water_y':63,
+    'donor_profile_sha256':profile,'source_city_layout_sha256':layout,'source_city_ops_sha256':opsha,
+    'city_bounds':bounds,'shoreline_bounds':shore_bounds,
+    'grade_columns':[[x,z,64] for x in range(32,48) for z in range(16)],
+    'volume_operations':[[32,64,0,47,64,15,'minecraft:stone_bricks']]})
+apron=write(plan/'apron.json',{'schema_version':2,'world_seed':seed,'transition_width':32,'manifest_sha256':src,
+    'city_ops_sha256':opsha,'donor_profile_sha256':profile,'city_bounds':bounds,'shoreline_bounds':shore_bounds,
+    'shoreline_chunks_sha256':shore_chunks,'shoreline_resolved_sha256':shore_resolved,
+    'column_schema':['x','z','native_ground_y','final_ground_y','distance_to_city_anchor'],
+    'columns':[[x,z,64,64,-x] for x in range(-16,0) for z in range(16)]})
+base['rules']['shoreline']={'enabled':True,'bounds':shore_bounds,'water_level':63,'profile_sha256':profile,
+    'resolved_sha256':shore_resolved,'chunks_sha256':shore_chunks}
+base['rules']['apron']={'enabled':True,'sha256':apron,'profile_sha256':profile}
+bundle=write(plan/'manifest.json',base)
+# A synthetic flat source image and guard, generated in memory from public constants.
+sections=[]
+for sy in range(-4,20):
+    palette=['minecraft:stone'] if sy<4 else ['minecraft:grass_block[snowy=false]','minecraft:air'] if sy==4 else ['minecraft:air']
+    runs=[0,256,1,3840] if sy==4 else [0,4096]
+    sections.append(dict(y=sy,palette=palette,runs=runs,biome_palette=['minecraft:plains'],biomes=[0]*64))
+ground=[[x,z,64,'minecraft:grass_block[snowy=false]',None,None] for x in range(16) for z in range(16)]
+donor={'sections':sections,'ground':ground}
+guard={(x,z) for x in range(-6,7) for z in range(-6,7)}-{(-6,-6),(6,6),(-6,6)}
+targets={'0,0':'city','1,0':'city','2,0':'shore','-1,0':'apron'}
+assert len(guard)==166
+fixture=write(data/'fixture.json',dict(authorized_disposable_test=True,world_seed=seed,world_name='seamtest',
+    source_hashes={'city-operations.json':opsha,'04-rc8-unified-apron-pinned.json':apron},
+    targets=targets,chunks={f'{x},{z}':donor for x,z in sorted(guard)}))
+(data/'fixture.sha256').write_text(fixture+'\n')
+# Compile-time pins are generated only from the CI synthetic data.
+(root/'FixturePins.java').write_text('package com.oniimediaworks.wwlboundary.directrc6;\n'
+    'final class FixturePins {\n'+''.join(f' static final String {key}="{value}";\n' for key,value in
+       [('SOURCE',src),('BUNDLE',bundle),('FIXTURE',fixture)])+'}\n')
+(root/'reader-args').write_text(src+'\n'+bundle+'\n')
