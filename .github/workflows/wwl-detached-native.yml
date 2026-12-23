@@ -1,8 +1,8 @@
-name: WWL actual virtual native terrain direct emission
+name: WWL actual native wet mark transfer before publication
 on:
   workflow_dispatch:
   push:
-    branches: [ci/actual-virtual-direct-terrain]
+    branches: [ci/actual-native-wet-intents-replay]
 permissions:
   contents: read
 jobs:

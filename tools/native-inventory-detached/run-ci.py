@@ -22,7 +22,7 @@ def run(label,fingerprint=None,commands=()):
  (runtime/'bukkit.yml').write_text('settings:\n  allow-end: false\n'+('worlds:\n  wwl-virtual-scratch:\n    generator: WWLDetachedTerrainProbe:'+('detached-direct' if mode=='direct' else 'detached-reference')+'\n' if mode in ('detached','profile','direct') else ''))
  jvm=['java','-Xms512M','-Xmx3G','-XX:ActiveProcessorCount=2']
  if mode in ('detached','profile','direct'):jvm.append('-Dwwl.virtual.scratch=true')
- if mode=='direct':jvm.append('-Dwwl.virtual.direct.targets=-21,22;-20,22')
+ if mode=='direct':jvm.extend(['-Dwwl.virtual.direct.targets=37,-29;38,-29','-Dwwl.virtual.direct.allow-exact-marks=true'])
  if fingerprint:jvm.append('-Dwwl.virtual.registry.sha256='+fingerprint)
  proc=subprocess.Popen(jvm+['-jar','paper.jar','nogui'],cwd=runtime,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
  lines=[]
@@ -89,11 +89,12 @@ elif mode=='profile':
  print('Actual detached profile PASS, exact target cold-region equality across analytic sampling; dry eligibility separately reported')
 elif mode=='direct':
  fp='063653af24cad54635f980cd3c3584626d7d0d41728363dd33f6a4683a41915d'
- profile_targets=[(-21,22),(-20,22)]
+ profile_targets=[(37,-29),(38,-29)]
  evidence=[]
  for label,order in [('direct-forward',profile_targets),('direct-reverse',list(reversed(profile_targets)))]:
   runtime,logs=run(label,fp,[(f'wwlvirtualdirect {x} {z}',f'WWL VIRTUAL DIRECT REQUEST DONE {x},{z}') for x,z in order])
   assert sum('WWL VIRTUAL DIRECT PREFEATURE PASS' in l for l in logs)==2
+  assert any('WWL VIRTUAL DIRECT PREFEATURE PASS 37,-29' in l and 'marks=3 ' in l for l in logs)
   digests={}
   for l in logs:
    m=re.search(r'WWL VIRTUAL DIRECT FULL STABLE (-?\d+),(-?\d+) semantic=([0-9a-f]{64})',l)
@@ -103,7 +104,7 @@ elif mode=='direct':
   assert all(cold_slot(runtime,'wwl-virtual-scratch',*p) is not None for p in profile_targets)
   evidence.append(digests)
  assert evidence[0]==evidence[1],'direct generation order changed FULL semantic states'
- print('Actual source-derived native direct prefeature emission PASS both orders, FULL block/biome stable; no feature/lifecycle/wet production claim')
+ print('Actual wet native direct prefeature mark and carving metadata transfer PASS both orders, FULL block/biome stable before player postprocess; no wet publication/feature claim')
 else:
  runtime,logs=run('inventory',commands=[('wwlregistry registry-scratch','Read-only WWL native registry inventory'),
                                        ('wwlregistry registry-scratch','Read-only WWL native registry inventory')])
