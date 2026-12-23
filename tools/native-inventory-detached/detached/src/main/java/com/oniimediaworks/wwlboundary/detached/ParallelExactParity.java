@@ -1,0 +1,33 @@
+package com.oniimediaworks.wwlboundary.detached;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.Consumer;
+
+/** Actual native CARVERS states, ordered marks, carving masks and quarts;
+ * forward serial versus concurrent reverse duplicate demand. */
+final class ParallelExactParity {
+ record P(int x,int z){}
+ static void run(DetachedTerrain sampler,Consumer<String> log){
+  var coordinates=List.of(new P(0,0),new P(-1,1),new P(1,-1),new P(-21,22),new P(-32,31),new P(37,-29),new P(10,-8),new P(-20,22));
+  var baseline=new VirtualTerrainSource(sampler,16,-128,-128,128,128);
+  var expected=new HashMap<P,VirtualTerrainSource.ChunkEvidence>();
+  long start=System.nanoTime();
+  for(var p:coordinates)expected.put(p,baseline.chunk(p.x,p.z));
+  double serial=(System.nanoTime()-start)/1e9;
+  var candidate=new VirtualTerrainSource(sampler,16,-128,-128,128,128,3);
+  var workers=Executors.newFixedThreadPool(4);var tasks=new ArrayList<P>(coordinates);
+  Collections.reverse(tasks);tasks.addAll(coordinates);start=System.nanoTime();
+  try{
+   var futures=new ArrayList<Future<VirtualTerrainSource.ChunkEvidence>>();
+   for(var q:tasks)futures.add(workers.submit(()->candidate.chunk(q.x,q.z)));
+   for(int i=0;i<tasks.size();i++){
+    var q=tasks.get(i);var a=expected.get(q);var b=futures.get(i).get();
+    var proof=DetachedTerrain.compare(a.snapshot(),b.snapshot());
+    if(!proof.pass()||!a.digest().equals(b.digest()))throw new IllegalStateException("parallel exact mismatch "+q+" "+proof);
+   }
+   if(candidate.constructions()!=coordinates.size())throw new IllegalStateException("duplicate native witness construction");
+   log.accept("WWL PARALLEL EXACT PASS "+tasks.size()+" demands "+coordinates.size()+" unique serial seconds="+serial+" parallel seconds="+(System.nanoTime()-start)/1e9);
+  }catch(Exception ex){throw new IllegalStateException("parallel exact qualification",ex);}
+  finally{workers.shutdownNow();}
+ }
+}

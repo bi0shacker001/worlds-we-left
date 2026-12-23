@@ -1,0 +1,25 @@
+name: WWL actual detached exact CARVERS parallel parity
+on:
+  push:
+    branches: [ci/wwl-exact-parallel]
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      WWL_DESIGNATED_BUILD: '1'
+      WWL_NATIVE_PROBE: profile
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Compile exact native fixture
+        run: bash tools/native-inventory-detached/ci-build.sh
+      - name: Actual native serial versus exact clone concurrent parity
+        run: python3 tools/native-inventory-detached/parallel-exact-ci.py

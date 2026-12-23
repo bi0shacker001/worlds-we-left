@@ -125,6 +125,11 @@ public final class DetachedTerrain {
    try{return NativeSeedProfile.project(generateDetachedProto(cx,cz,false,climate.generator()),identity,NativeSeedProfile.SURFACE_STAGE);}
    finally{climate.reset();}
   }
+  Snapshot exact(int cx,int cz){
+   climate.reset();
+   try{return snapshot(generateDetachedProto(cx,cz,true,climate.generator()));}
+   finally{climate.reset();}
+  }
   Snapshot exhaustive(int cx,int cz){
    climate.reset();
    try{return snapshot(generateDetachedProto(cx,cz,false,climate.generator()));}

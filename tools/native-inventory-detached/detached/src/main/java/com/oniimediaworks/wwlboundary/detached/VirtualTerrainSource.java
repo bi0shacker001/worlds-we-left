@@ -21,8 +21,16 @@ public final class VirtualTerrainSource implements AnalyticalTerrainSampler.Sour
  private final int maxCachedChunks,minChunkX,minChunkZ,maxChunkX,maxChunkZ;
  private final LinkedHashMap<Long,ChunkEvidence> cache=new LinkedHashMap<>(16,0.75f,true);
  private long constructions;
+ private final java.util.concurrent.ArrayBlockingQueue<DetachedTerrain.PreliminaryWorker> exactWorkers;
+ private final Map<Long,java.util.concurrent.CompletableFuture<ChunkEvidence>> exactInflight=new HashMap<>();
  public VirtualTerrainSource(DetachedTerrain sampler,int maxCachedChunks,int minChunkX,int minChunkZ,int maxChunkX,int maxChunkZ){
+  this(sampler,maxCachedChunks,minChunkX,minChunkZ,maxChunkX,maxChunkZ,0);
+ }
+ public VirtualTerrainSource(DetachedTerrain sampler,int maxCachedChunks,int minChunkX,int minChunkZ,int maxChunkX,int maxChunkZ,int parallelExact){
   this.sampler=Objects.requireNonNull(sampler);
+  if(parallelExact<0||parallelExact>4)throw new IllegalArgumentException("bounded exact worker pool");
+  exactWorkers=parallelExact==0?null:new java.util.concurrent.ArrayBlockingQueue<>(parallelExact);
+  if(exactWorkers!=null)for(int i=0;i<parallelExact;i++)exactWorkers.add(sampler.newPreliminaryWorker());
   if(maxCachedChunks<1||maxCachedChunks>16||minChunkX>maxChunkX||minChunkZ>maxChunkZ||
      minChunkX< -1874999||maxChunkX>1874999||minChunkZ< -1874999||maxChunkZ>1874999)throw new IllegalArgumentException("invalid cache/coordinate policy");
   this.maxCachedChunks=maxCachedChunks;this.minChunkX=minChunkX;this.minChunkZ=minChunkZ;this.maxChunkX=maxChunkX;this.maxChunkZ=maxChunkZ;
@@ -40,11 +48,36 @@ public final class VirtualTerrainSource implements AnalyticalTerrainSampler.Sour
    return markCount==0&&nonAirFluidCells==0&&snapshot.blockTicks()==0&&snapshot.fluidTicks()==0&&snapshot.nativeBlockEntities()==0&&snapshot.nativeEntities()==0;
   }
  }
- public synchronized ChunkEvidence chunk(int cx,int cz){
+ public ChunkEvidence chunk(int cx,int cz){
   if(cx<minChunkX||cx>maxChunkX||cz<minChunkZ||cz>maxChunkZ)throw new IllegalArgumentException("outside sampler domain");
   long key=key(cx,cz);
-  ChunkEvidence existing=cache.get(key);if(existing!=null)return existing;
-  DetachedTerrain.Snapshot s=sampler.sample(cx,cz);
+  if(exactWorkers==null)synchronized(this){
+   ChunkEvidence existing=cache.get(key);if(existing!=null)return existing;
+   return remember(key,cx,cz,sampler.sample(cx,cz));
+  }
+  java.util.concurrent.CompletableFuture<ChunkEvidence> pending;boolean owner;
+  synchronized(this){
+   var existing=cache.get(key);if(existing!=null)return existing;
+   pending=exactInflight.get(key);owner=pending==null;
+   if(owner){pending=new java.util.concurrent.CompletableFuture<>();exactInflight.put(key,pending);}
+  }
+  if(!owner)return pending.join();
+  DetachedTerrain.PreliminaryWorker worker=null;
+  try{
+   worker=exactWorkers.take();
+   var snapshot=worker.exact(cx,cz);ChunkEvidence result;
+   synchronized(this){result=remember(key,cx,cz,snapshot);}
+   pending.complete(result);return result;
+  }catch(InterruptedException ex){Thread.currentThread().interrupt();pending.completeExceptionally(ex);throw new IllegalStateException("exact native worker interrupted",ex);}
+  catch(RuntimeException|Error ex){pending.completeExceptionally(ex);throw ex;}
+  finally{
+   if(worker!=null)exactWorkers.add(worker);
+   synchronized(this){exactInflight.remove(key,pending);}
+  }
+ }
+ /** Caller owns the small cache lock. Native clone sampling never runs under
+  * that lock in parallel mode; sharing mutable climate/index state is forbidden. */
+ private ChunkEvidence remember(long key,int cx,int cz,DetachedTerrain.Snapshot s){
   if(s.blocks().size()!=98304||s.biomes().size()!=1536||s.postprocess().size()!=24)
    throw new IllegalStateException("incomplete native snapshot");
   if(s.blockTicks()!=0||s.fluidTicks()!=0||s.nativeBlockEntities()!=0||s.nativeEntities()!=0)

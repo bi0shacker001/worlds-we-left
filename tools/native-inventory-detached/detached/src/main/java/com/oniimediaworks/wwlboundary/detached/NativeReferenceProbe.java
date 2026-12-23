@@ -191,6 +191,16 @@ public final class NativeReferenceProbe extends JavaPlugin {
    DetachedTerrain.verifyExactClasses();
    getLogger().info("WWL DETACHED REGISTRY FINGERPRINT "+RegistryFingerprint.of(level.registryAccess(),n));return true;
   }
+  if(args.length==1&&args[0].equals("parallel")){
+   World world=getServer().getWorld(NAME);
+   if(!(world instanceof CraftWorld w)||!Boolean.getBoolean("wwl.virtual.scratch")||w.getSeed()!=SEED||!w.getPlayers().isEmpty()||!profileBusy.compareAndSet(false,true))throw new IllegalStateException("exact parallel scratch scope");
+   var nativeSampler=getOrCreateSampler(w);
+   profileWorker.execute(()->{
+    try{ParallelExactParity.run(nativeSampler,getLogger()::info);}
+    catch(RuntimeException|Error ex){getLogger().log(java.util.logging.Level.SEVERE,"WWL PARALLEL EXACT FAILED",ex);}
+    finally{profileBusy.set(false);}
+   });return true;
+  }
   if(args.length!=2)return true;
   int x=Integer.parseInt(args[0]),z=Integer.parseInt(args[1]);Target t=new Target(x,z);World w=getServer().getWorld(NAME);
   if(w==null||!TARGETS.contains(t)||!w.getPlayers().isEmpty())throw new IllegalStateException("scratch native reference only");
