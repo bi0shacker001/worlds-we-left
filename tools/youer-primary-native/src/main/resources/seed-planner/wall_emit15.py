@@ -181,7 +181,7 @@ def run(layout,grade,profile,contour,out,bridge_reservations=None):
    k=(i+j)%n
    if k not in wet_points:continue
    for t in sq(line[k],1):
-    if t in water and t in wallmask and t not in piercols and N[t][4]>=1:candidates.append((abs(j),abs(t[0]-line[k][0])+abs(t[1]-line[k][1]),k,t))
+    if t in water and t in wallmask and t not in piercols and N[t][4]>=2:candidates.append((abs(j),abs(t[0]-line[k][0])+abs(t[1]-line[k][1]),k,t))
   for _,__,k,t in sorted(candidates):
    if preserve_water(t):
     piercols.add(t);pier_stations.append(k);pier_shifts+=t!=q;break
@@ -209,6 +209,10 @@ def run(layout,grade,profile,contour,out,bridge_reservations=None):
    # Clear only explicitly authored deck air cells (no native feature
    # removal without outer admission guard).
    put((x,y+1,z),AIR);put((x,y+2,z),AIR)
+ # The gate tunnel itself has an actual two-wide paved threshold at
+ # exactly its confirmed grade, rather than an unpaved gap between paths.
+ for q in sorted(gatecols):
+  put((q[0],G[q],q[1]),'stone_bricks')
  # Purposeful 7x7 corner towers at real aligned direction changes.
  # Flat shared deck platform, continuous wall entrances, symmetric corner
  # merlons. No terrain cut and no corner floating over water.
@@ -306,6 +310,7 @@ def run(layout,grade,profile,contour,out,bridge_reservations=None):
  # Gate tunnel feet/head cells must be clear in actual planned structural M.
  for g in gates:
   for x,z in g['tunnel_columns']:
+   assert M.get((x,g['ground_y'],z))=='minecraft:stone_bricks',('gate floor missing',g['id'],x,z)
    for y in range(g['ground_y']+1,g['ground_y']+4):assert M.get((x,y,z),AIR)==AIR,('gate blocked',g['id'],x,y,z)
  water={q for q,v in N.items() if v[3] is not None}
  def sizes(cells):

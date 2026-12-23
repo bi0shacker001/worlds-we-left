@@ -66,7 +66,7 @@ public final class YouerCityEngine {
     for(int mark:from.postprocess().get(section)){
      if(j<after.size()&&after.get(j)==mark){j++;continue;}
      int i=section*4096+(mark&15)+16*((mark>>>8)&15)+256*((mark>>>4)&15);
-     need(from.blocks().get(i).equals("minecraft:water[level=0]")&&to.blocks().get(i).equals("minecraft:stone_bricks"),"native intent deletion not exact solid pier");
+     need(PerimeterWetGuard.ordinaryWater(from.blocks().get(i))&&to.blocks().get(i).equals("minecraft:stone_bricks"),"native intent deletion not exact solid pier");
     }
     need(j==after.size(),"native intent insertion/reorder");
    }
