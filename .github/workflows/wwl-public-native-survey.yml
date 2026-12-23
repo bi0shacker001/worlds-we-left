@@ -1,0 +1,40 @@
+name: WWL public-seed actual native donor surveys
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/public-native-survey]
+permissions:
+  contents: read
+jobs:
+  survey:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [123, -987654321, 20261223]
+    env:
+      WWL_DESIGNATED_BUILD: '1'
+      WWL_PUBLIC_SEED: ${{ matrix.seed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build pinned native sampler
+        run: bash tools/public-native-survey/build-ci.sh
+      - name: Generate only independent CI native donor and cold numeric survey
+        run: python3 tools/public-native-survey/run-ci.py
+      - name: Upload only public numerical survey and provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: WWL-public-native-${{ matrix.seed }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ${{ env.WWL_SURVEY_OUTPUT }}/artifact/native-profile.json.gz
+            ${{ env.WWL_SURVEY_OUTPUT }}/artifact/PROVENANCE.json
+            ${{ env.WWL_SURVEY_OUTPUT }}/artifact/SHA256SUMS
