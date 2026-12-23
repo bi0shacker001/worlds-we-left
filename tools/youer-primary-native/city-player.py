@@ -126,6 +126,8 @@ except BaseException:
  # Small planner diagnostic artifacts only, never region records, raw
  # native survey data, auth, or real user worlds.
  diagnostic=r.parent/'perimeter-diagnostics';diagnostic.mkdir(exist_ok=True)
+ state={'generated_plan_exists':plan.exists(),'durable_cycle_registry_exists':(r/world/'worldcycle'/'protected-chunks.bin').exists(),'physical_region_file_count':len(list((r/world/'region').glob('*.mca')))}
+ (diagnostic/'startup-state.json').write_text(json.dumps(state,sort_keys=True)+'\n');print('WWL disposable startup state',state,flush=True)
  for src in (r/world).glob('wwl-seed-planning-*'):
   for f in src.rglob('*'):
    if f.is_file() and (f.name in ('runtime-report.json','wall-contour-analysis.json','gate-records.json','audit.json') or f.name.startswith('planner-') and f.suffix=='.log'):
