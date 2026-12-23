@@ -19,6 +19,7 @@ def parse_state(p):
 def main():
  ap=argparse.ArgumentParser()
  ap.add_argument('world',type=pathlib.Path);ap.add_argument('manifest',type=pathlib.Path);ap.add_argument('output',type=pathlib.Path)
+ ap.add_argument('--top-map',type=pathlib.Path,help='Optional exact public cold top-visible block state map')
  ap.add_argument('--paper-build',required=True,help='Exact pinned native donor implementation/version, independently attested')
  ap.add_argument('--test-bounds',type=int,nargs=4,metavar=('XMIN','XMAX','ZMIN','ZMAX'),help='Explicit partial sample only; not valid production profile')
  ap.add_argument('--survey-bounds',type=int,nargs=4,metavar=('XMIN','XMAX','ZMIN','ZMAX'),help='Explicit expanded research extent covering whole city+ring; does not authorize generation edits')
@@ -43,7 +44,7 @@ def main():
   if seed!=m['world_seed'] or generator_type!='minecraft:noise':raise ValueError('native donor seed/generator mismatch')
   # Current structure-disabled native test contract; production structure-enabled provenance remains unsupported.
   if structures:raise ValueError('donor has structures enabled; current test profile cannot certify feature/structure provenance')
-  regions={};region_hashes={};chunks={};sampled=0
+  regions={};region_hashes={};chunks={};top_chunks={};sampled=0
   for cx in range(x0//16,x1//16+1):
    for cz in range(z0//16,z1//16+1):
     rx,rz=f.region_key(cx,cz);name=f'r.{rx}.{rz}.mca'
@@ -64,18 +65,18 @@ def main():
     def state(lx,y,lz):
      if y//16 not in sec:return 'air','minecraft:air',{}
      pa,seq=sec[y//16];return pa[seq[(y%16)*256+lz*16+lx]]
-    rows=[];surface_biomes=[]
+    rows=[];surface_biomes=[];top_rows=[]
     # Native saved heightmap provides an upper start; all samples then inspect exact block states.
     hm=f.unpack(f.val(f.val(d,b'Heightmaps',10),b'WORLD_SURFACE',12),9,256)
     for lx in range(16):
      for lz in range(16):
       x,z=cx*16+lx,cz*16+lz
       if not x0<=x<=x1 or not z0<=z<=z1:continue
-      ground=top=water=None;groundstate=None
+      ground=top=water=None;groundstate=None;top_state=None
       start=min(319,max(-64,-64+hm[lx+16*lz]))
       for y in range(start,-65,-1):
        name,st,attrs=state(lx,y,lz)
-       if top is None and name not in ('air','cave_air','void_air'):top=y
+       if top is None and name not in ('air','cave_air','void_air'):top=y;top_state=st
        if water is None and (name in WET or attrs.get('waterlogged')=='true'):water=y
        if isgeo(name):ground=y;groundstate=st;break
       if ground is None or top is None:raise ValueError(f'unresolved geological driver at {x},{z}')
@@ -85,8 +86,10 @@ def main():
        if isgeo(state(lx,yy,lz)[0]):support+=1
        else:break
       rows.append([lx,lz,ground,groundstate,top,water,support]);sampled+=1
+      if a.top_map:top_rows.append([lx,lz,top,top_state])
       bp,bs=bio[ground//16];surface_biomes.append(bp[bs[lx//4+4*(lz//4)+16*((ground%16)//4)]])
     chunks[f'{cx},{cz}']={'chunk_nbt_sha256':hash_bytes(raw),'columns':rows,'surface_biomes':surface_biomes}
+    if a.top_map:top_chunks[f'{cx},{cz}']={'columns':top_rows}
   expected=(x1-x0+1)*(z1-z0+1)
   if sampled!=expected:raise AssertionError('profile coverage mismatch')
   for n,hsh in region_hashes.items():
@@ -101,5 +104,11 @@ def main():
        'surface_biome_schema':'one native biome ID at ground quart per columns row, aligned in row order','sampled_columns':sampled,'chunks':chunks}
   data=canonical(out);a.output.parent.mkdir(parents=True,exist_ok=True)
   with a.output.open('xb') as fd:fd.write(data)
+  if a.top_map:
+   tm={'schema_version':1,'world_seed':seed,'profile_bounds':bounds,
+    'top_block_map_provenance':'independently generated public-seed native vanilla donor, cold FULL saved highest nonair state; NOT a generated WWL city',
+    'snapshot_sha256':hash_bytes(data),'generator_identity':a.paper_build,'column_schema':['local_x','local_z','top_y','top_block_state'],
+    'sampled_columns':sampled,'chunks':top_chunks}
+   with a.top_map.open('xb') as fd:fd.write(canonical(tm))
   print(f'{sampled} columns; {len(chunks)} FULL chunks; {out["coverage_scope"]}; sha256 {hash_bytes(data)}')
 if __name__=='__main__':main()

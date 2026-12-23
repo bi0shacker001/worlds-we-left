@@ -2,9 +2,12 @@
 import collections,gzip,hashlib,json,os,pathlib,shutil,subprocess,sys,threading,time
 assert os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('WWL_DESIGNATED_BUILD')=='1'
 out=pathlib.Path(os.environ['WWL_SURVEY_OUTPUT']).resolve(); assert out.is_relative_to(pathlib.Path(os.environ['RUNNER_TEMP']).resolve())
-seed=int(os.environ['WWL_PUBLIC_SEED']); assert seed in (123,-987654321,20261223)
+seed=int(os.environ['WWL_PUBLIC_SEED']); assert seed in (42,8675309,20261223,314159265)
+bounds={42:[960,1215,-1856,-1601],20261223:[2496,2751,3648,3903]}[seed];city=bounds[:]
+assert len(bounds)==len(city)==4 and all(abs(x)<=8192 for x in bounds+city)
+assert bounds[0]%16==bounds[2]%16==0 and bounds[1]%16==bounds[3]%16==15 and (bounds[1]-bounds[0]+1)*(bounds[3]-bounds[2]+1)==65536
 runtime=out/'runtime'; assert not (runtime/'survey').exists() and not (runtime/'plugins').exists()
-bounds=[-448,319,-384,639]; city=[-250,249,-300,449]; width=48
+width=0
 # Two-chunk halo only in this independent CI native evidence generator.
 x0,x1,z0,z1=bounds; halo=[x0//16-2,x1//16+2,z0//16-2,z1//16+2]
 plugins=runtime/'plugins';plugins.mkdir()
@@ -49,7 +52,7 @@ manifest=out/'public-survey-parameters.json';manifest.write_text(json.dumps({'wo
 profile=out/'numeric-profile.json'
 subprocess.run([sys.executable,str(pathlib.Path(__file__).with_name('profile.py')),str(runtime/'survey'),str(manifest),str(profile),
  '--paper-build','Paper 1.21.1 build 133 / launcher SHA256 39bd8c00b9e18de91dcabd3cc3dcfa5328685a53b7187a2f63280c22e2d287b9',
- '--survey-bounds',*map(str,bounds)],check=True)
+ '--test-bounds',*map(str,bounds),'--top-map',str(out/'top-block-map.json')],check=True)
 j=json.loads(profile.read_bytes()); heights=collections.Counter();biomes=collections.Counter();water=0
 for c in j['chunks'].values():
  assert len(c['columns'])==len(c['surface_biomes'])
@@ -57,20 +60,14 @@ for c in j['chunks'].values():
   heights[row[2]]+=1;biomes[biome]+=1;water+=row[5] is not None
 assert sum(heights.values())==j['sampled_columns']==(x1-x0+1)*(z1-z0+1)
 artifact=out/'artifact';artifact.mkdir()
-p=artifact/'native-profile.json.gz'
-with p.open('wb') as stream:
+top=artifact/'top-block-map.json.gz'
+with top.open('wb') as stream:
  with gzip.GzipFile(fileobj=stream,mode='wb',mtime=0) as z:
-  with profile.open('rb') as f:shutil.copyfileobj(f,z)
-prov={'seed':seed,'native_build':133,'bounds':bounds,'sampled_columns':j['sampled_columns'],'full_chunks':len(j['chunks']),
+  with (out/'top-block-map.json').open('rb') as f:shutil.copyfileobj(f,z)
+prov={'top_block_map_sha256':hashlib.sha256((out/'top-block-map.json').read_bytes()).hexdigest(),'seed':seed,'native_build':133,'bounds':bounds,'sampled_columns':j['sampled_columns'],'full_chunks':len(j['chunks']),
       'height_range':[min(heights),max(heights)],'height_histogram':dict(heights),'surface_biomes':dict(biomes),
       'water_columns':water,'uncompressed_profile_sha256':hashlib.sha256(profile.read_bytes()).hexdigest(),
-      'native_worldgen_nbt_sha256':j['native_worldgen_nbt_sha256'],'scope':'reproducible public CI donor, cold FULL numeric profile; not gameplay pregen or analytical virtual solver'}
+      'native_worldgen_nbt_sha256':j['native_worldgen_nbt_sha256'],'scope':'reproducible public native baseline window, cold FULL top-visible block state/Y only; no city or gameplay pregeneration'}
 (artifact/'PROVENANCE.json').write_text(json.dumps(prov,sort_keys=True,indent=2)+'\n')
 (artifact/'SHA256SUMS').write_text(''.join(hashlib.sha256(f.read_bytes()).hexdigest()+'  '+f.name+'\n' for f in sorted(artifact.iterdir())))
 print(json.dumps(prov,sort_keys=True))
-# Preliminary terrain-responsive layout repeat check on actual public native profile.
-# Plans stay runner-local, only geometry metrics/provenance appear in the CI log.
-planner=pathlib.Path(__file__).with_name('planner')
-subprocess.run([sys.executable,str(planner/'qualify_profiles.py'),'--profiles',str(profile),
- '--bounds','-250','249','-300','449','--rural-depth','250','--repeat','--out',str(out/'geometry-results')],check=True)
-

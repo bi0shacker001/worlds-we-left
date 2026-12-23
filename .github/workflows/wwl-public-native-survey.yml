@@ -1,18 +1,18 @@
-name: WWL public-seed actual native donor surveys
+name: WWL small public native baseline top-visible block maps
 on:
   workflow_dispatch:
   push:
-    branches: [ci/public-native-survey]
+    branches: [ci/public-native-baseline-maps]
 permissions:
   contents: read
 jobs:
   survey:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        seed: [123, -987654321, 20261223]
+        seed: [42, 20261223]
     env:
       WWL_DESIGNATED_BUILD: '1'
       WWL_PUBLIC_SEED: ${{ matrix.seed }}
@@ -31,10 +31,10 @@ jobs:
       - name: Upload only public numerical survey and provenance
         uses: actions/upload-artifact@v4
         with:
-          name: WWL-public-native-${{ matrix.seed }}
+          name: WWL-public-native-baseline-${{ matrix.seed }}
           retention-days: 14
           if-no-files-found: error
           path: |
-            ${{ env.WWL_SURVEY_OUTPUT }}/artifact/native-profile.json.gz
+            ${{ env.WWL_SURVEY_OUTPUT }}/artifact/top-block-map.json.gz
             ${{ env.WWL_SURVEY_OUTPUT }}/artifact/PROVENANCE.json
             ${{ env.WWL_SURVEY_OUTPUT }}/artifact/SHA256SUMS
