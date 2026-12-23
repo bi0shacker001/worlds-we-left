@@ -89,6 +89,13 @@ public final class PrimaryProbe {
   System.out.println("WWL YOUER DETACHED PREFLIGHT two independently repeated native samples before world generation fingerprint="+source.fingerprint());
  }
  static void bounds(int x,int z,int X,int Z,int y,int Y){need(0<=x&&x<=X&&X<16&&0<=z&&z<=Z&&Z<16&&60<=y&&y<=Y&&Y<=90,"volume out of bounds");}
+ public static boolean skipDecoration(net.minecraft.world.level.WorldGenLevel level){
+  if(!Boolean.getBoolean("wwl.youer.detached-test"))return false;
+  ServerLevel l=level.getLevel();
+  Path actual=l.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).toAbsolutePath().normalize();
+  Path expected=Path.of(System.getProperty("wwl.youer.world-root")).toAbsolutePath().normalize();
+  return l.dimension().equals(Level.OVERWORLD)&&l.getSeed()==SEED&&actual.equals(expected)&&WORLD.equals(expected.getFileName().toString());
+ }
  static long key(ChunkAccess c){return c.getPos().toLong();}
  public static boolean pending(ChunkAccess c){return entered.containsKey(key(c));}
  static Slice selected(WorldGenContext ctx,ChunkAccess c){
@@ -111,6 +118,14 @@ public final class PrimaryProbe {
    var expected=detached.get(key(c));need(expected!=null,"detached preflight missing");
    var actual=YouerDetachedTerrain.snapshot((ProtoChunk)c);
    var compare=YouerDetachedTerrain.compare(expected,actual);
+   if(!compare.pass()){
+    Map<String,Integer> differences=new TreeMap<>();List<String> examples=new ArrayList<>();
+    for(int i=0;i<actual.blocks().size();i++)if(!actual.blocks().get(i).equals(expected.blocks().get(i))){
+     String pair=expected.blocks().get(i)+" -> "+actual.blocks().get(i);differences.merge(pair,1,Integer::sum);
+     if(examples.size()<12)examples.add((i%16)+","+(i/256-64)+","+(i/16%16)+":"+pair);
+    }
+    System.out.println("WWL YOUER DETACHED DIFFERENCE "+differences+" examples="+examples+" ticks expected="+expected.blockTicks()+"/"+expected.fluidTicks()+" actual="+actual.blockTicks()+"/"+actual.fluidTicks());
+   }
    need(compare.pass(),"exact detached vs actual predecessor differs "+compare);
    System.out.println("WWL YOUER DETACHED MATCH "+c.getPos()+" "+compare);
   }
