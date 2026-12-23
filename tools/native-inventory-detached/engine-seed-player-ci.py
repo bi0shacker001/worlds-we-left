@@ -126,7 +126,13 @@ try:
   wait(lambda:want.issubset(received) and want.issubset(ticked),'ordinary player view '+str(a),120)
   print('PLAYER VIEW',step,a,'received',len(received),'ticking',len(ticked),'targets',len(targets),flush=True)
   if step==1:
-   distant=max(targets,key=lambda k:abs(k[0]-a[0])+abs(k[1]-a[1]));assert absent(*distant) and not (journal/f'c.{distant[0]}.{distant[1]}.wwlj').exists() and distant not in received
+   # First join already visited the city spawn. A distant witness must
+   # be determined geometrically from BOTH demand centers, not just the
+   # latest teleport (which can nominate an already legitimately visited chunk).
+   def dist(k,c):return max(abs(k[0]-c[0]),abs(k[1]-c[1]))
+   distant=max(sorted(targets),key=lambda k:min(dist(k,a),dist(k,home)))
+   assert min(dist(distant,a),dist(distant,home))>8,('no valid distant witness',distant,a,home)
+   assert absent(*distant) and not (journal/f'c.{distant[0]}.{distant[1]}.wwlj').exists() and distant not in received,('distant target unexpectedly touched',distant,a,home)
    print('Distant city target physically absent/unclaimed after first actual view',distant,flush=True)
    if side=='west':restart_session()
  if side=='east':restart_session()
