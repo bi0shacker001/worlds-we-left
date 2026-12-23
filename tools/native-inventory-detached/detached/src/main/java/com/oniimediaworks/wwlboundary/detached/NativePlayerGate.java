@@ -42,6 +42,7 @@ final class NativePlayerGate implements Listener,AutoCloseable {
   committed=ConcurrentHashMap.newKeySet(),sendReady=ConcurrentHashMap.newKeySet(),fullOnly=ConcurrentHashMap.newKeySet(),ticking=ConcurrentHashMap.newKeySet(),failed=ConcurrentHashMap.newKeySet();
  private volatile ChunkPublicationLedger ledger;
  private volatile ServerLevel level;
+ private volatile CraftWorld bukkitWorld;
  private volatile String planPin;
  private volatile AutoCloseable guard;
  private volatile boolean ready;
@@ -80,7 +81,7 @@ final class NativePlayerGate implements Listener,AutoCloseable {
    if(plugin.nativeSpruceMode())leafReplay=new LeafTickReplay();
    FullCapBridge.arm(nativeLevel,k->managed(x(k),z(k)),k->tickingPermitted(new Key(x(k),z(k))));
    w.setGameRule(GameRule.RANDOM_TICK_SPEED,0);
-   level=nativeLevel;ready=true;
+   level=nativeLevel;bukkitWorld=w;ready=true;
    plugin.getServer().getScheduler().runTaskTimer(plugin,this::poll,1L,1L);
    plugin.getLogger().info("WWL NATIVE GATE bound targets="+targets+" plan="+planPin+" no physical requests");
   }catch(Exception ex){plugin.getLogger().log(java.util.logging.Level.SEVERE,"WWL NATIVE GATE bind FAILED closed",ex);throw new IllegalStateException(ex);}
@@ -163,10 +164,22 @@ final class NativePlayerGate implements Listener,AutoCloseable {
     }
     if(holder.isTickingReady()||holder.isEntityTickingReady())throw new IllegalStateException("managed chunk ticked before durable receipt");
     if(fullOnly.add(k))plugin.getLogger().info("WWL NATIVE GATE FULL ONLY "+k.x+","+k.z);
-    // Native pre-dequeue must have called readiness following native postprocess.
-    if(!requested.contains(k))continue;
+    // The native pre-dequeue queue head can block later owners. Whole-feature
+    // group demand is established by a real player candidate, never by loading
+    // or force-requesting a sibling. Qualify ordinary native postprocess on an
+    // already FULL capped sibling on the native tick thread; all dry work empty.
+    boolean groupDemand=effectGroup(k)&&pair.stream().anyMatch(requested::contains);
+    if(!requested.contains(k)&&!groupDemand)continue;
     LevelChunk chunk=w.getChunkSource().moonrise$getFullChunkIfLoaded(k.x,k.z);
-    if(chunk==null||!chunk.moonrise$isPostProcessingDone())continue;
+    if(chunk==null)continue;
+    if(!chunk.moonrise$isPostProcessingDone()&&groupDemand){
+     if(!Bukkit.isPrimaryThread()||!Guard.canPostprocess(bukkitWorld.getName(),bukkitWorld.getUID(),k.x,k.z,chunk))throw new IllegalStateException("group sibling ordinary dry postprocess not qualified");
+     String prior=actualDigest(k.x,k.z,chunk);String pending=verifyPending(k,chunk);
+     chunk.postProcessGeneration();
+     if(!chunk.moonrise$isPostProcessingDone()||!prior.equals(actualDigest(k.x,k.z,chunk))||!pending.equals(verifyPending(k,chunk)))throw new IllegalStateException("group sibling postprocess changed exact state/queue");
+     plugin.getLogger().info("WWL NATIVE GROUP SIBLING DRY POSTPROCESS "+k.x+","+k.z+" native no-op exact, already FULL, no request");
+    }
+    if(!chunk.moonrise$isPostProcessingDone())continue;
     if(chunk.getPos().x!=k.x||chunk.getPos().z!=k.z||chunk.getBlockEntities().size()!=0||
        !chunk.getBlockEntitiesPos().isEmpty()||(!effectGroup(k)&&chunk.getBlockTicks().count()!=0)||chunk.getFluidTicks().count()!=0||
        Arrays.stream(chunk.getPostProcessing()).anyMatch(list->list!=null&&!list.isEmpty())||!chunk.getUpgradeData().isEmpty())
