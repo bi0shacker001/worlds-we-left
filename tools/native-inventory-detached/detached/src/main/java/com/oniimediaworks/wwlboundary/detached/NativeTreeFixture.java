@@ -7,7 +7,7 @@ import java.util.function.Consumer;
 /** Bounded actual native configured-tree capture; leaf-tick intents quarantine
  * placement until exact publication support exists, never silently discarded. */
 final class NativeTreeFixture {
- static void run(VirtualTerrainSource source,VirtualSpruceTransaction tree,Consumer<String> log){
+ static void run(VirtualTerrainSource source,VirtualSpruceTransaction tree,DetachedTerrain sampler,Consumer<String> log){
   var a=source.chunk(-21,22);var b=source.chunk(-20,22);
   if(!a.dryReplayEligible()||!b.dryReplayEligible())throw new IllegalArgumentException("dry native fixture unavailable");
   String pin=IntegratedVirtualFixture.sha("closed-native-spruce/v1:"+a.digest()+":"+b.digest()+":"+tree.certificate().configDigest());
@@ -54,6 +54,7 @@ final class NativeTreeFixture {
    log.accept("WWL NATIVE SPRUCE COMPLETE PREVIEW configured="+VirtualSpruceTransaction.ID+" config="+tree.certificate().configDigest()+
     " cells="+forward.size()+" left="+l.size()+" right="+r.size()+" orderedLeafTickCalls="+result.ticks().size()+" distinctLeafTickPositions="+result.ticks().stream().map(VirtualSpruceTransaction.TickIntent::pos).distinct().count()+
     " footprint="+footprint+" tickDigest="+tickDigest+" source="+pin+" oldRejected="+old.reason()+" publishable="+publishable+" admittedSlices="+ls.writes().size()+","+rs.writes().size());
+   if(!result.ticks().isEmpty())new LeafTickReplay().proveDetached(sampler,c,result.ticks(),log);
    return;
   }
   throw new IllegalStateException("no complete cross-edge native spruce preview");

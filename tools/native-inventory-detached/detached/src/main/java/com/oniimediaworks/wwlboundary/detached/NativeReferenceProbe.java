@@ -242,9 +242,10 @@ public final class NativeReferenceProbe extends JavaPlugin {
   try{
    var source=getOrCreateVirtualSource(w);boolean spruce=args.length==1;
    var nativeFeature=spruce?null:getOrCreateSampler(w).configuredMushroom();
-   var nativeTree=spruce?getOrCreateSampler(w).configuredSpruce():null;
+   var detached=getOrCreateSampler(w);
+   var nativeTree=spruce?detached.configuredSpruce():null;
    profileWorker.execute(()->{
-    try{if(spruce)NativeTreeFixture.run(source,nativeTree,getLogger()::info);else NativeFeatureFixture.run(source,nativeFeature,getLogger()::info);}
+    try{if(spruce)NativeTreeFixture.run(source,nativeTree,detached,getLogger()::info);else NativeFeatureFixture.run(source,nativeFeature,getLogger()::info);}
     catch(RuntimeException|Error ex){getLogger().log(java.util.logging.Level.SEVERE,"WWL NATIVE FEATURE FAILED",ex);}
     finally{profileBusy.set(false);}
    });
