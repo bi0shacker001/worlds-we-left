@@ -48,3 +48,14 @@ far-away city target stays absent/unclaimed until requested. Test both request
 orders and read-only rechecks. Player login remains closed because actual
 pre-dequeue packet/tick/movement gate is not yet qualified. This test is not
 live-ready, native open-wild guard, nor automatic city confirmation.
+
+Player-view integration branch only: exact startup agent pre-dequeue hook;
+managed requested chunks remain in queue until the actual FULL semantic
+receipt is durably COMMITTED. Predicate queues verification without world
+calls; server-thread consumes only existing FULL target. Native packet
+client verifies journal on receipt. No target generation commands; a CI
+spectator teleports to known unowned frozen guard and native view-demand
+requests managed slices. Only a fixed loopback CI identity can log in.
+Known safe spawn and unowned synthetic guard positions only. This is not
+native whole-world provenance/complete pre-tick/access, real modded or
+real city gameplay admission; the CI fixture disables ticking changes.

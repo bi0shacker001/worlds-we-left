@@ -8,7 +8,7 @@ echo "WWL_CI_OUTPUT=$out" >> "$GITHUB_ENV"
 runtime="$out/runtime"; mkdir -p "$runtime"
 download(){
  local url="$1" file="$2" hash="$3"
- curl --fail --location --silent --show-error --retry 3 --proto '=https' --user-agent 'WWL CI (https://github.com/bi0shacker001/worlds-we-left)' "$url" -o "$file"
+ curl --fail --location --silent --show-error --retry 5 --retry-all-errors --retry-delay 8 --proto '=https' --user-agent 'WWL CI (https://github.com/bi0shacker001/worlds-we-left)' "$url" -o "$file"
  printf '%s  %s\n' "$hash" "$file" | sha256sum --check --strict
 }
 paper_hash=39bd8c00b9e18de91dcabd3cc3dcfa5328685a53b7187a2f63280c22e2d287b9
@@ -19,7 +19,14 @@ download https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.10.1/g
 printf '%s  %s\n' 020b6831758cfbaad2890d77eb05d664758319c12a1b190f6abf40323e96120e "$runtime/versions/1.21.1/paper-1.21.1.jar" | sha256sum --check --strict
 cp_native="$(find "$runtime/libraries" -name '*.jar' -type f -printf '%p:' | sort)"
 [[ -n "$cp_native" ]]
-cp_native="$out/gson.jar:$cp_native"
+export PAPER133_JAR="$runtime/versions/1.21.1/paper-1.21.1.jar"
+export ASM_JAR="$runtime/libraries/org/ow2/asm/asm/9.7.1/asm-9.7.1.jar"
+export ASM_TREE_JAR="$runtime/libraries/org/ow2/asm/asm-tree/9.7.1/asm-tree-9.7.1.jar"
+printf '%s  %s\n' 8cadd43ac5eb6d09de05faecca38b917a040bb9139c7edeb4cc81c740b713281 "$ASM_JAR" | sha256sum --check --strict
+printf '%s  %s\n' 9929881f59eb6b840e86d54570c77b59ce721d104e6dfd7a40978991c2d3b41f "$ASM_TREE_JAR" | sha256sum --check --strict
+bash ../paper133-predequeue-guard/build-and-check.sh
+cp ../paper133-predequeue-guard/build/admission-{agent,bridge}.jar "$runtime/"
+cp_native="$runtime/admission-bridge.jar:$out/gson.jar:$cp_native"
 python3 make-synthetic.py "$out/synthetic" "${WWL_SYNTHETIC_CASE:?}"
 mapfile -t pins < "$out/synthetic/reader-args"
 mkdir -p "$out/classes" "$out/tests"
@@ -37,3 +44,5 @@ java -cp "$cp_tests" com.oniimediaworks.firstlightworld.ChestMetadataTest
 java -cp "$cp_tests" com.oniimediaworks.firstlightworld.DirectPlanTest "$out/synthetic/data/plan" "${pins[0]}" "${pins[1]}"
 python3 ../../scripts/pack.py "$out/WWLDirectSyntheticProbe.jar" "$out/classes" src/main/resources
 sha256sum "$out/WWLDirectSyntheticProbe.jar"
+mkdir -p "$out/client"; cp ../paper133-predequeue-guard/bot.cjs "$out/client/"
+(cd "$out/client"; npm install --ignore-scripts --no-audit --no-fund --save-exact minecraft-protocol@1.54.0)

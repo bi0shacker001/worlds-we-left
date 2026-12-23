@@ -21,14 +21,80 @@ import static com.oniimediaworks.wwlboundary.ChunkPublicationLedger.*;
 import com.oniimediaworks.wwlboundary.ChunkPublicationLedger.Key;
 import org.bukkit.event.*;
 import org.bukkit.event.player.PlayerLoginEvent;
+import org.bukkit.event.player.PlayerTeleportEvent;
+import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.event.world.WorldInitEvent;
+import wwl.admission.Guard;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import com.oniimediaworks.wwlboundary.RegionalFeaturePlanner.*;
 import com.oniimediaworks.wwlboundary.SeededVanillaFeatureCandidates;
 import com.oniimediaworks.wwlboundary.SeededVanillaFeatureCandidates.*;
 /** RC8 bounded direct synthetic scratch integration, never authorize existing worlds. */
 public final class DirectRC6 extends JavaPlugin implements Listener {
  static final String SOURCE_RC8=FixturePins.SOURCE,BUNDLE_RC8=FixturePins.BUNDLE;
- @Override public void onEnable(){getServer().getPluginManager().registerEvents(this,this);}
- @EventHandler public void rejectAllLogins(PlayerLoginEvent e){e.disallow(PlayerLoginEvent.Result.KICK_OTHER,"Isolated disposable WWL ledger probe; login prohibited.");}
+ private Writer active;private World managed;private AutoCloseable guardRegistration;
+ private volatile boolean gateAttested;
+ private final Set<Chunk> pendingSet=ConcurrentHashMap.newKeySet();
+ private final ConcurrentLinkedQueue<Chunk> pending=new ConcurrentLinkedQueue<>();
+ private final Set<Chunk> committed=ConcurrentHashMap.newKeySet();
+ private final Set<Chunk> failed=ConcurrentHashMap.newKeySet();
+ private boolean verifying;
+ @Override public void onEnable(){
+  getServer().getPluginManager().registerEvents(this,this);
+  try{
+   Class.forName("ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader$PlayerChunkLoaderData",true,getServer().getClass().getClassLoader());
+   gateAttested=Guard.hookActive();if(!gateAttested)throw new IllegalStateException("admission agent absent");
+  }catch(Exception|LinkageError e){getLogger().severe("DIRECT RC6 packet gate unavailable: "+e);}
+  getServer().getScheduler().runTaskTimer(this,this::drain,1,1);
+ }
+ @EventHandler public void init(WorldInitEvent event){
+  World w=event.getWorld();
+  if(!gateAttested||!(w.getGenerator() instanceof Writer p)||!w.getName().equals("seamtest"))return;
+  active=p;managed=w;
+  guardRegistration=Guard.register(w.getName(),w.getUID(),(x,z)->{
+   Chunk c=new Chunk(x,z);
+   if(p.targets.containsKey(c)){
+    if(committed.contains(c))return true;
+    // Only enqueue an existing native send-queue candidate. No I/O or world calls.
+    if(!failed.contains(c)&&pendingSet.add(c))pending.add(c);
+    return false;
+   }
+   // Synthetic fixture only: explicit frozen guard or separate safe native spawn.
+   return p.chunks.containsKey(c)||(Math.abs(x)<=8&&Math.abs(z)<=8);
+  });
+  getLogger().info("DIRECT RC6 PACKET GATE bound exact disposable world");
+ }
+ @EventHandler(priority=EventPriority.HIGHEST) public void rejectUnqualifiedLogins(PlayerLoginEvent e){
+  if(!gateAttested||guardRegistration==null||!e.getAddress().isLoopbackAddress()||!e.getPlayer().getName().equals("WWLCIProbe"))
+   e.disallow(PlayerLoginEvent.Result.KICK_OTHER,"Isolated disposable WWL packet/ledger probe");
+ }
+ private boolean safeDestination(Location l){
+  if(l==null||l.getWorld()!=managed||active==null)return false;
+  Chunk c=new Chunk(l.getBlockX()>>4,l.getBlockZ()>>4);
+  return active.targets.containsKey(c)?committed.contains(c):active.chunks.containsKey(c)||(Math.abs(c.x)<=8&&Math.abs(c.z)<=8);
+ }
+ @EventHandler(priority=EventPriority.HIGHEST) public void move(PlayerMoveEvent e){if(!safeDestination(e.getTo()))e.setCancelled(true);}
+ @EventHandler(priority=EventPriority.HIGHEST) public void teleport(PlayerTeleportEvent e){if(!safeDestination(e.getTo()))e.setCancelled(true);}
+ private boolean testPlayersOnly(World w){return w.getPlayers().stream().allMatch(p->p.getName().equals("WWLCIProbe"));}
+ private void drain(){
+  if(verifying||managed==null||active==null)return;
+  Chunk c=pending.poll();if(c==null)return;
+  if(committed.contains(c)||failed.contains(c))return;
+  verifying=true;Writer p=active;
+  // Normal pre-dequeue native gate runs after postProcessGeneration on a
+  // loaded FULL chunk. Request only an existing chunk, never generate one.
+  managed.getChunkAtAsync(c.x,c.z,false).whenComplete((chunk,error)->Bukkit.getScheduler().runTask(this,()->{
+   try{
+    if(error!=null||chunk==null||!testPlayersOnly(managed))throw new IllegalStateException("unqualified native pending FULL",error);
+    p.verify(chunk);
+    committed.add(c);getLogger().info("DIRECT RC6 PACKET RELEASE "+c.x+","+c.z);
+   }catch(Exception e){
+    failed.add(c);getLogger().severe("DIRECT RC6 FAILED "+e);
+    for(var player:managed.getPlayers())player.kickPlayer("CI chunk publication failed");
+   }finally{verifying=false;}
+  }));
+ }
+ @Override public void onDisable(){if(guardRegistration!=null)try{guardRegistration.close();}catch(Exception e){throw new IllegalStateException(e);}}
  record Chunk(int x,int z){}
  record Section(String[] block,List<Biome> biomes,List<String> names,int[] quart){}
  record Column(int y,String state,Integer water){}
@@ -120,7 +186,7 @@ public final class DirectRC6 extends JavaPlugin implements Listener {
   }
   void verify(org.bukkit.Chunk chunk)throws Exception{
     Chunk c=new Chunk(chunk.getX(),chunk.getZ());Key k=journalKey(c);
-    if(!targets.containsKey(c)||!chunk.isLoaded()||!chunk.getWorld().getPlayers().isEmpty()||!Bukkit.isPrimaryThread())throw new IllegalStateException("invalid publication observation");
+    if(!targets.containsKey(c)||!chunk.isLoaded()||!testPlayersOnly(chunk.getWorld())||!Bukkit.isPrimaryThread())throw new IllegalStateException("invalid publication observation");
     var actual=actualSnapshot(c,chunk);var committed=scheduler.verifyBeforePublish(k,actual);
     observations.put(k,Observation.full(committed.slice().expectedFullDigest()));
     if(!scheduler.mayReadPublished(publicationSlices.get(k)))throw new IllegalStateException("publication receipt invalid");
@@ -128,7 +194,7 @@ public final class DirectRC6 extends JavaPlugin implements Listener {
   }
   void recheck(org.bukkit.Chunk chunk)throws Exception{
     Chunk c=new Chunk(chunk.getX(),chunk.getZ());Key k=journalKey(c);
-    if(!targets.containsKey(c)||!chunk.isLoaded()||!chunk.getWorld().getPlayers().isEmpty()||!Bukkit.isPrimaryThread()
+    if(!targets.containsKey(c)||!chunk.isLoaded()||!testPlayersOnly(chunk.getWorld())||!Bukkit.isPrimaryThread()
        ||!scheduler.mayReadPublished(publicationSlices.get(k)))throw new IllegalStateException("not published");
     String actual=ChunkSemanticDigest.hash(actualSnapshot(c,chunk));
     if(!actual.equals(publicationSlices.get(k).expectedFullDigest()))throw new IllegalStateException("published chunk changed after neighbor generation");
