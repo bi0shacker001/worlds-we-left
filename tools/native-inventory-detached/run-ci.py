@@ -19,7 +19,7 @@ def run(label,fingerprint=None,commands=()):
  def reader():
   for line in proc.stdout:
    lines.append(line)
-   if any(v in line for v in ('WWL DETACHED','WWL native registry','Read-only WWL','Done (','ERROR','Exception','Stopping server','Inventory failed')):print(line.rstrip(),flush=True)
+   if any(v in line for v in ('WWL DETACHED','WWL native registry','Read-only WWL','Done (','ERROR','Exception','Stopping server','Inventory failed','\tat ','Caused by:','declined')):print(line.rstrip(),flush=True)
  th=threading.Thread(target=reader,daemon=True);th.start()
  def wait(sub,start=0,secs=180):
   deadline=time.monotonic()+secs

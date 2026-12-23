@@ -34,6 +34,7 @@ public final class NativeReferenceProbe extends JavaPlugin {
    @Override public boolean shouldGenerateMobs(WorldInfo i,Random r,int x,int z){return false;}
    @Override public void generateCaves(WorldInfo info,Random ignored,int cx,int cz,ChunkData data){
     Target target=new Target(cx,cz);if(!TARGETS.contains(target))return;
+    try{
     if(!(info instanceof CraftWorld w)||!(data instanceof CraftChunkData cd)||!w.getName().equals(NAME)||w.getSeed()!=SEED)throw new IllegalStateException("scratch identity");
     ChunkAccess handle=cd.getHandle();if(!(handle instanceof ProtoChunk p))throw new IllegalStateException("expected native reference ProtoChunk");
     var nativeSnapshot=DetachedTerrain.snapshot(p); // exact native after CARVERS; never retain live ProtoChunk beyond callback
@@ -45,6 +46,7 @@ public final class NativeReferenceProbe extends JavaPlugin {
     if(!verdict.pass()||!repeat.pass())throw new IllegalStateException("native detached mismatch "+target+" native="+verdict+" repeat="+repeat);
     results.put(target,verdict);
     getLogger().info("WWL DETACHED PASS "+cx+","+cz+" "+verdict+" repeat="+repeat+" registry="+local.fingerprint());
+    }catch(RuntimeException|Error ex){getLogger().log(java.util.logging.Level.SEVERE,"WWL DETACHED native callback exception "+target,ex);throw ex;}
    }
   };
  }
@@ -54,7 +56,7 @@ public final class NativeReferenceProbe extends JavaPlugin {
   if(gen instanceof CustomChunkGenerator wrapper)gen=wrapper.getDelegate();
   if(!(gen instanceof NoiseBasedChunkGenerator vanilla))throw new IllegalStateException("not native noise delegate");
   var options=level.getServer().getWorldData().worldGenOptions();
-  sampler=new DetachedTerrain(vanilla,level.registryAccess(),level.getSeed(),options.generateStructures(),options.generateBonusChest(),System.getProperty("wwl.virtual.registry.sha256"));
+  sampler=new DetachedTerrain(vanilla,level.registryAccess(),level.getSeed(),options.generateStructures(),options.generateBonusChest(),level.paperConfig().environment.generateFlatBedrock,System.getProperty("wwl.virtual.registry.sha256"));
   return sampler;
  }
  @Override public boolean onCommand(CommandSender sender,Command c,String l,String[] args){
@@ -63,7 +65,7 @@ public final class NativeReferenceProbe extends JavaPlugin {
    World world=getServer().getWorld(NAME);
    if(!(world instanceof CraftWorld w)||!Boolean.getBoolean("wwl.virtual.scratch")||w.getSeed()!=SEED||!w.getPlayers().isEmpty())throw new IllegalStateException("scratch identity");
    var level=w.getHandle();var options=level.getServer().getWorldData().worldGenOptions();
-   if(options.generateStructures()||options.generateBonusChest())throw new IllegalStateException("structure/bonus unsupported");
+   if(options.generateStructures()||options.generateBonusChest()||level.paperConfig().environment.generateFlatBedrock)throw new IllegalStateException("structure/bonus unsupported");
    var nativeGen=level.getChunkSource().getGenerator();
    if(nativeGen instanceof CustomChunkGenerator wrapper)nativeGen=wrapper.getDelegate();
    if(!(nativeGen instanceof NoiseBasedChunkGenerator n))throw new IllegalStateException("not native delegate");
@@ -74,7 +76,7 @@ public final class NativeReferenceProbe extends JavaPlugin {
   int x=Integer.parseInt(args[0]),z=Integer.parseInt(args[1]);Target t=new Target(x,z);World w=getServer().getWorld(NAME);
   if(w==null||!TARGETS.contains(t)||!w.getPlayers().isEmpty())throw new IllegalStateException("scratch native reference only");
   w.getChunkAtAsync(x,z,true).whenComplete((chunk,error)->{
-   if(error!=null||chunk==null||!results.containsKey(t))getLogger().severe("WWL DETACHED FAILED "+x+","+z+" "+error);
+   if(error!=null||chunk==null||!results.containsKey(t))getLogger().log(java.util.logging.Level.SEVERE,"WWL DETACHED FAILED "+x+","+z,error);
    else getLogger().info("WWL DETACHED FULL "+x+","+z+" native prefeature proof passed");
   });return true;
  }

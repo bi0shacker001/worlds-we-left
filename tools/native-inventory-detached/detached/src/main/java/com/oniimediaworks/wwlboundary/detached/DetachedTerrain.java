@@ -1,6 +1,9 @@
 package com.oniimediaworks.wwlboundary.detached;
 
 import net.minecraft.core.*;
+import net.minecraft.resources.RegistryOps;
+import com.mojang.serialization.JsonOps;
+import com.google.gson.*;
 import net.minecraft.core.registries.*;
 import net.minecraft.world.level.*;
 import net.minecraft.world.level.biome.*;
@@ -27,12 +30,14 @@ public final class DetachedTerrain {
  private final RegistryAccess registries;
  private final long seed;
  private final String fingerprint;
+ private final SurfaceRules.RuleSource detachedSurfaceRule;
  private final LevelHeightAccessor height=LevelHeightAccessor.create(-64,384);
 
  public DetachedTerrain(NoiseBasedChunkGenerator generator,RegistryAccess registries,long actualWorldSeed,
-                        boolean generateStructures,boolean bonusChest,String expectedFingerprint) {
+                        boolean generateStructures,boolean bonusChest,boolean generateFlatBedrock,String expectedFingerprint) {
   this.generator=Objects.requireNonNull(generator);this.registries=Objects.requireNonNull(registries);seed=actualWorldSeed;
   require(!generateStructures&&!bonusChest,"structures/bonus chest not qualified");
+  require(!generateFlatBedrock,"only stock non-flat Paper bedrock is qualified for detached rule");
   verifyExactClasses();
   require(generator.getClass()==NoiseBasedChunkGenerator.class&&generator.stable(NoiseGeneratorSettings.OVERWORLD),"not stock overworld noise generator");
   require(generator.getBiomeSource() instanceof MultiNoiseBiomeSource b&&b.stable(MultiNoiseBiomeSourceParameterLists.OVERWORLD),"not stock overworld biome preset");
@@ -40,6 +45,7 @@ public final class DetachedTerrain {
   require(expectedFingerprint!=null&&expectedFingerprint.matches("[0-9a-f]{64}"),"independently pinned exact registry fingerprint required");
   fingerprint=RegistryFingerprint.of(registries,generator);
   require(expectedFingerprint.equals(fingerprint),"registry/content fingerprint differs qualified vanilla");
+  detachedSurfaceRule=normalizeNonFlatBedrock(registries,generator.generatorSettings().value().surfaceRule());
  }
  public String fingerprint(){return fingerprint;}
  public long seed(){return seed;}
@@ -50,13 +56,42 @@ public final class DetachedTerrain {
    "net/minecraft/world/level/levelgen/SurfaceSystem.class","4f4968dcce14f4341e5cf7daf37227e4eb2efe72fc874dba5262ab559749bdc1",
    "net/minecraft/world/level/levelgen/carver/WorldCarver.class","e282b762ad97c311c589755f455461d0d93326c07d9f04ee0a01211a93915034",
    "net/minecraft/world/level/levelgen/carver/CaveWorldCarver.class","cd941028b98109888b94b909192a8f1e7c8710ac7350bddf43edbd5824ea60cb",
-   "net/minecraft/world/level/levelgen/carver/CanyonWorldCarver.class","9e702103e5b484fd9e13074e9a54853bc64827adda6745d389a5fb909d400878"
+   "net/minecraft/world/level/levelgen/carver/CanyonWorldCarver.class","9e702103e5b484fd9e13074e9a54853bc64827adda6745d389a5fb909d400878",
+   "io/papermc/paper/world/worldgen/OptionallyFlatBedrockConditionSource.class","def6695c1cd594fd654955f7f79b89ab88eddf73c01ab1e9002d763026203ecf",
+   "io/papermc/paper/world/worldgen/OptionallyFlatBedrockConditionSource$1VerticalGradientCondition.class","9dac99ec366d46aa6f6327bdcd818468ae24b4d5ea77cff942259cbe7fc328ac",
+   "net/minecraft/world/level/levelgen/SurfaceRules$VerticalGradientConditionSource.class","92efd8125a5e6a2ed3443ef0c4b147c6ae530eebbb08cf07273ff7359743dd3a",
+   "net/minecraft/world/level/levelgen/SurfaceRules$VerticalGradientConditionSource$1VerticalGradientCondition.class","802b9879c53b0ffd6a5f846cb0a4926c7a0f8559bfdc21000c2cfcf7ab909fc2"
  );
  static void verifyExactClasses(){
   ClassLoader loader=NoiseBasedChunkGenerator.class.getClassLoader();
   for(var e:CLASS_PINS.entrySet())try(var in=loader.getResourceAsStream(e.getKey())){
    require(in!=null&&RegistryFingerprint.sha(in.readAllBytes()).equals(e.getValue()),"native class resource changed "+e.getKey());
   }catch(java.io.IOException ex){throw new IllegalArgumentException("class pin unavailable",ex);}
+ }
+ /** Paper133's optional-flat-bedrock apply reads Level.paperConfig only.
+  * Its non-flat branch is bytecode-equivalent to the native vertical gradient:
+  * same anchor resolution, positional random factory, threshold and float draw.
+  * Keep the original pinned registry, substitute only this local immutable rule.
+  * No mutation of the native generator/settings and no Level passed to sampling. */
+ private static SurfaceRules.RuleSource normalizeNonFlatBedrock(RegistryAccess regs,SurfaceRules.RuleSource source){
+  var ops=RegistryOps.create(JsonOps.INSTANCE,regs);
+  JsonElement original=SurfaceRules.RuleSource.CODEC.encodeStart(ops,source).getOrThrow();
+  JsonElement copy=original.deepCopy();
+  int[] converted={0};convertBedrock(copy,converted);
+  require(converted[0]==1,"expected exactly one stock Overworld bedrock rule; got "+converted[0]);
+  return SurfaceRules.RuleSource.CODEC.parse(ops,copy).getOrThrow();
+ }
+ private static void convertBedrock(JsonElement element,int[] converted){
+  if(element.isJsonArray()){for(var child:element.getAsJsonArray())convertBedrock(child,converted);return;}
+  if(!element.isJsonObject())return;
+  JsonObject obj=element.getAsJsonObject();
+  JsonElement type=obj.get("type");
+  if(type!=null&&type.isJsonPrimitive()&&type.getAsString().equals("paper:optionally_flat_bedrock_condition_source")){
+   require(obj.keySet().equals(Set.of("type","random_name","true_at_and_below","false_at_and_above","is_roof")),"unqualified Paper bedrock codec fields");
+   require(obj.get("is_roof").isJsonPrimitive()&&!obj.get("is_roof").getAsBoolean(),"only Overworld floor rule expected");
+   obj.remove("is_roof");obj.addProperty("type","minecraft:vertical_gradient");converted[0]++;
+  }
+  for(var child:obj.entrySet())convertBedrock(child.getValue(),converted);
  }
  /** The no-real-world LevelAccessor proxy is a fallible tripwire, not a world implementation. */
  private static StructureManager noStructures(long seed){
@@ -85,11 +120,13 @@ public final class DetachedTerrain {
     BiomeManager.obfuscateSeed(seed));
   // Direct public overload: no WorldGenRegion; Level nullable. Any world-access
   // within an unsupported rule fails, not falls back to real world.
-  generator.buildSurface(proto,new WorldGenerationContext(generator,height),random,structures,biomeManager,biomes,Blender.empty());
-  proto.setPersistedStatus(ChunkStatus.SURFACE);
-  // Reuse the exact target NoiseChunk created by public native biome/noise stage.
+  // Exact NoiseBasedChunkGenerator.buildSurface overload delegates to this
+  // public native function with its settings rule; use only our normalized copy.
   NoiseChunk noise=proto.getOrCreateNoiseChunk(c->{throw new IllegalStateException("target noise chunk missing");});
-  CarvingContext context=new CarvingContext(generator,registries,proto.getHeightAccessorForGeneration(),noise,random,generator.generatorSettings().value().surfaceRule(),null);
+  random.surfaceSystem().buildSurface(random,biomeManager,biomes,generator.generatorSettings().value().useLegacyRandomSource(),
+    new WorldGenerationContext(generator,height),proto,noise,detachedSurfaceRule);
+  proto.setPersistedStatus(ChunkStatus.SURFACE);
+  CarvingContext context=new CarvingContext(generator,registries,proto.getHeightAccessorForGeneration(),noise,random,detachedSurfaceRule,null);
   CarvingMask mask=proto.getOrCreateCarvingMask(Carving.AIR);
   WorldgenRandom rng=new WorldgenRandom(new LegacyRandomSource(0L));
   // Stock applyCarvers loops dx then dz [-8,8]; origin chunk is consulted only
