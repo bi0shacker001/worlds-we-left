@@ -65,6 +65,7 @@ public final class YouerDetachedTerrain {
    var proto=new ProtoChunk(new ChunkPos(cx,cz),UpgradeData.EMPTY,height,biomes,null);
    proto.setPersistedStatus(ChunkStatus.STRUCTURE_REFERENCES);
    require(generator.createBiomes(random,Blender.empty(),structures,proto).join()==proto,"neighbor biome stage switched chunk");
+   proto.setPersistedStatus(ChunkStatus.BIOMES);
    var rows=new ArrayList<Holder<Biome>>(1536);
    for(int yy=-16;yy<=79;yy++)for(int z=0;z<4;z++)for(int x=0;x<4;x++)rows.add(proto.getNoiseBiome(cx*4+x,yy,cz*4+z));
    values=List.copyOf(rows);biomeQuarts.put(key,values);while(biomeQuarts.size()>96)biomeQuarts.remove(biomeQuarts.keySet().iterator().next());
