@@ -37,6 +37,14 @@ def pairpath(start,R,free,G,maxlen=160):
  while q is not None:path.append(q);q=prev[q]
  path=list(reversed(path));mask=set(v for p in path for v in p)|set().union(*(sweep.get(p,set()) for p in path))
  return path,mask
+def gate_grade_options(mask,G,roof,local_cut=2):
+ # Exact paired landing/tunnel grade options. Prefer no change; permit
+ # only a small local threshold grading, not a wholesale new terrain.
+ vals=[G[q] for q in mask]
+ lo=max(vals)-local_cut;hi=min(vals)+local_cut
+ if roof:hi=min(hi,min(roof)-4)
+ return sorted(range(lo,hi+1),key=lambda y:(sum(abs(y-v) for v in vals),max(abs(y-v) for v in vals),y))
+
 def run(layout,grade,profile,contour,out,bridge_reservations=None):
  L=json.loads(layout.read_text());G0=json.loads(grade.read_text());N0,N=native_profile(profile);D=json.loads(contour.read_text())
  assert D['source_layout_sha256']==digest(layout) and D['source_grade_sha256']==digest(grade) and D['source_profile_sha256']==digest(profile)
@@ -98,21 +106,29 @@ def run(layout,grade,profile,contour,out,bridge_reservations=None):
   ox,oz=(dz,-dx) if area>0 else (-dz,dx)
   rows=[(q[0]+dx*j,q[1]+dz*j) for j in (0,1)]
   mask={(x+ox*k,z+oz*k) for x,z in rows for k in range(-3,4)}
-  if not mask<=dry or not mask<=G.keys() or mask&blocked or len({G[t] for t in mask})!=1:continue
-  gy=G[q]
-  if min(H[(i+j)%n] for j in (0,1))<gy+4:continue
+  if not mask<=dry or not mask<=G.keys() or mask&blocked:continue
+  roof=[H[outer[t][1]] for t in mask&wallmask]
+  grades=gate_grade_options(mask,G,roof)
+  if not grades:continue
   inner=[(x-3*ox,z-3*oz) for x,z in rows];ext=[(x+3*ox,z+3*oz) for x,z in rows]
-  if any(t not in dist for t in inner):continue
-  candidates.append((max(dist[t] for t in inner),i,q,rows,inner,ext,(ox,oz),gy,mask))
+  # Prefer existing connected approaches, but local gate grading can make
+  # the last short segment feasible where its old native level was off.
+  estimate=max(dist.get(t,140) for t in inner)
+  for gy in grades:
+   earth=sum(abs(G[t]-gy) for t in mask)
+   candidates.append((estimate+earth,i,q,rows,inner,ext,(ox,oz),gy,mask))
  # Prefer one gate facing each cardinal side, aligned to actual road path.
- gates=[];gatecols=set();approaches=set()
+ gates=[];gatecols=set();approaches=set();gate_grade_overrides={}
  for direction in DIR:
   for _,i,q,rows,inner,ext,D0,gy,mask in sorted(candidates):
    if D0!=direction or any(abs(q[0]-g['center'][0])+abs(q[1]-g['center'][1])<48 for g in gates):continue
+   if mask&(set(gate_grade_overrides)|gatecols|approaches):continue
+   previous={t:G[t] for t in mask};G.update({t:gy for t in mask})
    result=pairpath(inner,roads,free,G,140)
-   if not result:continue
+   if not result:G.update(previous);continue
    path,track=result
-   if track&approaches:continue
+   if track&approaches:G.update(previous);continue
+   gate_grade_overrides.update({t:gy for t in mask if previous[t]!=gy})
    gates.append({'id':f'gate-{FACING[direction]}','center':q,'facing':FACING[direction],'ground_y':gy,'exterior_landing':ext,'inside_landing':inner,'road_connection_pair':list(path[-1]),'two_wide_approach_pairs':path,'two_wide_approach_columns':sorted(track),'tunnel_columns':sorted(mask&wallmask),'trail_policy':'requires authoritative Cycle protected extent; branching biome-aware trails clamp at last owned full-width row, >=100 when owned extent allows'})
    gatecols|=mask&wallmask;approaches|=track;break
  if len(gates)<2:print('gate candidates',len(candidates),'selected',len(gates));raise ValueError('closed loop cannot emit without at least two verified connected gates')
@@ -299,7 +315,7 @@ def run(layout,grade,profile,contour,out,bridge_reservations=None):
   return sorted(out,reverse=True)
  before=sizes(water);after=sizes(water-piercols)
  assert len(before)==len(after),'water component split'
- result={'schema_version':1,'source_layout_sha256':digest(layout),'source_grade_sha256':digest(grade),'source_profile_sha256':digest(profile),'source_bridge_reservations_sha256':digest(bridge_reservations) if bridge_reservations else None,'source_contour_sha256':digest(contour),'world_seed':L['world_seed'],'scope':'emit-ready structural wall geometry for separate candidate; native feature/volume and Cycle extent admission pending','centerline':line,'deck_y':H,'gate_records':gates,'stair_access':stairs,'corner_towers':towers,'water_pier_columns':sorted(piercols),'native_water_policy':'open deck spans, single sparse pier columns only; exact native water connectivity and whole support volume must be certified before publication','chunks':{k:{'operations':v} for k,v in pack(M).items()},'gate_approach_chunks':{k:{'operations':v} for k,v in pack(approach_ops).items()},'audit':{'closed_loop':True,'centerline_cells':len(line),'deck_walk_columns':len(walk),'actual_connected_deck_walk_columns':len(visited),'centerline_stations_with_parallel_same_height_lane':two_lane,'nonwalk_side_columns':len(walk)-len(W),'authored_gate_approach_voxels':len(approach_ops),'wall_width':5,'gates':len(gates),'two_wide_road_approaches':len(gates),'stair_accesses':len(stairs),'native_water_pier_columns':len(piercols),'water_preserving_pier_shifts':pier_shifts,'native_water_components_before':len(before),'native_water_components_after':len(after),'corner_towers':len(towers),'planned_voxels':len(M),'centerline_walk_failures':0,'local_foundation_extensions':len(extensions),'native_eligibility':False,'outside_old_grade_columns':len(wallmask-oldG),'trail_emission':False}}
+ result={'schema_version':1,'source_layout_sha256':digest(layout),'source_grade_sha256':digest(grade),'source_profile_sha256':digest(profile),'source_bridge_reservations_sha256':digest(bridge_reservations) if bridge_reservations else None,'source_contour_sha256':digest(contour),'world_seed':L['world_seed'],'scope':'emit-ready structural wall geometry for separate candidate; native feature/volume and Cycle extent admission pending','centerline':line,'deck_y':H,'gate_records':gates,'gate_grade_overrides':[[x,z,y] for (x,z),y in sorted(gate_grade_overrides.items())],'stair_access':stairs,'corner_towers':towers,'water_pier_columns':sorted(piercols),'native_water_policy':'open deck spans, single sparse pier columns only; exact native water connectivity and whole support volume must be certified before publication','chunks':{k:{'operations':v} for k,v in pack(M).items()},'gate_approach_chunks':{k:{'operations':v} for k,v in pack(approach_ops).items()},'audit':{'closed_loop':True,'centerline_cells':len(line),'deck_walk_columns':len(walk),'actual_connected_deck_walk_columns':len(visited),'centerline_stations_with_parallel_same_height_lane':two_lane,'nonwalk_side_columns':len(walk)-len(W),'authored_gate_approach_voxels':len(approach_ops),'wall_width':5,'gates':len(gates),'locally_graded_gate_columns':len(gate_grade_overrides),'two_wide_road_approaches':len(gates),'stair_accesses':len(stairs),'native_water_pier_columns':len(piercols),'water_preserving_pier_shifts':pier_shifts,'native_water_components_before':len(before),'native_water_components_after':len(after),'corner_towers':len(towers),'planned_voxels':len(M),'centerline_walk_failures':0,'local_foundation_extensions':len(extensions),'native_eligibility':False,'outside_old_grade_columns':len(wallmask-oldG),'trail_emission':False}}
  out.mkdir(exist_ok=False);(out/'wall-operations.json').write_bytes(canon(result));(out/'gate-records.json').write_bytes(canon({'source_wall_ops_sha256':sha(canon(result)),'gate_records':gates}));print(result['audit'])
 if __name__=='__main__':
  p=argparse.ArgumentParser()
