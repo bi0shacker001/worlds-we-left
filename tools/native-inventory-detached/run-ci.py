@@ -5,14 +5,14 @@ out=pathlib.Path(os.environ['WWL_NATIVE_OUTPUT']).resolve();assert out.is_relati
 mode=os.environ['WWL_NATIVE_PROBE'];seed=20261223
 def run(label,fingerprint=None,commands=()):
  runtime=out/('runtime-'+label);shutil.copytree(out/'runtime',runtime)
- name='wwl-virtual-scratch' if mode=='detached' else 'registry-scratch'
+ name='wwl-virtual-scratch' if mode in ('detached','profile') else 'registry-scratch'
  assert not (runtime/name).exists() and not (runtime/'plugins').exists()
  plugins=runtime/'plugins';plugins.mkdir();shutil.copyfile(out/'probe.jar',plugins/'probe.jar')
  (runtime/'eula.txt').write_text('eula=true\n')
  (runtime/'server.properties').write_text(f'level-name={name}\nlevel-seed={seed}\nserver-ip=127.0.0.1\nserver-port=25591\ngenerate-structures=false\nallow-nether=false\nview-distance=3\nsimulation-distance=3\nenable-rcon=false\nmax-tick-time=-1\nonline-mode=true\n')
- (runtime/'bukkit.yml').write_text('settings:\n  allow-end: false\n'+('worlds:\n  wwl-virtual-scratch:\n    generator: WWLDetachedTerrainProbe:detached-reference\n' if mode=='detached' else ''))
+ (runtime/'bukkit.yml').write_text('settings:\n  allow-end: false\n'+('worlds:\n  wwl-virtual-scratch:\n    generator: WWLDetachedTerrainProbe:detached-reference\n' if mode in ('detached','profile') else ''))
  jvm=['java','-Xms512M','-Xmx3G','-XX:ActiveProcessorCount=2']
- if mode=='detached':jvm.append('-Dwwl.virtual.scratch=true')
+ if mode in ('detached','profile'):jvm.append('-Dwwl.virtual.scratch=true')
  if fingerprint:jvm.append('-Dwwl.virtual.registry.sha256='+fingerprint)
  proc=subprocess.Popen(jvm+['-jar','paper.jar','nogui'],cwd=runtime,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
  lines=[]
@@ -25,7 +25,7 @@ def run(label,fingerprint=None,commands=()):
   deadline=time.monotonic()+secs
   while time.monotonic()<deadline:
    if any(sub in l for l in lines[start:]):return
-   if any('WWL DETACHED FAILED' in l or 'Inventory failed closed' in l for l in lines[start:]):raise RuntimeError('qualified native probe failed')
+   if any('WWL DETACHED FAILED' in l or 'WWL VIRTUAL PROFILE FAILED' in l or 'Inventory failed closed' in l for l in lines[start:]):raise RuntimeError('qualified native probe failed')
    if proc.poll() is not None:break
    time.sleep(.1)
   raise RuntimeError('timeout '+sub)
@@ -54,6 +54,23 @@ if mode=='detached':
   _,logs=run(label,fp,[(f'wwlvirtual {x} {z}',f'WWL DETACHED FULL {x},{z} native prefeature proof passed') for x,z in order])
   assert sum('WWL DETACHED PASS ' in l for l in logs)==2
  print('Actual clean Paper133 detached versus native pre-feature comparison PASS both target orders; no contextual/feature/full-world claim')
+elif mode=='profile':
+ fp='063653af24cad54635f980cd3c3584626d7d0d41728363dd33f6a4683a41915d'
+ groups=[ [(-22,22),(-21,22),(-20,22),(-19,22)],[(9,-8),(10,-8),(11,-8),(12,-8)],
+          [(14,-6),(14,-5),(-19,9),(-32,31)],[(37,-29)] ]
+ commands=[('wwlvirtual fingerprint','WWL DETACHED REGISTRY FINGERPRINT '+fp)]
+ for group in groups:
+  commands.append(('wwlvirtualprofile '+' '.join(f'{cx*16+8} {cz*16+8}' for cx,cz in group),f'WWL VIRTUAL PROFILE DONE pairs={len(group)}'))
+ runtime,logs=run('virtual-profile',fp,commands)
+ if any('WWL VIRTUAL PROFILE FAILED' in l for l in logs):raise RuntimeError('virtual profile failed')
+ profiles=[l for l in logs if 'WWL VIRTUAL PROFILE x=' in l]
+ assert len(profiles)==sum(map(len,groups))
+ for group in groups:
+  for x,z in group:
+   region=runtime/'wwl-virtual-scratch'/'region'/f'r.{x//32}.{z//32}.mca'
+   if region.exists():
+    header=region.read_bytes()[:4096];i=4*((x%32)+32*(z%32));assert header[i:i+4]==bytes(4),'virtual sampler generated physical target'
+ print('Actual detached profile PASS, all 13 queried target columns absent from real region files; dry eligibility per chunk reported separately')
 else:
  runtime,logs=run('inventory',commands=[('wwlregistry registry-scratch','Read-only WWL native registry inventory'),
                                        ('wwlregistry registry-scratch','Read-only WWL native registry inventory')])

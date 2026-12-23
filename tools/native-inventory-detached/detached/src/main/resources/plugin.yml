@@ -6,3 +6,5 @@ load: STARTUP
 commands:
   wwlvirtual:
     description: request native-reference scratch target only
+  wwlvirtualprofile:
+    description: read detached prefeature profile only; no native chunk requests

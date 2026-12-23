@@ -23,6 +23,16 @@ public final class NativeReferenceProbe extends JavaPlugin {
  private static final Set<Target> TARGETS=Set.of(new Target(-32,31),new Target(37,-29));
  private final Map<Target,DetachedTerrain.Comparison> results=new ConcurrentHashMap<>();
  private volatile DetachedTerrain sampler;
+ private volatile VirtualTerrainSource virtualSource;
+ private final java.util.concurrent.ExecutorService profileWorker=java.util.concurrent.Executors.newSingleThreadExecutor(r->{
+  Thread t=new Thread(r,"wwl-detached-profile");t.setDaemon(true);return t;
+ });
+ private final java.util.concurrent.atomic.AtomicBoolean profileBusy=new java.util.concurrent.atomic.AtomicBoolean();
+ @Override public void onDisable(){profileWorker.shutdownNow();}
+ private synchronized VirtualTerrainSource getOrCreateVirtualSource(CraftWorld w){
+  if(virtualSource==null)virtualSource=new VirtualTerrainSource(getOrCreateSampler(w),4,-128,-128,128,128);
+  return virtualSource;
+ }
  @Override public ChunkGenerator getDefaultWorldGenerator(String name,String id){
   if(!NAME.equals(name)||!"detached-reference".equals(id)||!Boolean.getBoolean("wwl.virtual.scratch"))throw new IllegalArgumentException("explicit isolated native reference only");
   return new ChunkGenerator(){
@@ -61,6 +71,7 @@ public final class NativeReferenceProbe extends JavaPlugin {
  }
  @Override public boolean onCommand(CommandSender sender,Command c,String l,String[] args){
   if(!(sender instanceof ConsoleCommandSender))return true;
+  if(c.getName().equalsIgnoreCase("wwlvirtualprofile"))return profile(args);
   if(args.length==1&&args[0].equals("fingerprint")){
    World world=getServer().getWorld(NAME);
    if(!(world instanceof CraftWorld w)||!Boolean.getBoolean("wwl.virtual.scratch")||w.getSeed()!=SEED||!w.getPlayers().isEmpty())throw new IllegalStateException("scratch identity");
@@ -80,4 +91,36 @@ public final class NativeReferenceProbe extends JavaPlugin {
    else getLogger().info("WWL DETACHED FULL "+x+","+z+" native prefeature proof passed");
   });return true;
  }
+ // No physical world requests in this command. Main thread captures immutable
+ // native delegate/identity once, one bounded asynchronous analytical task.
+ private boolean profile(String[] args){
+  if(args.length<1||args.length>8||args.length%2!=0)throw new IllegalArgumentException("wwlvirtualprofile <block x> <block z> [up to four pairs]");
+  World world=getServer().getWorld(NAME);
+  if(!(world instanceof CraftWorld w)||!Boolean.getBoolean("wwl.virtual.scratch")||w.getSeed()!=SEED||!w.getPlayers().isEmpty())
+   throw new IllegalStateException("scratch identity");
+  var options=w.getHandle().getServer().getWorldData().worldGenOptions();
+  if(options.generateStructures()||options.generateBonusChest()||w.getHandle().paperConfig().environment.generateFlatBedrock)throw new IllegalStateException("unsupported native settings");
+  if(!profileBusy.compareAndSet(false,true))throw new IllegalStateException("one detached profile task at a time");
+  try{
+   int[] coords=Arrays.stream(args).mapToInt(Integer::parseInt).toArray();
+   var source=getOrCreateVirtualSource(w);
+   profileWorker.execute(()->{
+    try{
+     for(int i=0;i<coords.length;i+=2){
+      int x=coords[i],z=coords[i+1];
+      var chunk=source.chunk(Math.floorDiv(x,16),Math.floorDiv(z,16));
+      var col=source.sample(x,z).orElseThrow(()->new IllegalArgumentException("unqualified top substrate"));
+      getLogger().info("WWL VIRTUAL PROFILE x="+x+" z="+z+" ground="+col.groundY()+" state="+col.state(col.groundY())+
+       " biome="+col.biome(col.groundY())+" runs="+col.runs().size()+" quarts="+col.biomeQuarts().size()+
+       " marks="+chunk.markCount()+" fluid="+chunk.nonAirFluidCells()+" dry="+chunk.dryReplayEligible()+" source="+chunk.digest()+
+       " cache="+source.cachedChunks()+" builds="+source.constructions());
+     }
+     getLogger().info("WWL VIRTUAL PROFILE DONE pairs="+coords.length/2);
+    }catch(RuntimeException|Error ex){getLogger().log(java.util.logging.Level.SEVERE,"WWL VIRTUAL PROFILE FAILED",ex);}
+    finally{profileBusy.set(false);}
+   });
+  }catch(RuntimeException|Error ex){profileBusy.set(false);throw ex;}
+  return true;
+ }
+
 }
