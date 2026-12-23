@@ -98,10 +98,12 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
      if((sx>>4)==x&&(sz>>4)==z){
       int lx=sx&15,lz=sz&15;var b=e.output().blocks();need(NativeCityPlan.air(b.get(NativeCityPlan.idx(lx,sy,lz)))&&NativeCityPlan.air(b.get(NativeCityPlan.idx(lx,sy+1,lz)))&&Bukkit.createBlockData(b.get(NativeCityPlan.idx(lx,sy-1,lz))).getMaterial().isSolid(),"spawn clearance/support");
      }
-     String receipt=pin.marks==0?pin.blocks:NativeCityPlan.protectedDigest(x,z,e);
+     String protectedHash=NativeCityPlan.protectedDigest(x,z,e);
+     String receipt=pin.marks==0?pin.blocks:protectedHash;
      var slice=new ChunkPublicationLedger.Slice(new ChunkPublicationLedger.Key(x,z),manifestDigest,pin.source,pin.blocks,receipt);
      var result=ledger.begin(slice,ChunkPublicationLedger.Observation.absent());
      need(result.decision()==ChunkPublicationLedger.Decision.WRITE_RESERVED&&reservations.putIfAbsent(k,result.record())==null,"unique virgin publication claim absent");
+     if(trial){Path proof=getDataFolder().toPath().resolve("planned-protection");Files.createDirectories(proof);var json=new JsonObject();json.addProperty("digest",protectedHash);json.addProperty("mask",Base64.getEncoder().encodeToString(e.protectedCells().toByteArray()));json.addProperty("source_pin",pin.source);json.addProperty("native_marks",pin.marks);Files.writeString(proof.resolve("c."+x+"."+z+".json"),json.toString(),StandardOpenOption.CREATE_NEW);}
      var nativeChunk=((CraftChunkData)d).getHandle();need(nativeChunk instanceof ProtoChunk&&emitted.putIfAbsent(k,e.output())==null&&witnesses.putIfAbsent(k,e)==null,"duplicate native physical generation");
      NativeCityPlan.physical((ProtoChunk)nativeChunk,e);
     }catch(Exception|LinkageError ex){failed.add(k);getLogger().log(java.util.logging.Level.SEVERE,"WWL ENGINE FAILED "+k,ex);throw new IllegalStateException(ex);}
@@ -164,7 +166,7 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
     else {need(wetSeen.contains(k),"original native marks were not qualified before postprocess");changed=verifyNativeEffects(k,chunk,e);fluidTicks=verifyFluidTicks(k,chunk);receipt=NativeCityPlan.protectedDigest(k.x(),k.z(),e);}
     var r=ledger.commit(reservations.get(k),ChunkPublicationLedger.Observation.full(receipt));need(r.state()==ChunkPublicationLedger.State.COMMITTED,"durable commit refused");
     committed.add(k);FullCapBridge.refreshAfterReceipt(level,k.x(),k.z());sendReady.add(k);requested.remove(k);awaitTick.add(k);witnesses.remove(k);
-    getLogger().info("WWL ENGINE COMMITTED "+k.x()+","+k.z()+" scope="+receipt+" actual="+actual+" nativeMarks="+pin.marks+" nativeFluidChanges="+changed+" nativeFluidTicks="+fluidTicks);
+    getLogger().info("WWL ENGINE COMMITTED "+k.x()+","+k.z()+" scope="+receipt+" protected="+NativeCityPlan.protectedDigest(k.x(),k.z(),e)+" actual="+actual+" nativeMarks="+pin.marks+" nativeFluidChanges="+changed+" nativeFluidTicks="+fluidTicks);
    }catch(Exception|LinkageError ex){failed.add(k);getLogger().log(java.util.logging.Level.SEVERE,"WWL ENGINE publication failed closed "+k,ex);}
   }
  }

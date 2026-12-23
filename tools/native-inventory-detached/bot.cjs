@@ -8,4 +8,4 @@ client.on('packet',(data,meta)=>{
 });
 client.on('error',e=>{console.error('BOT_ERROR '+e.message);process.exit(1)});
 client.on('end',r=>{console.log('BOT_END '+r);process.exit(0)});
-setTimeout(()=>{client.end();process.exit(0)},150000);
+setTimeout(()=>{client.end();process.exit(0)},1000*Number(process.env.WWL_BOT_SECONDS||150));
