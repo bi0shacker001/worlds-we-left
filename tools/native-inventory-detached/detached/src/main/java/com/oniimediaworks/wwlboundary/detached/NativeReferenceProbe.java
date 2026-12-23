@@ -234,15 +234,17 @@ public final class NativeReferenceProbe extends JavaPlugin {
  }
 
  private boolean featureProbe(String[] args){
-  if(args.length!=0||directMode)throw new IllegalArgumentException("wwlvirtualfeature isolated analytical probe only");
+  if(args.length>1||(args.length==1&&!args[0].equals("spruce"))||directMode)throw new IllegalArgumentException("wwlvirtualfeature [spruce] isolated analytical probe only");
   World world=getServer().getWorld(NAME);
   if(!(world instanceof CraftWorld w)||!Boolean.getBoolean("wwl.virtual.scratch")||w.getSeed()!=SEED||!w.getPlayers().isEmpty())
    throw new IllegalStateException("scratch identity");
   if(!profileBusy.compareAndSet(false,true))throw new IllegalStateException("one detached task at a time");
   try{
-   var source=getOrCreateVirtualSource(w);var nativeFeature=getOrCreateSampler(w).configuredMushroom();
+   var source=getOrCreateVirtualSource(w);boolean spruce=args.length==1;
+   var nativeFeature=spruce?null:getOrCreateSampler(w).configuredMushroom();
+   var nativeTree=spruce?getOrCreateSampler(w).configuredSpruce():null;
    profileWorker.execute(()->{
-    try{NativeFeatureFixture.run(source,nativeFeature,getLogger()::info);}
+    try{if(spruce)NativeTreeFixture.run(source,nativeTree,getLogger()::info);else NativeFeatureFixture.run(source,nativeFeature,getLogger()::info);}
     catch(RuntimeException|Error ex){getLogger().log(java.util.logging.Level.SEVERE,"WWL NATIVE FEATURE FAILED",ex);}
     finally{profileBusy.set(false);}
    });

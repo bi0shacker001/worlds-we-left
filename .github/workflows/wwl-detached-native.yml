@@ -1,8 +1,8 @@
-name: WWL actual registered native configured feature virtual transaction
+name: WWL actual registered native configured tree effect certificate preview
 on:
   workflow_dispatch:
   push:
-    branches: [ci/virtual-native-configured-feature]
+    branches: [ci/virtual-native-tree-effect-certificate]
 permissions:
   contents: read
 jobs:

@@ -68,6 +68,7 @@ public final class VirtualConfiguredFeature {
   configDigest=sha(ID+"|radius=2|"+state(cap)+"|"+state(stem)+"|"+new TreeMap<>(PINS));
  }
  public String configDigest(){return configDigest;}
+ public FeatureEffectCertificate certificate(){return new FeatureEffectCertificate(ID,configDigest,PINS,Set.of("getBlockState","getMinBuildHeight","getMaxBuildHeight","ensureCanWrite","setBlock"),Set.of(3),Set.of("BLOCK_STATE"),Set.of("BLOCK_STATE"),"fresh exact footprint only; old/unknown fail closed");}
  static void verifyPins(){
   for(var pin:PINS.entrySet())try(InputStream in=NoiseBasedChunkGenerator.class.getClassLoader().getResourceAsStream(PREFIX+pin.getKey())){
    if(in==null||!RegistryFingerprint.sha(in.readAllBytes()).equals(pin.getValue()))throw new IllegalArgumentException("native configured feature class drift "+pin.getKey());
@@ -133,15 +134,10 @@ public final class VirtualConfiguredFeature {
      throw new Rejected("preimage/ownership changed");
     footprint.put(e.getKey(),state(e.getValue().after()));
    }
-   // Exact registered red mushroom cap can contact diagonally under vanilla's
-   // native geometry. This recipe-specific whole-footprint check uses touching
-   // neighbors (26 adjacency), never generalizes to arbitrary floating structures.
+   // Whole recipe-specific 26-neighbor touching native cap+stem with root in exact native stem.
    if(!edits.containsKey(origin)||!edits.get(origin).after().is(Blocks.MUSHROOM_STEM))throw new Rejected("missing root");
    Set<Pos> connected=new HashSet<>();ArrayDeque<Pos> queue=new ArrayDeque<>();connected.add(origin);queue.add(origin);
-   while(!queue.isEmpty()){Pos p=queue.remove();for(int dx=-1;dx<=1;dx++)for(int dy=-1;dy<=1;dy++)for(int dz=-1;dz<=1;dz++){
-    if(dx==0&&dy==0&&dz==0)continue;Pos n=new Pos(p.x()+dx,p.y()+dy,p.z()+dz);
-    if(footprint.containsKey(n)&&connected.add(n))queue.add(n);
-   }}
+   while(!queue.isEmpty()){Pos p=queue.remove();for(int dx=-1;dx<=1;dx++)for(int dy=-1;dy<=1;dy++)for(int dz=-1;dz<=1;dz++){if(dx==0&&dy==0&&dz==0)continue;Pos n=new Pos(p.x()+dx,p.y()+dy,p.z()+dz);if(footprint.containsKey(n)&&connected.add(n))queue.add(n);}}
    if(!connected.equals(footprint.keySet()))throw new Rejected("native complete footprint disconnected");
    Candidate c=new Candidate(ID+"|"+configDigest+"|"+origin,origin,footprint);
    return new Result(Optional.of(c),reads.size(),attempted[0],"accepted",configDigest);

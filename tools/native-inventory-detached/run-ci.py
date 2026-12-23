@@ -28,7 +28,7 @@ def run(label,fingerprint=None,commands=()):
  def reader():
   for line in proc.stdout:
    lines.append(line)
-   if any(v in line for v in ('WWL DETACHED','WWL VIRTUAL PROFILE','WWL NATIVE FEATURE','WWL native registry','Read-only WWL','Done (','ERROR','Exception','Stopping server','Inventory failed','\tat ','Caused by:','declined')):print(line.rstrip(),flush=True)
+   if any(v in line for v in ('WWL DETACHED','WWL VIRTUAL PROFILE','WWL NATIVE FEATURE','WWL NATIVE SPRUCE','WWL native registry','Read-only WWL','Done (','ERROR','Exception','Stopping server','Inventory failed','\tat ','Caused by:','declined')):print(line.rstrip(),flush=True)
  th=threading.Thread(target=reader,daemon=True);th.start()
  def wait(sub,start=0,secs=180):
   deadline=time.monotonic()+secs
@@ -88,9 +88,10 @@ elif mode=='profile':
 elif mode=='feature':
  fp='063653af24cad54635f980cd3c3584626d7d0d41728363dd33f6a4683a41915d'
  profile_targets=[(x,z) for x in range(-22,-18) for z in range(21,24)]
- runtime,logs=run('native-configured-feature',fp,[('wwlvirtualfeature','WWL NATIVE FEATURE PASS')])
+ runtime,logs=run('native-configured-feature',fp,[('wwlvirtualfeature','WWL NATIVE FEATURE PASS'),('wwlvirtualfeature spruce','WWL NATIVE SPRUCE COMPLETE PREVIEW')])
  assert sum('WWL NATIVE FEATURE PASS' in l for l in logs)==1
- print('Actual native configured feature transaction + cross-edge slices + simulated old-side refuse PASS; no physical writes, no native placement scheduling or mod promise')
+ assert sum('WWL NATIVE SPRUCE COMPLETE PREVIEW' in l for l in logs)==1
+ print('Actual configured mushroom no-effect candidate and exact native spruce effect-intent quarantine; cross-edge preview and old-side refuse; no physical writes')
 else:
  runtime,logs=run('inventory',commands=[('wwlregistry registry-scratch','Read-only WWL native registry inventory'),
                                        ('wwlregistry registry-scratch','Read-only WWL native registry inventory')])

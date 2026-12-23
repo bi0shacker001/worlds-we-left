@@ -60,7 +60,7 @@ final class NativeFeatureFixture {
    " examined="+examined+" cells="+union.size()+" left="+l.writes().size()+" right="+r.writes().size()+" footprint="+footprint+
    " source="+pin+" oldRejected="+old.reason()+" no physical requests/writes");
  }
- private static VirtualConfiguredFeature.Terrain terrain(VirtualTerrainSource source,VirtualTerrainSource.ChunkEvidence a,VirtualTerrainSource.ChunkEvidence b,String pin,int oldSide){
+ static VirtualConfiguredFeature.Terrain terrain(VirtualTerrainSource source,VirtualTerrainSource.ChunkEvidence a,VirtualTerrainSource.ChunkEvidence b,String pin,int oldSide){
   return new VirtualConfiguredFeature.Terrain(){
    public String digest(){return oldSide==0?pin:IntegratedVirtualFixture.sha(pin+":old-side="+oldSide);}
    public long seed(){return source.identity().seed();}public int minY(){return -64;}public int maxY(){return 319;}
