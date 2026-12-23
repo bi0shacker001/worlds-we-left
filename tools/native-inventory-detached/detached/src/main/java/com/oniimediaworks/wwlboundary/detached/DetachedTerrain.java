@@ -114,10 +114,25 @@ public final class DetachedTerrain {
  /** Preliminary site/layout evidence ONLY, before native carvers. Never used
   * by full snapshot/actual publication resolve path. */
  NativeSeedProfile.SurfaceChunk preliminarySurfaceProfile(int cx,int cz,com.oniimediaworks.wwlboundary.AnalyticalTerrainSampler.Identity identity){
-  return NativeSeedProfile.project(generateDetachedProto(cx,cz,false),identity,NativeSeedProfile.SURFACE_STAGE);
+  return newPreliminaryWorker().profile(cx,cz,identity);
+ }
+ PreliminaryWorker newPreliminaryWorker(){return new PreliminaryWorker(new PreliminaryClimate(generator,registries));}
+ final class PreliminaryWorker {
+  private final PreliminaryClimate climate;
+  PreliminaryWorker(PreliminaryClimate climate){this.climate=climate;}
+  NativeSeedProfile.SurfaceChunk profile(int cx,int cz,com.oniimediaworks.wwlboundary.AnalyticalTerrainSampler.Identity identity){
+   climate.reset();
+   try{return NativeSeedProfile.project(generateDetachedProto(cx,cz,false,climate.generator()),identity,NativeSeedProfile.SURFACE_STAGE);}
+   finally{climate.reset();}
+  }
+  Snapshot exhaustive(int cx,int cz){
+   climate.reset();
+   try{return snapshot(generateDetachedProto(cx,cz,false,climate.generator()));}
+   finally{climate.reset();}
+  }
  }
  /** Exhaustive pre-carver comparison for hosted qualification only. */
- Snapshot preliminarySurfaceSnapshot(int cx,int cz){return snapshot(generateDetachedProto(cx,cz,false));}
+ Snapshot preliminarySurfaceSnapshot(int cx,int cz){return newPreliminaryWorker().exhaustive(cx,cz);}
  /** Native noise-only height scout with one local RandomState for the
   * bounded scouting call, no native chunk or storage. */
  NativeSeedScout.HeightSource scoutHeightSource(){
@@ -127,41 +142,44 @@ public final class DetachedTerrain {
     generator.getBaseHeight(x,z,Heightmap.Types.OCEAN_FLOOR_WG,height,state)-1);
  }
  private ProtoChunk generateDetachedProto(int cx,int cz,boolean includeCarvers){
+  return generateDetachedProto(cx,cz,includeCarvers,generator);
+ }
+ private ProtoChunk generateDetachedProto(int cx,int cz,boolean includeCarvers,NoiseBasedChunkGenerator selected){
   // Caller must use bounded worker outside server tick. Paper133 futures use inline
   // Runnable.run executor. Fresh independent RandomState avoids mutable per-sample coupling.
-  RandomState random=RandomState.create(generator.generatorSettings().value(),registries.lookupOrThrow(Registries.NOISE),seed);
+  RandomState random=RandomState.create(selected.generatorSettings().value(),registries.lookupOrThrow(Registries.NOISE),seed);
   Registry<Biome> biomes=registries.registryOrThrow(Registries.BIOME);
   StructureManager structures=noStructures(seed);
   ChunkPos target=new ChunkPos(cx,cz);
   ProtoChunk proto=new ProtoChunk(target,UpgradeData.EMPTY,height,biomes,null);
   require(!proto.isOldNoiseGeneration()&&proto.getBelowZeroRetrogen()==null,"old-context not qualified");
   proto.setPersistedStatus(ChunkStatus.STRUCTURE_REFERENCES);
-  require(generator.createBiomes(random,Blender.empty(),structures,proto).join()==proto,"native biome stage switched chunk");
+  require(selected.createBiomes(random,Blender.empty(),structures,proto).join()==proto,"native biome stage switched chunk");
   proto.setPersistedStatus(ChunkStatus.BIOMES);
-  require(generator.fillFromNoise(Blender.empty(),random,structures,proto).join()==proto,"native noise stage switched chunk");
+  require(selected.fillFromNoise(Blender.empty(),random,structures,proto).join()==proto,"native noise stage switched chunk");
   proto.setPersistedStatus(ChunkStatus.NOISE);
   BiomeManager biomeManager=new BiomeManager(
-    (qx,qy,qz)->generator.getBiomeSource().getNoiseBiome(qx,qy,qz,random.sampler()),
+    (qx,qy,qz)->selected.getBiomeSource().getNoiseBiome(qx,qy,qz,random.sampler()),
     BiomeManager.obfuscateSeed(seed));
   // Direct public overload: no WorldGenRegion; Level nullable. Any world-access
   // within an unsupported rule fails, not falls back to real world.
   // Exact NoiseBasedChunkGenerator.buildSurface overload delegates to this
   // public native function with its settings rule; use only our normalized copy.
   NoiseChunk noise=proto.getOrCreateNoiseChunk(c->{throw new IllegalStateException("target noise chunk missing");});
-  random.surfaceSystem().buildSurface(random,biomeManager,biomes,generator.generatorSettings().value().useLegacyRandomSource(),
-    new WorldGenerationContext(generator,height),proto,noise,detachedSurfaceRule);
+  random.surfaceSystem().buildSurface(random,biomeManager,biomes,selected.generatorSettings().value().useLegacyRandomSource(),
+    new WorldGenerationContext(selected,height),proto,noise,detachedSurfaceRule);
   proto.setPersistedStatus(ChunkStatus.SURFACE);
   if(!includeCarvers)return proto; // Explicit PRE-CARVERS site-only survey.
-  CarvingContext context=new CarvingContext(generator,registries,proto.getHeightAccessorForGeneration(),noise,random,detachedSurfaceRule,null);
+  CarvingContext context=new CarvingContext(selected,registries,proto.getHeightAccessorForGeneration(),noise,random,detachedSurfaceRule,null);
   CarvingMask mask=proto.getOrCreateCarvingMask(Carving.AIR);
   WorldgenRandom rng=new WorldgenRandom(new LegacyRandomSource(0L));
   // Stock applyCarvers loops dx then dz [-8,8]; origin chunk is consulted only
   // for carverBiome cached from this deterministic supplier. Compute directly.
   for(int dx=-8;dx<=8;dx++)for(int dz=-8;dz<=8;dz++){
    ChunkPos origin=new ChunkPos(Math.addExact(cx,dx),Math.addExact(cz,dz));
-   var biome=generator.getBiomeSource().getNoiseBiome(QuartPos.fromBlock(origin.getMinBlockX()),0,QuartPos.fromBlock(origin.getMinBlockZ()),random.sampler());
+   var biome=selected.getBiomeSource().getNoiseBiome(QuartPos.fromBlock(origin.getMinBlockX()),0,QuartPos.fromBlock(origin.getMinBlockZ()),random.sampler());
    int carverIndex=0;
-   for(var holder:generator.getBiomeGenerationSettings(biome).getCarvers(Carving.AIR)){
+   for(var holder:selected.getBiomeGenerationSettings(biome).getCarvers(Carving.AIR)){
     ConfiguredWorldCarver<?> c=holder.value();
     Class<?> impl=c.worldCarver().getClass();
     require(impl==CaveWorldCarver.class||impl==CanyonWorldCarver.class,"unqualified native carver implementation "+impl);

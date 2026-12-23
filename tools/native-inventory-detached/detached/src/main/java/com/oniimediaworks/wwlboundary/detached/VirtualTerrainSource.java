@@ -81,6 +81,16 @@ public final class VirtualTerrainSource implements AnalyticalTerrainSampler.Sour
   if(cx<minChunkX||cx>maxChunkX||cz<minChunkZ||cz>maxChunkZ)throw new IllegalArgumentException("outside preliminary survey domain");
   var profile=sampler.preliminarySurfaceProfile(cx,cz,identity);constructions++;return profile;
  }
+ /** A survey executor creates its own native generator/index on each worker
+  * thread; only immutable identity/registries shared, no full snapshot cache.
+  * The synchronized counter is diagnostics only, not generation state. */
+ DetachedTerrain.PreliminaryWorker newPreliminaryWorker(){return sampler.newPreliminaryWorker();}
+ NativeSeedProfile.SurfaceChunk preliminaryProfileOnWorker(DetachedTerrain.PreliminaryWorker worker,int cx,int cz){
+  if(cx<minChunkX||cx>maxChunkX||cz<minChunkZ||cz>maxChunkZ)throw new IllegalArgumentException("outside preliminary survey domain");
+  var profile=worker.profile(cx,cz,identity);
+  synchronized(this){constructions++;}
+  return profile;
+ }
  synchronized DetachedTerrain.Snapshot preliminarySnapshotForParity(int cx,int cz){
   if(cx<minChunkX||cx>maxChunkX||cz<minChunkZ||cz>maxChunkZ)throw new IllegalArgumentException("outside preliminary parity domain");
   constructions++;return sampler.preliminarySurfaceSnapshot(cx,cz);

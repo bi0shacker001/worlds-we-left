@@ -37,7 +37,7 @@ def reader():
   t=re.search(r'WWL ENGINE TICK RELEASE (-?\d+),(-?\d+)',line)
   if t:ticked.add((int(t.group(1)),int(t.group(2))))
   if 'Thread dump' in line or 'ERROR' in line and 'WWL' not in line and not 'Exception' in line and 'has not responded' not in line:continue
-  if any(s in line for s in ('WWL ENGINE RESUMED','Caused by','WWL seed','WWLNativeCityEngine] Enabling','WWLNativeCityEngine] Disabling','WWL ENGINE lazy','WWL ENGINE FAILED','WWL ENGINE native intent FAILED','WWL ENGINE publication failed','WWL ENGINE startup failed','Done (','ERROR','Exception','Stopping server')):print(line.rstrip(),flush=True)
+  if any(s in line for s in ('WWL ENGINE RESUMED','Caused by','WWL seed','WWL DIRECT PROFILE','WWL PRECARVER PROFILE','WWL PARALLEL PRECARVER','WWL SPARSE SCOUT','WWLNativeCityEngine] Enabling','WWLNativeCityEngine] Disabling','WWL ENGINE lazy','WWL ENGINE FAILED','WWL ENGINE native intent FAILED','WWL ENGINE publication failed','WWL ENGINE startup failed','Done (','ERROR','Exception','Stopping server')):print(line.rstrip(),flush=True)
 def bot_reader(p):
  for line in p.stdout:
   botlogs.append(line)
@@ -141,8 +141,10 @@ try:
    if smoke:break
  if side=='east':restart_session()
  if smoke:
-  wait(lambda:set(received)<=ticked,"all smoke player packets tick-released",120)
-  assert received and set(received)<=targets and set(received)<=set(commits) and set(received)<=ticked
+  # All ordinary packets need durable receipts, but packets outside
+  # simulation radius / old view are NOT required to start ticking.
+  assert home in ticked and want.issubset(ticked)
+  assert received and set(received)<=targets and set(received)<=set(commits)
   assert all(received[k]==commits[k]['scope'] for k in received)
  else:
   assert set(received)==targets and ticked==targets and set(commits)==targets and all(received[k]==commits[k]['scope'] for k in targets)

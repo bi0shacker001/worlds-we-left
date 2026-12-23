@@ -45,6 +45,25 @@ public final class NativeSeedProfileParity {
   }
   log.accept("WWL PRECARVER PROFILE PARITY PASS rows="+total+" carverChangedRows="+differing+" preliminaryNs="+preliminaryNs+" completeNs="+fullNs+" (not final terrain)");
  }
+ /** Hosted 1-vs-2-worker exact profile file parity plus reversed independent
+  * cold-chunk projection order. Does not compare stock tie history semantics. */
+ public static void parallelParity(VirtualTerrainSource source,java.nio.file.Path scratch,
+                                   int minX,int maxX,int minZ,int maxZ,Consumer<String> log)throws java.io.IOException{
+  java.nio.file.Files.createDirectories(scratch);
+  var a=scratch.resolve("preliminary-serial.json");var b=scratch.resolve("preliminary-parallel.json");
+  long t0=System.nanoTime();
+  NativeSeedProfile.writePreliminary(source,a,minX,maxX,minZ,maxZ,1);
+  long t1=System.nanoTime();
+  NativeSeedProfile.writePreliminary(source,b,minX,maxX,minZ,maxZ,2);
+  long t2=System.nanoTime();
+  if(java.nio.file.Files.mismatch(a,b)!=-1)throw new IllegalStateException("parallel preliminary profile bytes differ");
+  var forward=new ArrayList<NativeSeedProfile.SurfaceChunk>();
+  try(var batch=new PreliminarySurveyBatch(source,Math.floorDiv(minX,16),Math.floorDiv(maxX,16),Math.floorDiv(minZ,16),Math.floorDiv(maxZ,16),2)){
+   for(int cx=Math.floorDiv(minX,16);cx<=Math.floorDiv(maxX,16);cx++)for(int cz=Math.floorDiv(minZ,16);cz<=Math.floorDiv(maxZ,16);cz++)forward.add(batch.next(cx,cz));
+  }
+  for(int i=forward.size()-1;i>=0;i--){var expected=forward.get(i);if(!expected.equals(source.preliminaryProfileChunk(expected.cx(),expected.cz())))throw new IllegalStateException("cold climate reverse order mismatch");}
+  log.accept("WWL PARALLEL PRECARVER PARITY PASS chunks="+forward.size()+" exactFileBytes="+java.nio.file.Files.size(a)+" oneWorkerNs="+(t1-t0)+" twoWorkerNs="+(t2-t1)+" reverseColdChunks=exact policy="+PreliminaryClimate.POLICY);
+ }
  /** Public seed20261223 known dry/snow and wet samples from prior actual CI;
   * caller may supply additional independently selected cave/other seed targets. */
  public static List<Target> publicTargets(){return List.of(new Target(-21,22),new Target(-32,31),new Target(37,-29),new Target(-20,22),new Target(10,-8));}

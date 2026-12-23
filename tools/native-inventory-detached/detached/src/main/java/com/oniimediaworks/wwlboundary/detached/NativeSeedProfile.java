@@ -107,7 +107,7 @@ public final class NativeSeedProfile {
  private static String surfaceDigest(AnalyticalTerrainSampler.Identity identity,int cx,int cz,List<Column> rows,int marks,String stage){
   // All strings native namespaced state/biome alphabet and fixed record order.
   StringBuilder text=new StringBuilder(16384);
-  text.append("wwl-detached-surface-profile/v3\n").append(stage).append('|').append(identity.seed()).append('|').append(identity.dimension()).append('|')
+  text.append("wwl-detached-surface-profile/v4\n").append(stage).append('|').append(stage.equals(SURFACE_STAGE)?PreliminaryClimate.POLICY:"stock-native-context").append('|').append(identity.seed()).append('|').append(identity.dimension()).append('|')
    .append(identity.engine()).append('|').append(identity.samplerVersion()).append('|').append(identity.settingsDigest()).append('|')
    .append(identity.registryDigest()).append('|').append(identity.boundaryRevisionDigest()).append('|').append(cx).append('|').append(cz).append('|').append(marks).append('\n');
   for(Column c:rows)text.append(c.lx()).append('|').append(c.lz()).append('|').append(c.ground()).append('|').append(c.groundState()).append('|')
@@ -135,14 +135,31 @@ public final class NativeSeedProfile {
   * one chunk's 256 column records. Stable numeric chunk/column traversal.
   */
  public static void write(VirtualTerrainSource source,Path file,int minX,int maxX,int minZ,int maxZ)throws IOException{
-  writeInternal(source,file,minX,maxX,minZ,maxZ,false);
+  writeInternal(source,file,minX,maxX,minZ,maxZ,false,1);
  }
  /** Site/layout preview; caller must independently confirm complete CARVERS
   * terrain before accepting any plan, and may retry full survey on failure. */
  public static void writePreliminary(VirtualTerrainSource source,Path file,int minX,int maxX,int minZ,int maxZ)throws IOException{
-  writeInternal(source,file,minX,maxX,minZ,maxZ,true);
+  writePreliminary(source,file,minX,maxX,minZ,maxZ,1);
  }
- private static void writeInternal(VirtualTerrainSource source,Path file,int minX,int maxX,int minZ,int maxZ,boolean preliminary)throws IOException{
+ public static void writePreliminary(VirtualTerrainSource source,Path file,int minX,int maxX,int minZ,int maxZ,int workers)throws IOException{
+  writeInternal(source,file,minX,maxX,minZ,maxZ,true,workers);
+ }
+ /** Only retry with workers=1 after failure if the parallel worker pool
+  * actually stopped; try-with-resources may attach close failure as suppressed. */
+ public static boolean preliminaryWorkersQuiescent(Throwable failure){
+  if(failure==null)return true;
+  Set<Throwable> seen=Collections.newSetFromMap(new IdentityHashMap<>());
+  ArrayDeque<Throwable> queue=new ArrayDeque<>();queue.add(failure);
+  while(!queue.isEmpty()){
+   Throwable t=queue.remove();if(!seen.add(t))continue;
+   if(t instanceof PreliminarySurveyBatch.WorkersNotQuiescent)return false;
+   if(t.getCause()!=null)queue.add(t.getCause());
+   Collections.addAll(queue,t.getSuppressed());
+  }
+  return true;
+ }
+ private static void writeInternal(VirtualTerrainSource source,Path file,int minX,int maxX,int minZ,int maxZ,boolean preliminary,int workers)throws IOException{
   Objects.requireNonNull(source);Objects.requireNonNull(file);
   long width=(long)maxX-minX+1,length=(long)maxZ-minZ+1;
   if(width<=0||length<=0||width>MAX_COLUMNS||length>MAX_COLUMNS||width*length>MAX_COLUMNS||
@@ -161,7 +178,8 @@ public final class NativeSeedProfile {
   boolean moved=false;
   try{
    try(var out=Files.newBufferedWriter(temp,StandardCharsets.UTF_8,StandardOpenOption.TRUNCATE_EXISTING);
-       var json=new JsonWriter(out)){
+       var json=new JsonWriter(out);
+       var batch=preliminary?new PreliminarySurveyBatch(source,Math.floorDiv(minX,16),Math.floorDiv(maxX,16),Math.floorDiv(minZ,16),Math.floorDiv(maxZ,16),workers):null){
     json.setSerializeNulls(true);
     json.beginObject();
     json.name("schema_version").value(1);
@@ -182,6 +200,7 @@ public final class NativeSeedProfile {
     json.name("physical_chunk_generation").value(false);
     json.name("terrain_stage").value(preliminary?SURFACE_STAGE:CARVERS_STAGE);
     json.name("final_terrain_qualification").value(false);
+    if(preliminary)json.name("preliminary_climate_history_policy").value(PreliminaryClimate.POLICY);
     json.name("chunk_provenance_semantics").value("exact detached surface rows and source identity at declared stage only; not a full-height snapshot hash or final terrain");
     json.name("profile_bounds").beginArray().value(minX).value(maxX).value(minZ).value(maxZ).endArray();
     json.name("column_schema").beginArray();
@@ -194,7 +213,7 @@ public final class NativeSeedProfile {
     for(int cx=Math.floorDiv(minX,16);cx<=Math.floorDiv(maxX,16);cx++){
      for(int cz=Math.floorDiv(minZ,16);cz<=Math.floorDiv(maxZ,16);cz++){
       if(Thread.currentThread().isInterrupted())throw new IOException("native survey interrupted");
-      var evidence=preliminary?source.preliminaryProfileChunk(cx,cz):source.profileChunk(cx,cz);
+      var evidence=preliminary?batch.next(cx,cz):source.profileChunk(cx,cz);
       if(evidence.cx()!=cx||evidence.cz()!=cz||evidence.columns().size()!=256||!evidence.stage().equals(preliminary?SURFACE_STAGE:CARVERS_STAGE))throw new IllegalStateException("incomplete native surface projection");
       List<Column> columns=evidence.columns();
       json.name(cx+","+cz).beginObject();

@@ -167,6 +167,9 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
    if(!resume&&Boolean.getBoolean("wwl.ci.profile-parity")&&"true".equals(System.getenv("GITHUB_ACTIONS"))){
     NativeSeedProfileParity.run(source,NativeSeedProfileParity.publicTargets(),getLogger()::info);
     NativeSeedProfileParity.runPreCarvers(source,NativeSeedProfileParity.publicTargets(),getLogger()::info);
+    Path parity=Files.createTempDirectory("wwl-profile-parity-");
+    NativeSeedProfileParity.parallelParity(source,parity.resolve("a"),-336,-305,352,383,getLogger()::info);
+    NativeSeedProfileParity.parallelParity(source,parity.resolve("b"),592,623,-464,-433,getLogger()::info);
     NativeSeedProfileParity.scoutRepeat(source,-1024,1023,-1024,1023,getLogger()::info);
    }
    if(plan==null){

@@ -88,6 +88,9 @@ final class SeedCityBootstrap {
   }
   List<String> refusals=new ArrayList<>();
   boolean preliminary=c.getBoolean("city.preliminary-surface-survey",true);
+  int limit="true".equals(System.getenv("GITHUB_ACTIONS"))?2:4;
+  int workers=c.getInt("city.planning-workers",Math.max(1,Math.min(limit,Runtime.getRuntime().availableProcessors()-1)));
+  need(workers>=1&&workers<=limit,"bounded preliminary planning worker count");
   int cityWidth=section==null?500:section.getInt("width",500),cityLength=section==null?750:section.getInt("length",750),ring=section==null?48:section.getInt("transition_width",48);
   record Survey(int minX,int maxX,int minZ,int maxZ){}
   long totalStart=System.nanoTime();
@@ -103,14 +106,15 @@ final class SeedCityBootstrap {
    for(int wi=0;wi<windows.size();wi++){
    var window=windows.get(wi);
    for(int stage=preliminary?0:1;stage<=1;stage++){
-   boolean pre=stage==0,planned=false;
+   boolean pre=stage==0,planned=false,profileReady=false;
    String attempt=i+"-"+wi+"-"+stage;
    Path survey=scratch.resolve("survey-"+attempt+".json"),output=scratch.resolve("plan-"+attempt);
    plugin.getLogger().info("WWL seed "+world.getSeed()+" planning "+(pre?"preliminary surface":"exact carvers")+" virtual survey "+attempt+" bounds="+window+"; no world chunks created");
    long start=System.nanoTime();
    try{
-    if(pre)NativeSeedProfile.writePreliminary(source,survey,window.minX,window.maxX,window.minZ,window.maxZ);
+    if(pre)NativeSeedProfile.writePreliminary(source,survey,window.minX,window.maxX,window.minZ,window.maxZ,workers);
     else NativeSeedProfile.write(source,survey,window.minX,window.maxX,window.minZ,window.maxZ);
+    profileReady=true;
     plugin.getLogger().info("WWL seed virtual survey seconds="+(System.nanoTime()-start)/1e9);
     start=System.nanoTime();
     var process=new ProcessBuilder("python3","-B",planner.resolve("seed_city_runtime.py").toString(),"--profile",survey.toString(),"--out",output.toString(),"--settings",settings.toString())
@@ -149,7 +153,8 @@ final class SeedCityBootstrap {
     // If a preliminary plan was structurally feasible but the exact CARVERS
     // confirmation rejected it, retry the same full native source once.
     // If no layout was viable, move directly to the next bounded window.
-    if(pre&&!planned)break;
+    if(!NativeSeedProfile.preliminaryWorkersQuiescent(ex))throw ex;
+    if(pre&&profileReady&&!planned)break;
    }
    }
    }
