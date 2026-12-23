@@ -1,14 +1,14 @@
-name: WWL exact stable Youer seed-derived native city player and cold restart 1055
+name: WWL exact Youer predecessor differential diagnostic
 on:
   push:
-    branches: [ci/youer-city-surface-1055]
+    branches: [ci/youer-city-predecessor-diagnose]
 permissions:
   contents: read
   actions: read
 jobs:
   actual:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 15
     env:
       WWL_DESIGNATED_BUILD: '1'
       WWL_CITY_SEED: '123'
@@ -24,9 +24,4 @@ jobs:
         with:
           node-version: '22'
       - run: bash tools/youer-primary-native/build-ci.sh
-      - run: python3 tools/youer-primary-native/city-player.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: WWL-Youer-1055-city-verified
-          path: ${{ env.WWL_YOUER_VERIFIED }}/
-          if-no-files-found: error
+      - run: python3 tools/youer-primary-native/diagnose-player.py

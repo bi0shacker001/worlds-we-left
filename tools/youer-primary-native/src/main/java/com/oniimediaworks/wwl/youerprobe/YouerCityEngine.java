@@ -39,6 +39,8 @@ public final class YouerCityEngine {
  static volatile Map<Long,Slice> slices=Map.of();
  static volatile Map<Long,Integer> distance=Map.of();
  static volatile boolean ready;
+ static volatile Map<Long,Snapshot> diagnosis=Map.of();
+ static final boolean DIAG=HOSTED&&Boolean.getBoolean("wwl.youer.diagnose");
  YouerCityPlan plan;
  BlockPos spawn;
  static void need(boolean b,String why){
@@ -99,6 +101,18 @@ public final class YouerCityEngine {
   OverworldPolicy.bind(reg,(NoiseBasedChunkGenerator)gen,null);
   var sampler=new YouerDetachedTerrain((NoiseBasedChunkGenerator)gen,reg,SEED,false,false);
   System.out.println("WWL YOUER CITY REGISTRY "+sampler.fingerprint());
+  if(DIAG){
+   need(SEED==123L,"exact failed diagnostic seed");
+   var samples=new HashMap<Long,Snapshot>();
+   var d=new HashMap<Long,Integer>();
+   for(int x=89;x<=94;x++)for(int z=15;z<=20;z++){
+    long k=ChunkPos.asLong(x,z);samples.put(k,sampler.sample(x,z));d.put(k,0);
+   }
+   diagnosis=Map.copyOf(samples);distance=Map.copyOf(d);
+   spawn=new BlockPos(1466,87,296);ready=true;
+   System.out.println("WWL YOUER DIAG READY "+diagnosis.size()+" targets");
+   return;
+  }
   var src=new YouerTerrainSource(sampler);
   try {
    Path pins=ROOT.resolve("wwl-generated-city-proof.json");
@@ -164,7 +178,26 @@ public final class YouerCityEngine {
  public static boolean pending(ChunkAccess c){return entered.get(c.getPos().toLong())==c;}
  public static void before(WorldGenContext ctx,ChunkAccess c){
   if(!ctx.level().dimension().equals(Level.OVERWORLD))return;
-  identity(ctx.level());long k=c.getPos().toLong();var s=slices.get(k);if(s==null)return;
+  identity(ctx.level());long k=c.getPos().toLong();
+  if(DIAG){
+   Snapshot expected=diagnosis.get(k);
+   if(expected!=null){
+    var actual=YouerDetachedTerrain.snapshot((ProtoChunk)c);var cmp=YouerDetachedTerrain.compare(expected,actual);
+    Map<String,Integer> diff=new TreeMap<>(),biomes=new TreeMap<>();List<String> examples=new ArrayList<>();
+    for(int i=0;i<98304;i++)if(!expected.blocks().get(i).equals(actual.blocks().get(i))){
+      String pair=expected.blocks().get(i)+" -> "+actual.blocks().get(i);diff.merge(pair,1,Integer::sum);
+      if(examples.size()<24)examples.add((i%16)+","+(i/256-64)+","+(i/16%16)+":"+pair);
+    }
+    for(int i=0;i<1536;i++)if(!expected.biomes().get(i).equals(actual.biomes().get(i)))
+       biomes.merge(expected.biomes().get(i)+" -> "+actual.biomes().get(i),1,Integer::sum);
+    var a=BitSet.valueOf(expected.airCarvingMask().stream().mapToLong(Long::longValue).toArray());
+    var b=BitSet.valueOf(actual.airCarvingMask().stream().mapToLong(Long::longValue).toArray());
+    int ea=a.cardinality(),eb=b.cardinality();a.xor(b);
+    System.out.println("WWL YOUER DIAG "+c.getPos()+" "+cmp+" block="+diff+" examples="+examples+" biome="+biomes+" carver="+ea+"/"+eb+" xor="+a.cardinality());
+   }
+   return;
+  }
+  var s=slices.get(k);if(s==null)return;
   need(c instanceof ProtoChunk&&!c.getClass().getSimpleName().contains("Imposter")&&c.getPersistedStatus()==ChunkStatus.CARVERS,"virgin CARVERS only "+c.getPos());
   ProtoChunk p=(ProtoChunk)c;
   need(!p.isOldNoiseGeneration()&&p.getBelowZeroRetrogen()==null&&p.getUpgradeData().isEmpty()&&entered.putIfAbsent(k,p)==null,"old or duplicate target");
