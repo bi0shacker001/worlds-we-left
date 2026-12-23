@@ -319,8 +319,9 @@ public final class DirectRC6 extends JavaPlugin implements Listener {
   @Override public Surface surface(int x,int z){
    Chunk c=key(x,z);int lx=Math.floorMod(x,16),lz=Math.floorMod(z,16),col=lx+16*lz;var donor=chunks.get(c).ground[col];var im=image(c);var q=im.plan.columns().get(col);
    if(!"apron".equals(targets.get(c)))return new Surface(donor.y,nativeBiome(c,x,donor.y,z),donor.state,0);
-   int y=q.groundY();int density=OrganicApronPolicy.limits(seed,x,z,q.apronDistance(),reader.manifest().transitionWidth(),true).densityPermille();
-   return new Surface(y,nativeBiome(c,x,y,z),im.states[idx(lx,y,lz)],density);
+   int y=q.groundY();var large=OrganicApronPolicy.limits(seed,x,z,q.apronDistance(),reader.manifest().transitionWidth(),true);
+   var small=OrganicApronPolicy.limits(seed,x,z,q.apronDistance(),reader.manifest().transitionWidth(),false);
+   return new Surface(y,nativeBiome(c,x,y,z),im.states[idx(lx,y,lz)],large.densityPermille(),small.densityPermille(),large.maxHeight(),large.maxRadius());
   }
   @Override public Ownership ownership(Pos p,String expected){return "apron".equals(targets.get(key(p.x(),p.z())))?Ownership.AVAILABLE:Ownership.RESERVED;}
   @Override public Emission emission(Pos p,String expected){return Emission.UNPUBLISHED;}

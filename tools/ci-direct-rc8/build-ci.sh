@@ -37,7 +37,7 @@ java -jar "$out/ecj.jar" -21 -proc:none -cp "$cp_native" -d "$out/classes" \
 java -jar "$out/ecj.jar" -21 -proc:none -cp "$out/classes:$cp_native" -d "$out/tests" \
   tests/*.java ../../core/tests/WorldGenerationPolicyTest.java
 cp_tests="$out/classes:$out/tests:$cp_native"
-for t in ChunkPublicationLedgerTest ChunkSemanticDigestTest DirectGenerationSchedulerTest OrganicApronPolicyTest RegionalFeaturePlannerTest SeededVanillaFeatureCandidatesTest NativeOriginPolicyTest WorldGenerationPolicyTest StructureConfirmationTest; do
+for t in ChunkPublicationLedgerTest ChunkSemanticDigestTest DirectGenerationSchedulerTest OrganicApronPolicyTest OrganicApronShapeTest RegionalFeaturePlannerTest SeededVanillaFeatureCandidatesTest NativeOriginPolicyTest WorldGenerationPolicyTest StructureConfirmationTest; do
  java -cp "$cp_tests" "com.oniimediaworks.wwlboundary.$t"
 done
 java -cp "$cp_tests" com.oniimediaworks.firstlightworld.ChestMetadataTest

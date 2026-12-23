@@ -68,3 +68,11 @@ never clipped. CI's two adjacent synthetic city chunks are one origin, the
 shore another; confirmation occurs before first write claim in that region,
 then bound into receipt digest. The fixture contains simple chests/paving,
 not a production procedural building or validated full native terrain solver.
+
+Organic apron branch: actual authored large shapes are generated with policy
+height/radius caps (not clipped) and spaced independent small-groundcover
+origins with a higher near-edge density floor. Complete footprint resolution
+still precedes each chunk-local slice. Unknown biomes intentionally have no
+authored recipes; this is not native registry-exact ecology or open-world
+guard qualification. At the outer edge only the supported recipe multiplier
+reaches one; do not claim full native feature parity.

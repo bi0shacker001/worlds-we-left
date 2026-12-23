@@ -13,10 +13,11 @@ public final class SeededVanillaFeatureCandidates {
     public static final int GRID=7;
     public enum Kind { OAK, BIRCH, RED_MUSHROOM, BROWN_MUSHROOM }
     /** Density multiplier, 0..1000, from the globally frozen organic apron field. */
-    public record Surface(int groundY,String biome,String surfaceState,int densityPermille) {
+    public record Surface(int groundY,String biome,String surfaceState,int densityPermille,int smallDensityPermille,int maxHeight,int maxRadius) {
+        public Surface(int y,String biome,String state,int density){this(y,biome,state,density,density,8,MAX_RADIUS);}
         public Surface {
             Objects.requireNonNull(biome);Objects.requireNonNull(surfaceState);
-            if(densityPermille<0||densityPermille>1000)throw new IllegalArgumentException("invalid density");
+            if(densityPermille<0||densityPermille>1000||smallDensityPermille<0||smallDensityPermille>1000||maxHeight<1||maxHeight>64||maxRadius<1||maxRadius>64)throw new IllegalArgumentException("invalid density");
         }
     }
     public interface Terrain {
@@ -72,28 +73,63 @@ public final class SeededVanillaFeatureCandidates {
                 Kind k=p.kinds()[bounded(mix(n^0x1137e5L),p.kinds().length)];
                 Candidate c=construct(t,s,x,z,k,mix(n^0x7777bfL));if(c!=null)out.add(c);
             }
+        // Separate deterministic small-groundcover lattice, not clipped trees.
+        enumerateSmall(t,origins,out);
         if(!pin.equals(t.pin()))throw new IllegalArgumentException("terrain/registry inputs drifted");
         out.sort(Comparator.comparing(Candidate::key));
         return List.copyOf(out);
+    }
+    private static String[] smallKinds(String biome){
+      return switch(biome){
+       case "minecraft:plains","minecraft:sunflower_plains","minecraft:meadow"->new String[]{"short_grass","short_grass","dandelion","poppy","azure_bluet"};
+       case "minecraft:forest","minecraft:flower_forest","minecraft:birch_forest","minecraft:old_growth_birch_forest"->new String[]{"fern","short_grass","short_grass","dandelion"};
+       case "minecraft:dark_forest"->new String[]{"fern","short_grass","short_grass"};
+       case "minecraft:mushroom_fields"->new String[]{"brown_mushroom","red_mushroom"};
+       default->new String[0];};
+    }
+    private static void enumerateSmall(Terrain t,Rect origins,List<Candidate> out){
+      final int smallGrid=4;
+      long nx=(long)Math.floorDiv(origins.maxX(),smallGrid)-Math.floorDiv(origins.minX(),smallGrid)+1;
+      long nz=(long)Math.floorDiv(origins.maxZ(),smallGrid)-Math.floorDiv(origins.minZ(),smallGrid)+1;
+      if(nx>10000||nz>10000||nx*nz>100000)throw new IllegalArgumentException("small feature enumeration exceeds bound");
+      for(int gz=Math.floorDiv(origins.minZ(),smallGrid);gz<=Math.floorDiv(origins.maxZ(),smallGrid);gz++)
+       for(int gx=Math.floorDiv(origins.minX(),smallGrid);gx<=Math.floorDiv(origins.maxX(),smallGrid);gx++){
+        long n=gridSeed(t.pin().worldSeed()^0x534d414c4c464c4fL,gx,gz);
+        int x=Math.addExact(Math.multiplyExact(gx,smallGrid),bounded(n,smallGrid));
+        int z=Math.addExact(Math.multiplyExact(gz,smallGrid),bounded(mix(n),smallGrid));
+        if(!origins.contains(new Pos(x,0,z)))continue;
+        Surface surface=Objects.requireNonNull(t.surface(x,z),"unknown small feature surface");
+        String[] species=smallKinds(surface.biome());int density=420*surface.smallDensityPermille()/1000;
+        if(species.length==0||bounded(mix(n^0x99813L),1000)>=density)continue;
+        String kind=species[bounded(mix(n^0x4421L),species.length)];int gy=surface.groundY();
+        if(gy<=t.minY()||gy>=t.maxY())continue;
+        String base=requiredState(t,new Pos(x,gy,z));
+        if(!block(base).equals(block(surface.surfaceState())))throw new IllegalArgumentException("small surface evidence mismatch");
+        boolean shroom=kind.endsWith("_mushroom");
+        if(!(shroom?soil(base):treeSoil(base))||!support(requiredState(t,new Pos(x,gy-1,z))))continue;
+        Pos origin=new Pos(x,gy+1,z);if(!air(requiredState(t,origin)))continue;
+        out.add(new Candidate("minecraft:"+kind+":wwl-small-v1:"+x+","+(gy+1)+","+z,origin,Map.of(origin,"minecraft:"+kind)));
+       }
     }
     private static Candidate construct(Terrain t,Surface s,int x,int z,Kind k,long seed){
         int gy=s.groundY();if(gy<=t.minY()||gy>t.maxY()-10)return null;
         boolean shroom=k==Kind.RED_MUSHROOM||k==Kind.BROWN_MUSHROOM;
         if(!Objects.equals(block(requiredState(t,new Pos(x,gy,z))),block(s.surfaceState())))throw new IllegalArgumentException("surface report disagrees with terrain");
         if(!(shroom?soil(s.surfaceState()):treeSoil(s.surfaceState()))||!support(requiredState(t,new Pos(x,gy-1,z))))return null;
-        int y=gy+1,h=5+bounded(seed,3);
-        Map<Pos,String> cells=shroom?mushroom(x,y,z,h,k):tree(x,y,z,h,k,seed);
+        int y=gy+1,h=Math.min(5+bounded(seed,3),s.maxHeight()-1),radius=Math.min(MAX_RADIUS,s.maxRadius());
+        if(h<3)return null;
+        Map<Pos,String> cells=shroom?mushroom(x,y,z,h,k,radius):tree(x,y,z,h,k,seed,radius);
         for(Pos pos:cells.keySet()){
             if(pos.y()<t.minY()||pos.y()>t.maxY()||!air(requiredState(t,pos)))return null;
         }
         String id="minecraft:"+k.name().toLowerCase(Locale.ROOT)+":wwl-v1:"+x+","+y+","+z;
         return new Candidate(id,new Pos(x,y,z),cells);
     }
-    private static Map<Pos,String> tree(int x,int y,int z,int h,Kind k,long seed){
+    private static Map<Pos,String> tree(int x,int y,int z,int h,Kind k,long seed,int radius){
         String type=k==Kind.BIRCH?"birch":"oak";Map<Pos,String> cells=new HashMap<>();
         for(int dy=0;dy<h;dy++)cells.put(new Pos(x,y+dy,z),"minecraft:"+type+"_log[axis=y]");
         for(int dy=h-3;dy<=h;dy++){
-            int r=dy>=h-1?1:2;
+            int r=Math.min(radius,dy>=h-1?1:2);
             for(int dx=-r;dx<=r;dx++)for(int dz=-r;dz<=r;dz++){
                 if(Math.abs(dx)==r&&Math.abs(dz)==r&&(dy>=h-1||bounded(mix(seed^((long)dx<<32)^dz^dy),4)==0))continue;
                 Pos p=new Pos(x+dx,y+dy,z+dz);if(cells.containsKey(p))continue;
@@ -112,20 +148,21 @@ public final class SeededVanillaFeatureCandidates {
                 ",up="+!shape.contains(new Pos(p.x(),p.y()+1,p.z()))+
                 ",west="+!shape.contains(new Pos(p.x()-1,p.y(),p.z()))+"]";
     }
-    private static Map<Pos,String> mushroom(int x,int y,int z,int h,Kind k){
+    private static Map<Pos,String> mushroom(int x,int y,int z,int h,Kind k,int radius){
         Map<Pos,String> cells=new HashMap<>();Set<Pos> stem=new HashSet<>(),cap=new HashSet<>();
         for(int dy=0;dy<h;dy++)stem.add(new Pos(x,y+dy,z));
         int top=y+h;
         if(k==Kind.BROWN_MUSHROOM){
-            for(int dx=-3;dx<=3;dx++)for(int dz=-3;dz<=3;dz++)
-                if(Math.abs(dx)+Math.abs(dz)<6)cap.add(new Pos(x+dx,top,z+dz));
+            for(int dx=-radius;dx<=radius;dx++)for(int dz=-radius;dz<=radius;dz++)
+                if(Math.abs(dx)+Math.abs(dz)<2*radius)cap.add(new Pos(x+dx,top,z+dz));
         }else{
+            int r=Math.min(2,radius);
             for(int dx=-1;dx<=1;dx++)for(int dz=-1;dz<=1;dz++)cap.add(new Pos(x+dx,top,z+dz));
-            for(int yy=top-2;yy<top;yy++)for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++)
-                if((Math.abs(dx)==2||Math.abs(dz)==2)&&Math.abs(dx)+Math.abs(dz)<4)cap.add(new Pos(x+dx,yy,z+dz));
+            for(int yy=top-2;yy<top;yy++)for(int dx=-r;dx<=r;dx++)for(int dz=-r;dz<=r;dz++)
+                if((Math.abs(dx)==r||Math.abs(dz)==r)&&Math.abs(dx)+Math.abs(dz)<2*r)cap.add(new Pos(x+dx,yy,z+dz));
             // Fill shoulder ring so cap sides and roof connect by face adjacency.
-            for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++)
-                if(Math.abs(dx)+Math.abs(dz)<4)cap.add(new Pos(x+dx,top-1,z+dz));
+            for(int dx=-r;dx<=r;dx++)for(int dz=-r;dz<=r;dz++)
+                if(Math.abs(dx)+Math.abs(dz)<2*r)cap.add(new Pos(x+dx,top-1,z+dz));
         }
         stem.removeAll(cap);
         Set<Pos> shape=new HashSet<>(stem);shape.addAll(cap);
