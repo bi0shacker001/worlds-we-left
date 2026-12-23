@@ -12,7 +12,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - run: python3 -B -m unittest test_reservation_stage test_perimeter_wall15 test_cycle_authority16
+      - run: python3 -B -m unittest test_reservation_stage test_perimeter_wall15 test_cycle_authority16 test_bridge_wet_profile
         working-directory: tools/native-inventory-detached/city-source
       - name: Compile and test durable whole-chunk protection authority only
         run: |

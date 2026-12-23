@@ -70,6 +70,8 @@ def run(S,P):
     deck=set().union(*rows[min(wetrows):max(wetrows)+1]);banks=set().union(*rows[:min(wetrows)],*rows[max(wetrows)+1:])
     if (deck|banks)&(forbidden|oldB):continue
     wl=[]
+    wet_idxs=[(b-sz)*W+a-sx for a,b in map(f,deck&wet)]
+    if any(not S['bridgeable'][i] for i in wet_idxs):continue
     for v in deck&wet:
      a,b=f(v);wl.append(H[v]+dep[(b-sz)*W+a-sx]-1)
     y=max(wl)+1

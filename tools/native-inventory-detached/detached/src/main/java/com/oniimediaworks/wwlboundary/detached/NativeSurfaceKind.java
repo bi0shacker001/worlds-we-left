@@ -8,6 +8,6 @@ final class NativeSurfaceKind {
  private static final Set<String> AIR=Set.of("air","cave_air","void_air");
  static String base(String s){return NativeGround.base(s);}
  static boolean geology(String name){return NativeGround.geology(name);}
- static boolean wet(String state){return WET.contains(base(state))||state.contains("waterlogged=true");}
+ static boolean wet(String state){return WET.contains(base(state));}
  static boolean skip(String state){String n=base(state);return AIR.contains(n)||wet(state)||n.equals("snow")||n.equals("powder_snow");}
 }
