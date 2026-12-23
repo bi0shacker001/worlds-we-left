@@ -110,6 +110,7 @@ public final class NativeSitePatchScout {
   }
   return best;
  }
+ public static double surveyPriority(Focus focus){return focus.score()+0.5*focus.proxyBudgetMisses();}
  /** Rank original deterministic candidate windows, never change their full
   * survey extents by default. Unscouted/time-budget-expired windows remain
   * fallback candidates in original order. At most 64 patches/window, 12 windows.
@@ -173,7 +174,14 @@ public final class NativeSitePatchScout {
     }
    }finally{if(interrupted)Thread.currentThread().interrupt();}
   }
-  ranked.sort(Comparator.comparing(Ranked::focus,FOCUS_ORDER).thenComparingInt(v->v.window.id));
+  // These are sparse 16x16 terrain proxies, not exact 33x33 permit tests.
+  // Keep each observed candidate focus unchanged; order whole native survey
+  // windows by the continuous terrain/earthwork score with a small soft miss
+  // cost instead of lexicographically promoting one marginal proxy threshold.
+  // The actual irregular city planner still makes the exact viability decision.
+  ranked.sort(Comparator.comparingDouble((Ranked hit)->surveyPriority(hit.focus()))
+          .thenComparingInt(hit->hit.focus().proxyBudgetMisses())
+          .thenComparing(hit->hit.focus().tie()).thenComparingInt(hit->hit.window().id()));
   return new Result(ranked,skipped,sampled,TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-start),expired,STAGE);
  }
 }

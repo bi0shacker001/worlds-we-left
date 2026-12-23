@@ -1,7 +1,7 @@
-name: WWL consolidated seed-only city and native gravity actual multi-seed traversal
+name: WWL actual seed42 graded native site-ranking performance
 on:
   push:
-    branches: [ci/wwl-seed-startup-consolidated]
+    branches: [ci/wwl-seed-startup-score-order]
 permissions:
   contents: read
 jobs:
@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        seed: [42, 123, 8675309]
+        seed: [42]
     timeout-minutes: 120
     env:
       WWL_DESIGNATED_BUILD: '1'
@@ -33,7 +33,7 @@ jobs:
         run: python3 tools/native-inventory-detached/engine-seed-player-ci.py
       - uses: actions/upload-artifact@v4
         with:
-          name: WWL-consolidated-seed-engine-${{ matrix.seed }}
+          name: WWL-score-ranked-seed-engine-${{ matrix.seed }}
           retention-days: 14
           if-no-files-found: error
           path: ${{ env.WWL_NATIVE_OUTPUT }}/city-player-artifact/

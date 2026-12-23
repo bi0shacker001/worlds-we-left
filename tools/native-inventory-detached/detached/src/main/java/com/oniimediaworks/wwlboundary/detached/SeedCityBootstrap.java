@@ -93,7 +93,7 @@ final class SeedCityBootstrap {
    var ordering=new ArrayList<int[]>();var seen=new HashSet<Integer>();
    for(var hit:ranked.ranked()){
     int id=hit.window().id();int[] pt=candidates.get(id);
-    plugin.getLogger().info("WWL seed patch candidate "+id+" center="+pt[0]+","+pt[1]+" focus="+hit.focus()+" evidence="+hit.patchDigest());
+    plugin.getLogger().info("WWL seed patch candidate "+id+" center="+pt[0]+","+pt[1]+" priority="+NativeSitePatchScout.surveyPriority(hit.focus())+" focus="+hit.focus()+" evidence="+hit.patchDigest());
     ordering.add(pt);seen.add(id);hints.put(pt,hit.focus());
    }
    for(var unknown:ranked.unscouted())plugin.getLogger().warning("WWL seed patch candidate unknown "+unknown.window().id()+": "+unknown.reason());
