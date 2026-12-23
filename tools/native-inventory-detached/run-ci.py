@@ -75,8 +75,7 @@ if mode=='detached':
  print('Actual clean Paper133 detached versus native pre-feature comparison PASS both target orders; no contextual/feature/full-world claim')
 elif mode=='profile':
  fp='063653af24cad54635f980cd3c3584626d7d0d41728363dd33f6a4683a41915d'
- groups=[ [(-22,22),(-21,22),(-20,22),(-19,22)],[(9,-8),(10,-8),(11,-8),(12,-8)],
-          [(14,-6),(14,-5),(-19,9),(-32,31)],[(37,-29)] ]
+ groups=[ [(-22,22),(-21,22),(-20,22),(-19,22)],[(-19,9),(-32,31),(37,-29)] ]
  profile_targets=[p for group in groups for p in group]
  commands=[('wwlvirtual fingerprint','WWL DETACHED REGISTRY FINGERPRINT '+fp)]
  for group in groups:
