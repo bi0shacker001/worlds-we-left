@@ -102,7 +102,7 @@ public final class NativeCityProbe extends JavaPlugin implements Listener {
        if((expected.size()+rejected)%64==0)getLogger().info("WWL CITY VIRTUAL PROGRESS qualified="+expected.size()+" rejected="+rejected+" total="+order.size());
       }
       need(rejected==0,"full city native rejects="+rejected+" reasons="+reasons);
-      String supportProof=NativeCityPlan.verifySupport(supports);getLogger().info("WWL CITY SUPPORT "+supportProof);
+      String supportProof=NativeCityPlan.verifySupport(supports,source);getLogger().info("WWL CITY SUPPORT "+supportProof);
       plan.verifyIrrigation(source);
       Bukkit.getScheduler().runTask(this,()->{
        try{for(var k:order)assertVirgin(w,k);

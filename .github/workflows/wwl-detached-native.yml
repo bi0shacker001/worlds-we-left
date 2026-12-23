@@ -25,26 +25,15 @@ jobs:
           node-version: '22'
       - uses: actions/download-artifact@v4
         with:
-          name: WWL-scout-selected-native-8675309
-          path: ${{ runner.temp }}/public-donor
-          run-id: 51252573352
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Reconstruct exact public 92-plot source from prior native survey
-        run: |
-          test -f "$RUNNER_TEMP/public-donor/native-profile.json.gz"
-          (cd "$RUNNER_TEMP/public-donor"; sha256sum --check --strict SHA256SUMS)
-          p="$RUNNER_TEMP/native-profile.json"
-          gzip -dc "$RUNNER_TEMP/public-donor/native-profile.json.gz" > "$p"
-          printf '%s  %s\n' 4fda6fc4c51c0eaa3528f0ccd34433ff5586f659516cd13022f72aa6e9078a99 "$p" | sha256sum --check --strict
-          python3 tools/native-inventory-detached/reconstruct-city-ci.py "$p" "$RUNNER_TEMP/public-city"
-          echo "WWL_CITY_PLAN=$RUNNER_TEMP/public-city/city-plan.json" >> "$GITHUB_ENV"
-      - name: Save exact publicly reproducible plan, native acceptance pending
-        uses: actions/upload-artifact@v4
-        with:
           name: WWL-public-full92-plan-source-qualified-only
-          retention-days: 14
-          if-no-files-found: error
-          path: ${{ runner.temp }}/public-city/city-plan.json
+          path: ${{ runner.temp }}/public-city
+          run-id: 51362648507
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify exact previously source-qualified public plan
+        run: |
+          p="$RUNNER_TEMP/public-city/city-plan.json"
+          printf '%s  %s\n' f6ffbc1714b2ff2b662b2ef71cf0a71c5fcd879979e671a0bce18d9592eaec1c "$p" | sha256sum --check --strict
+          echo "WWL_CITY_PLAN=$p" >> "$GITHUB_ENV"
       - name: Compile pinned exact native runtime
         run: bash tools/native-inventory-detached/ci-build.sh
       - name: Native actual terrain-first surface city and independent cold map

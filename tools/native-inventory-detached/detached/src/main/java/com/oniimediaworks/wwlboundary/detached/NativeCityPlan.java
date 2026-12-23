@@ -136,14 +136,27 @@ final class NativeCityPlan {
   return new Entry(terrain,structure,finalSlice,pin,List.copyOf(supports));
  }
  static long columnKey(int x,int z){return ((long)x<<32)|(z&0xffffffffL);}
- static String verifySupport(Collection<Support> support){
+ static String verifySupport(Collection<Support> support,VirtualTerrainSource source){
   Map<Long,Support> by=new HashMap<>();Map<Long,Integer> dist=new HashMap<>();ArrayDeque<Long> queue=new ArrayDeque<>();
   for(var c:support){
    long key=columnKey(c.x,c.z);need(by.putIfAbsent(key,c)==null,"duplicate support proof");
    if(c.anchored){dist.put(key,0);queue.add(key);}
   }
-  int max=0,unanchored=0;
-  for(var c:support)if(!c.anchored)unanchored++;
+  int max=0,unanchored=0,nativeBankAnchors=0;
+  for(var c:support)if(!c.anchored){
+   unanchored++;long k=columnKey(c.x,c.z);
+   boolean connected=false;
+   for(int[] m:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){
+    int x=c.x+m[0],z=c.z+m[1];if(by.containsKey(columnKey(x,z)))continue;
+    var bank=source.sample(x,z);if(bank.isEmpty())continue;
+    var v=bank.get();if(v.groundY()<c.bottom||v.groundY()>=319||fluid(v.state(v.groundY()+1)))continue;
+    for(int y=Math.min(c.top,v.groundY());y>=c.bottom;y--){
+     String top=v.state(y),below=v.state(y-1);if(!fluid(top)&&!fluid(below)&&solid(top)&&solid(below)){connected=true;break;}
+    }
+    if(connected)break;
+   }
+   if(connected){dist.put(k,0);queue.add(k);nativeBankAnchors++;}
+  }
   while(!queue.isEmpty()){
    long k=queue.remove();Support a=by.get(k);int d=dist.get(k);
    for(int[] m:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){
@@ -155,7 +168,7 @@ final class NativeCityPlan {
   }
   List<String> detached=by.entrySet().stream().filter(e->!dist.containsKey(e.getKey())).limit(15).map(e->e.getValue().toString()).toList();
   need(by.size()==dist.size(),"unanchored detached terrain support columns "+(by.size()-dist.size())+" examples="+detached);
-  return "support="+by.size()+" laterally-supported="+unanchored+" max graph span="+max;
+  return "support="+by.size()+" laterally-supported="+unanchored+" untouched-native-bank anchors="+nativeBankAnchors+" max graph span="+max;
  }
  record WorldPos(int x,int y,int z){}
  void verifyIrrigation(VirtualTerrainSource source){
