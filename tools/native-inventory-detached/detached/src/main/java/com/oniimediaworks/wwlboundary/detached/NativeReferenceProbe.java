@@ -18,7 +18,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class NativeReferenceProbe extends JavaPlugin {
  static final String NAME="wwl-virtual-scratch";
- static final long SEED=20261223L;
+ static final long SEED=Boolean.getBoolean("wwl.virtual.scout")?Long.getLong("wwl.virtual.seed",20261223L):20261223L;
  record Target(int x,int z){}
  private static final Set<Target> TARGETS=Set.of(new Target(-32,31),new Target(37,-29));
  private final Map<Target,DetachedTerrain.Comparison> results=new ConcurrentHashMap<>();
@@ -30,7 +30,7 @@ public final class NativeReferenceProbe extends JavaPlugin {
  private final java.util.concurrent.atomic.AtomicBoolean profileBusy=new java.util.concurrent.atomic.AtomicBoolean();
  @Override public void onDisable(){profileWorker.shutdownNow();}
  private synchronized VirtualTerrainSource getOrCreateVirtualSource(CraftWorld w){
-  if(virtualSource==null)virtualSource=new VirtualTerrainSource(getOrCreateSampler(w),4,-128,-128,128,128);
+  if(virtualSource==null)virtualSource=new VirtualTerrainSource(getOrCreateSampler(w),4,-512,-512,512,512);
   return virtualSource;
  }
  @Override public ChunkGenerator getDefaultWorldGenerator(String name,String id){
@@ -73,6 +73,7 @@ public final class NativeReferenceProbe extends JavaPlugin {
  @Override public boolean onCommand(CommandSender sender,Command c,String l,String[] args){
   if(!(sender instanceof ConsoleCommandSender))return true;
   if(c.getName().equalsIgnoreCase("wwlvirtualprofile"))return profile(args);
+  if(c.getName().equalsIgnoreCase("wwlvirtualscout"))return scout(args);
   if(args.length==1&&args[0].equals("fingerprint")){
    World world=getServer().getWorld(NAME);
    if(!(world instanceof CraftWorld w)||!Boolean.getBoolean("wwl.virtual.scratch")||w.getSeed()!=SEED||!w.getPlayers().isEmpty())throw new IllegalStateException("scratch identity");
@@ -122,6 +123,43 @@ public final class NativeReferenceProbe extends JavaPlugin {
    });
   }catch(RuntimeException|Error ex){profileBusy.set(false);throw ex;}
   return true;
+ }
+
+ private boolean scout(String[] args){
+  if(!Boolean.getBoolean("wwl.virtual.scout")||args.length!=4)throw new IllegalArgumentException("explicit isolated sparse scout required");
+  int cx=Integer.parseInt(args[0]),cz=Integer.parseInt(args[1]),r=Integer.parseInt(args[2]),stride=Integer.parseInt(args[3]);
+  if(r<1||r>12||stride!=8||Math.abs(cx)+r*stride>512||Math.abs(cz)+r*stride>512)throw new IllegalArgumentException("bounded sparse lattice");
+  World world=getServer().getWorld(NAME);
+  if(!(world instanceof CraftWorld w)||w.getSeed()!=SEED||!w.getPlayers().isEmpty()||!Set.of(42L,8675309L,20261223L).contains(SEED))throw new IllegalArgumentException("public scout identity");
+  if(!profileBusy.compareAndSet(false,true))throw new IllegalStateException("one analytical task");
+  var source=getOrCreateVirtualSource(w);
+  profileWorker.execute(()->{
+   try{
+    var rows=new ArrayList<Map<String,Object>>();
+    for(int dz=-r;dz<=r;dz++)for(int dx=-r;dx<=r;dx++){
+     int xchunk=cx+dx*stride,zchunk=cz+dz*stride;
+     var evidence=source.chunk(xchunk,zchunk);
+     var cols=new ArrayList<List<Object>>();int missing=0;
+     for(int lz=2;lz<16;lz+=4)for(int lx=2;lx<16;lx+=4){
+      int x=xchunk*16+lx,z=zchunk*16+lz;
+      var candidate=source.sample(x,z);
+      if(candidate.isEmpty()){missing++;continue;}
+      var c=candidate.orElseThrow();int y=c.groundY();
+      Integer water=null;
+      for(var run:c.runs())if(run.maxY()>=y&&(run.state().startsWith("minecraft:water")||run.state().startsWith("minecraft:ice")||run.state().startsWith("minecraft:packed_ice")||run.state().startsWith("minecraft:blue_ice")))water=water==null?run.maxY():Math.max(water,run.maxY());
+      cols.add(Arrays.asList(x,z,y,water,c.biome(y)));
+     }
+     var row=new LinkedHashMap<String,Object>();row.put("cx",xchunk);row.put("cz",zchunk);row.put("source_sha256",evidence.digest());row.put("unknown_columns",missing);row.put("marks",evidence.markCount());row.put("fluid_cells",evidence.nonAirFluidCells());row.put("columns",cols);rows.add(row);
+     if(rows.size()%64==0)getLogger().info("WWL VIRTUAL SCOUT "+rows.size()+" samples");
+    }
+    Map<String,Object> doc=new LinkedHashMap<>();doc.put("schema_version",1);doc.put("world_seed",SEED);doc.put("stage","SURFACE_AND_CARVERS");doc.put("provenance","exact Paper133 detached native virtual sparse analytical columns; NOT physical/complete/final terrain");
+    doc.put("registry_sha256",source.identity().registryDigest());doc.put("sampler_version",source.identity().samplerVersion());doc.put("settings_sha256",source.identity().settingsDigest());doc.put("center_chunk",List.of(cx,cz));doc.put("radius_steps",r);doc.put("stride_chunks",stride);doc.put("sample_local",List.of(2,6,10,14));doc.put("column_format",List.of("x","z","ground_y","water_or_ice_top_y","surface_biome"));doc.put("chunks",rows);
+    java.nio.file.Path dir=getDataFolder().toPath();java.nio.file.Files.createDirectories(dir);
+    var path=dir.resolve("sparse-native-scout.json");java.nio.file.Files.writeString(path,new com.google.gson.Gson().toJson(doc)+"\n",java.nio.file.StandardOpenOption.CREATE_NEW);
+    getLogger().info("WWL VIRTUAL SCOUT DONE chunks="+rows.size());
+   }catch(Exception|LinkageError ex){getLogger().log(java.util.logging.Level.SEVERE,"WWL VIRTUAL SCOUT FAILED",ex);}
+   finally{profileBusy.set(false);}
+  });return true;
  }
 
 }

@@ -1,8 +1,8 @@
-name: WWL detached vanilla terrain and registry proof
+name: WWL wide sparse actual analytical native scout
 on:
   workflow_dispatch:
   push:
-    branches: [ci/detached-native-terrain]
+    branches: [ci/wide-analytical-native-scout]
 permissions:
   contents: read
 jobs:
@@ -12,10 +12,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        probe: [detached, registry]
+        seed: [42, 8675309, 20261223]
     env:
       WWL_DESIGNATED_BUILD: '1'
-      WWL_NATIVE_PROBE: ${{ matrix.probe }}
+      WWL_NATIVE_PROBE: scout
+      WWL_SCOUT_SEED: ${{ matrix.seed }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,3 +29,12 @@ jobs:
         run: bash tools/native-inventory-detached/ci-build.sh
       - name: Test public-seed isolated exact native runtime
         run: python3 tools/native-inventory-detached/run-ci.py
+      - name: Upload public sparse numerical terrain only
+        uses: actions/upload-artifact@v4
+        with:
+          name: WWL-public-analytical-scout-${{ matrix.seed }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ${{ env.WWL_NATIVE_OUTPUT }}/scout-artifact/sparse-native-scout.json
+            ${{ env.WWL_NATIVE_OUTPUT }}/scout-artifact/SHA256SUMS
