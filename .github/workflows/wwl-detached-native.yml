@@ -31,8 +31,11 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Reconstruct exact public 92-plot source from prior native survey
         run: |
-          p="$(find "$RUNNER_TEMP/public-donor" -type f -name '*.json' -exec sha256sum {} + | awk '$1=="4fda6fc4c51c0eaa3528f0ccd34433ff5586f659516cd13022f72aa6e9078a99" {print $2}')"
-          test -f "$p"
+          test -f "$RUNNER_TEMP/public-donor/native-profile.json.gz"
+          (cd "$RUNNER_TEMP/public-donor"; sha256sum --check --strict SHA256SUMS)
+          p="$RUNNER_TEMP/native-profile.json"
+          gzip -dc "$RUNNER_TEMP/public-donor/native-profile.json.gz" > "$p"
+          printf '%s  %s\n' 4fda6fc4c51c0eaa3528f0ccd34433ff5586f659516cd13022f72aa6e9078a99 "$p" | sha256sum --check --strict
           python3 tools/native-inventory-detached/reconstruct-city-ci.py "$p" "$RUNNER_TEMP/public-city"
           echo "WWL_CITY_PLAN=$RUNNER_TEMP/public-city/city-plan.json" >> "$GITHUB_ENV"
       - name: Compile pinned exact native runtime
