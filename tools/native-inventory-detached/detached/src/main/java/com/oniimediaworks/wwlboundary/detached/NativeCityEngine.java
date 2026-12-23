@@ -124,7 +124,7 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
     if(!managed(x,z))return;var k=new NativeCityPlan.Key(x,z);
     try{
      need(initialized&&!failed.contains(k)&&i.getSeed()==plan.seed&&d instanceof CraftChunkData,"unready native engine");
-     var e=plan.resolve(source,k);var pin=pins.computeIfAbsent(k,key->pin(key,e));
+     var e=plan.resolve(source,k);plan.verifyLocalSupport(source,k,e);var pin=pins.computeIfAbsent(k,key->pin(key,e));
      need(e.pin().equals(pin.source)&&NativeCityPlan.semanticDigest(x,z,e.output()).equals(pin.blocks)&&e.output().postprocess().stream().mapToInt(List::size).sum()==pin.marks,"on-demand native source/qualified slice changed");
      if((sx>>4)==x&&(sz>>4)==z){
       int lx=sx&15,lz=sz&15;var b=e.output().blocks();need(NativeCityPlan.air(b.get(NativeCityPlan.idx(lx,sy,lz)))&&NativeCityPlan.air(b.get(NativeCityPlan.idx(lx,sy+1,lz)))&&Bukkit.createBlockData(b.get(NativeCityPlan.idx(lx,sy-1,lz))).getMaterial().isSolid(),"spawn clearance/support");
@@ -182,7 +182,7 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
    level=w.getHandle();var settings=level.getServer().getWorldData().worldGenOptions();
    var generator=level.getChunkSource().getGenerator();if(generator instanceof CustomChunkGenerator wrapper)generator=wrapper.getDelegate();
    need(generator instanceof NoiseBasedChunkGenerator,"stock native delegate");
-   source=new VirtualTerrainSource(new DetachedTerrain((NoiseBasedChunkGenerator)generator,level.registryAccess(),w.getSeed(),settings.generateStructures(),settings.generateBonusChest(),level.paperConfig().environment.generateFlatBedrock,registry==null?"063653af24cad54635f980cd3c3584626d7d0d41728363dd33f6a4683a41915d":registry),4,-1024,-1024,1024,1024);
+   source=new VirtualTerrainSource(new DetachedTerrain((NoiseBasedChunkGenerator)generator,level.registryAccess(),w.getSeed(),settings.generateStructures(),settings.generateBonusChest(),level.paperConfig().environment.generateFlatBedrock,registry==null?"063653af24cad54635f980cd3c3584626d7d0d41728363dd33f6a4683a41915d":registry),getConfig().getBoolean("city.fast-origin",false)?16:4,-1024,-1024,1024,1024);
    if(!resume&&Boolean.getBoolean("wwl.ci.profile-parity")&&"true".equals(System.getenv("GITHUB_ACTIONS"))){
     NativeSeedProfileParity.run(source,NativeSeedProfileParity.publicTargets(),getLogger()::info);
     GroundProjectionParity.run(source,List.of(new int[]{-21,22},new int[]{37,-29}),getLogger()::info);

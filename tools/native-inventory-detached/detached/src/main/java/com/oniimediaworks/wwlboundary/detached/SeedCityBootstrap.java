@@ -221,12 +221,12 @@ final class SeedCityBootstrap {
  }
  static Result prepareFast(JavaPlugin plugin,CraftWorld world,VirtualTerrainSource source,Path cache,Path scratch,Path planner,Path settings)throws Exception{
   long began=System.nanoTime();Path coarse=scratch.resolve("coarse-origin.json"),local=scratch.resolve("spawn-exact.json"),output=scratch.resolve("fast-output");
-  CoarseOriginSurvey.write(source,coarse,576,64);
+  CoarseOriginSurvey.write(source,coarse,640,128);
   plugin.getLogger().info("WWL fast origin coarse seconds="+(System.nanoTime()-began)/1e9);
   long step=System.nanoTime();
   // Exactly 16 detached chunks, sufficient to cover the entire 49x45 square;
   // no physical generation or tickets. Normal view requests are resolved lazily.
-  NativeSeedProfile.write(source,local,-32,31,-32,31);
+  CoarseOriginSurvey.writeSpawn(source,local);
   plugin.getLogger().info("WWL fast origin exact spawn survey seconds="+(System.nanoTime()-step)/1e9);
   step=System.nanoTime();
   Path log=scratch.resolve("fast-planner.log");
@@ -241,10 +241,10 @@ final class SeedCityBootstrap {
   step=System.nanoTime();var confirmed=new ArrayList<NativeCityPlan.Support>();int count=0;
   for(int z=-2;z<=1;z++)for(int x=-2;x<=1;x++){
    var k=new NativeCityPlan.Key(x,z);
-   if(generated.plan.slices.containsKey(k)){confirmed.addAll(generated.plan.resolve(source,k).support());count++;}
+   if(generated.plan.slices.containsKey(k)){var entry=generated.plan.resolve(source,k);generated.plan.rememberStartup(k,entry);confirmed.addAll(entry.support());count++;}
   }
   need(count>0,"no verified spawn footprint");
-  String support=NativeCityPlan.verifySupport(confirmed,source);
+  String support=NativeCityPlan.verifySupport(confirmed,source);generated.plan.markStartupSupportQualified();
   var spawn=generated.plan.resolve(source,new NativeCityPlan.Key(0,0));
   var blocks=spawn.output().blocks();
   need(NativeCityPlan.air(blocks.get(NativeCityPlan.idx(0,generated.y,0)))&&NativeCityPlan.air(blocks.get(NativeCityPlan.idx(0,generated.y+1,0)))&&NativeCityPlan.solid(blocks.get(NativeCityPlan.idx(0,generated.y-1,0))),"origin spawn clearance/support");

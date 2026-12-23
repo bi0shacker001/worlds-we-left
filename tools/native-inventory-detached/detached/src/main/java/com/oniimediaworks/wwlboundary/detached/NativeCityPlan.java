@@ -31,6 +31,9 @@ final class NativeCityPlan {
  record Apron(int distance,int anchorGrade){}
  final Map<Long,Apron> apron;
  final int apronWidth;
+ private volatile boolean startupSupportQualified;
+ void markStartupSupportQualified(){startupSupportQualified=true;}
+ private final Map<Key,Entry> startupWitness=new java.util.concurrent.ConcurrentHashMap<>();
  static String semanticDigest(int x,int z,DetachedTerrain.Snapshot snapshot){
   return digest(x,z,snapshot,null);
  }
@@ -182,7 +185,12 @@ final class NativeCityPlan {
   need(!fluid(b.get(i)),"write intersects native fluid "+i);
   b.set(i,next);mask.clear(i);
  }
+ void rememberStartup(Key k,Entry entry){
+  need(coarseOrigin&&k.x>=-2&&k.x<=1&&k.z>=-2&&k.z<=1,"bounded startup witness");
+  need(startupWitness.putIfAbsent(k,entry)==null,"duplicate startup witness");
+ }
  Entry resolve(VirtualTerrainSource source,Key k){
+  var known=startupWitness.get(k);if(known!=null)return known;
   Slice slice=Objects.requireNonNull(slices.get(k),"unowned city slice");
   var e=source.chunk(k.x,k.z);var old=e.snapshot();var list=new ArrayList<>(old.blocks());
   List<Support> supports=new ArrayList<>();Set<Integer> marks=new HashSet<>(),obsolete=new HashSet<>();var mask=BitSet.valueOf(old.airCarvingMask().stream().mapToLong(Long::longValue).toArray());
@@ -250,7 +258,7 @@ final class NativeCityPlan {
    while(base>=bottom&&air(list.get(idx(x,base,z))))base--;
    String anchor=base>=bottom?list.get(idx(x,base,z)):"minecraft:air";
    boolean anchored=base>=bottom&&!fluid(anchor)&&!air(anchor)&&solid(anchor);
-   if(coarseOrigin)need(anchored,"coarse local support requires exact solid bed at "+k+" "+x+","+z);
+
    // Deep cavity/water is NOT filled to force a vertical pillar. For this
    // owned dry column reserve a shallow dry slab and qualify its actual
    // connected lateral support against the entire resolved grade domain.
@@ -347,7 +355,8 @@ final class NativeCityPlan {
  }
  static final int[][] DIRS={{1,0},{-1,0},{0,1},{0,-1}};
  static long columnKey(int x,int z){return ((long)x<<32)|(z&0xffffffffL);}
- static String verifySupport(Collection<Support> support,VirtualTerrainSource source){
+ static String verifySupport(Collection<Support> support,VirtualTerrainSource source){return verifySupport(support,source,null);}
+ static String verifySupport(Collection<Support> support,VirtualTerrainSource source,Key requiredChunk){
   Map<Long,Support> by=new HashMap<>();Map<Long,Integer> dist=new HashMap<>();ArrayDeque<Long> queue=new ArrayDeque<>();
   for(var c:support){
    long key=columnKey(c.x,c.z);need(by.putIfAbsent(key,c)==null,"duplicate support proof");
@@ -378,8 +387,18 @@ final class NativeCityPlan {
    }
   }
   List<String> detached=by.entrySet().stream().filter(e->!dist.containsKey(e.getKey())).limit(15).map(e->e.getValue().toString()).toList();
-  need(by.size()==dist.size(),"unanchored detached terrain support columns "+(by.size()-dist.size())+" examples="+detached);
+  long missing=by.values().stream().filter(c->(requiredChunk==null||(c.x>>4)==requiredChunk.x&&(c.z>>4)==requiredChunk.z)&&!dist.containsKey(columnKey(c.x,c.z))).count();
+  need(missing==0,"unanchored detached terrain support columns "+missing+" examples="+detached);
   return "support="+by.size()+" laterally-supported="+unanchored+" untouched-native-bank anchors="+nativeBankAnchors+" max graph span="+max;
+ }
+ void verifyLocalSupport(VirtualTerrainSource source,Key key,Entry own){
+  if(!coarseOrigin||startupSupportQualified&&startupWitness.get(key)==own||own.support.stream().allMatch(Support::anchored))return;
+  var exact=new ArrayList<>(own.support);
+  for(int dz=-1;dz<=1;dz++)for(int dx=-1;dx<=1;dx++){
+   if(dx==0&&dz==0)continue;var neighbor=new Key(key.x+dx,key.z+dz);
+   if(slices.containsKey(neighbor))exact.addAll(resolve(source,neighbor).support);
+  }
+  verifySupport(exact,source,key);
  }
  record WorldPos(int x,int y,int z){}
  void verifyIrrigation(VirtualTerrainSource source){
