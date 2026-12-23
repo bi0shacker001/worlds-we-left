@@ -1,0 +1,38 @@
+{
+  "world_seed": 42,
+  "city": {
+    "mode": "approved-replay",
+    "radius": 128,
+    "organic": true,
+    "density": 1.0,
+    "farm_fraction": null,
+    "civic_fraction": null,
+    "major_width": 4,
+    "minor_width": 4,
+    "grade": 72
+  },
+  "transition_width": 48,
+  "seam": {
+    "enabled": true,
+    "band_blocks": 4,
+    "max_delta": 4,
+    "policy": "preview"
+  },
+  "catacombs": {
+    "enabled": false,
+    "floor_y": [
+      27,
+      9,
+      -9
+    ],
+    "room_rows": 3
+  },
+  "lifecycle": {
+    "enabled": false,
+    "mode": "protective",
+    "protected_city": true,
+    "preserve_player_inventory": true,
+    "rollover_seconds": null,
+    "rules_version": 1
+  }
+}

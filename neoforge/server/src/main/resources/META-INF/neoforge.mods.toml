@@ -1,0 +1,20 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="Unspecified"
+[[mods]]
+ modId="wwl_server"
+ version="0.1.0-alpha.1"
+ displayName="The Worlds We Left (server)"
+ description="WWL Generation Engine server adapter foundation"
+[[dependencies.wwl_server]]
+ modId="neoforge"
+ type="required"
+ versionRange="[21.1.268,21.2)"
+ ordering="NONE"
+ side="BOTH"
+[[dependencies.wwl_server]]
+ modId="minecraft"
+ type="required"
+ versionRange="[1.21.1,1.21.2)"
+ ordering="NONE"
+ side="BOTH"

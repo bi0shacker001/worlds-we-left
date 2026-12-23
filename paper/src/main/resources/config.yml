@@ -1,0 +1,20 @@
+# Opt-in by exact Bukkit world name. Manifest alone never enables a world.
+worlds: []
+# Only permits seam apply under strict structure-disabled native generator gate.
+acknowledge-experimental-apply: false
+
+# Experimental city write gate; only new chunks and structure-disabled native generation.
+acknowledge-city-generation: false
+
+# Full-palette and native clearance writer ONLY on a newly initialized disposable test save.
+# Never list an existing/protected/player world here.
+disposable-fresh-worlds: []
+acknowledge-disposable-fresh-city: false
+
+# Fresh-test ONLY: permit the configured transition ring and unplanned city margin.
+# Original reserve stays untouched at and beyond the exact outer radius.
+acknowledge-disposable-fresh-transition: false
+
+# Separate explicit disposable fresh-test prejoin preparation, disabled by default.
+acknowledge-disposable-fresh-finalize: false
+block-logins-until-finalized: true

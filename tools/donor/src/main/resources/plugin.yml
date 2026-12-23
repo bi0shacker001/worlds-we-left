@@ -1,0 +1,8 @@
+name: WWLDonorSampler
+version: 0.1.0-alpha.1
+main: com.oniimediaworks.wwlboundary.DonorSamplerPlugin
+api-version: '1.21.1'
+load: STARTUP
+commands:
+  wwldonor:
+    usage: wwldonor start <world> <xmin> <xmax> <zmin> <zmax> or wwldonor status

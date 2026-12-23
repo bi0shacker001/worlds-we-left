@@ -1,0 +1,6 @@
+name: WWLBoundaryProbe
+version: 0.1.0-alpha.1
+main: com.oniimediaworks.wwlboundary.probe.BoundaryProbePlugin
+api-version: '1.21.1'
+load: STARTUP
+description: Disposable native pre-noise boundary-conditioned surface proof only
