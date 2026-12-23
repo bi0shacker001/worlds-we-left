@@ -30,7 +30,7 @@ build_core(){
  for t in WorldManifestTest TransitionBlendTest TransitionMaskTest;do run_test "$cp" "$q.$t";done
  [[ ! -f core/tests/VariableGradeTest.java ]] || run_test "$cp" "$q.VariableGradeTest"
  run_test "$cp" com.oniimediaworks.wwlboundary.BoundaryConditionerTest
- for t in ExteriorAuditTest VoxelBoundaryConditionerTest;do
+ for t in ExteriorAuditTest VoxelBoundaryConditionerTest RegionalFeaturePlannerTest SeededVanillaFeatureCandidatesTest;do
    [[ ! -f core/tests/$t.java ]] || run_test "$cp" "com.oniimediaworks.wwlboundary.$t"
  done
  [[ ! -f core/tests/LazyAdmissionTest.java ]] || run_test "$cp" "$q.LazyAdmissionTest"

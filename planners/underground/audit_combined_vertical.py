@@ -33,14 +33,15 @@ def audit(layout_path,grade_path,surface_path,under_path,down_plan_path,utility_
  # Surface includes every building shell and both route landings, but no
  # unbounded world scan. Many surface primitives never intersect these columns.
  lowhigh={};building={r["name"]:r for r in layout["plots"] if r["kind"] in ("home","civic")}
- foundations={r["building"]:r for r in plan["building_foundations"]}
+ foundations={r["building"]:r for r in plan["building_foundations"]};roofs={r["building"]:r for r in layout.get("roof_assets",[])}
  def want(x,z,lo,hi):
   k=(x,z);old=lowhigh.get(k)
   lowhigh[k]=(min(lo,old[0]),max(hi,old[1])) if old else (lo,hi)
  for name,b in building.items():
-  g=b["ground_y"];n=b.get("aboveground_storeys",b["storeys"]);x,X,z,Z=b["bounds"]
+  g=b["ground_y"];n=b.get("aboveground_storeys",b["storeys"]);stride=b.get("clear_floor_height",5)+1;assert 3<=stride<=6; x,X,z,Z=b["bounds"]
   # Interior floor, door, all actual storeys and outer door approach.
-  for a,c in rect([x-1,X+1,z-1,Z+1]):want(a,c,g-1,g+6*n+2)
+  roof=roofs.get(name);hi=max(g+stride*n+2,roof["roof_y"]+max(5,b.get("roof_max_rise",0))+3 if roof else g+stride*n+2)
+  for a,c in rect([x-1,X+1,z-1,Z+1]):want(a,c,g-1,hi)
  for r in plan["surface_access_routes"]:
   for x,y,z,Y in r["clearance_columns"]:want(x,z,y-1,Y)
  for q in plan["surface_access_apertures"]:
@@ -144,14 +145,15 @@ def audit(layout_path,grade_path,surface_path,under_path,down_plan_path,utility_
   return seen
  # Exact individual building gate, landing and basement access; don't count
  # a roof or neighboring connected building as proof of private room access.
- private=[];upper=[];blocked=[];building_reach={};private_loot_errors=[]
+ private=[];upper=[];blocked=[];building_reach={};private_loot_errors=[];attic_results=[]
  routes={r["building"]:r for r in plan["surface_access_routes"]}
  for name,b in building.items():
   r=routes[name];f=foundations[name];g=r["feet_y"];door=tuple(r["path"][0]);start=tuple(f["ground_stair"]);end=tuple(f["stairs_end"]);dx,dz={"east":(1,0),"west":(-1,0),"north":(0,-1),"south":(0,1)}[b["entrance_side"]]
   outside=door[0]+dx,g,door[2]+dz
   x,X,z,Z=b["bounds"]
-  n=b.get("aboveground_storeys",b["storeys"])
-  permitted=lambda p:x-1<=p[0]<=X+1 and z-1<=p[2]<=Z+1 and f["basement_feet_y"]-7<=p[1]<=g+6*n
+  n=b.get("aboveground_storeys",b["storeys"]);stride=b.get("clear_floor_height",5)+1
+  roof=roofs.get(name);top=max(g+stride*n,roof["roof_y"]+3 if roof else g+stride*n)
+  permitted=lambda p:x-1<=p[0]<=X+1 and z-1<=p[2]<=Z+1 and f["basement_feet_y"]-7<=p[1]<=top
   seen=reach(outside,permitted)
   # Door must be a genuine traversable threshold in replay; a caller may
   # approach the other half, so also test explicitly from each listed door.
@@ -167,11 +169,26 @@ def audit(layout_path,grade_path,surface_path,under_path,down_plan_path,utility_
   private.append({"building":name,"outside":outside,"door":door,"landing":start,"basement":end,"pass":ok,"walk_positions":len(seen)})
   levels=[]
   for lev in range(n):
-   fy=g+6*lev
+   fy=g+stride*lev
    count=sum(1 for a,yy,c in seen if yy==fy and x+1<=a<X and z+1<=c<Z)
    levels.append([fy,count])
   upok=all(count>=2 for fy,count in levels)
   upper.append({"building":name,"levels":levels,"pass":upok})
+  if roof:
+   lx,lo,lz,hi,facing=roof["ladder"];bx,blo,bz,bhi=roof["backing"];ay=roof["roof_y"]+1
+   ladder_ok=all(base(at((lx,yy,lz)))=="minecraft:ladder" and f"facing={facing}," in at((lx,yy,lz)) for yy in range(lo,hi+1))
+   backing_ok=all(supported(at((bx,yy,bz))) for yy in range(blo,bhi+1))
+   entry=[(lx+dx,lo,lz+dz) for dx,dz in DIRS if (lx+dx,lo,lz+dz) in seen]
+   exits=[(lx+dx,ay,lz+dz) for dx,dz in DIRS if (lx+dx,ay,lz+dz) in P]
+   declared_attic={(a,ay,c) for a,c in roof["attic_walk_columns"]}
+   # Hatch is a ladder node, not a supported horizontal walking tile.
+   hatch=(lx,ay,lz);attic_walk=declared_attic-{hatch}
+   if hatch in declared_attic:ladder_ok=ladder_ok and base(at(hatch))=="minecraft:ladder"
+   av=set()
+   for ee in exits:
+    av|=reach(ee,lambda p:x<=p[0]<=X and z<=p[2]<=Z and ay<=p[1]<=roof["roof_y"]+3)
+   okattic=ladder_ok and backing_ok and bool(entry) and bool(exits) and bool(attic_walk) and attic_walk<=av
+   attic_results.append({"building":name,"ladder_exact":ladder_ok,"backing_exact":backing_ok,"upper_floor_approach":bool(entry),"attic_exit":bool(exits),"declared_walk_columns":len(attic_walk),"ladder_hatch_verified":hatch in declared_attic and ladder_ok,"reachable_walk_columns":len(attic_walk&av),"unreached_examples":[list(p) for p in sorted(attic_walk-av)[:6]],"pass":okattic})
   if not ok or not upok:
    blocked.append({"building":name,"door":door in seen,"landing":start in seen,"basement":end in seen,"upper_levels":levels,"path_blocked":[[p,at(tuple(p)),at((p[0],p[1]+1,p[2])),at((p[0],p[1]-1,p[2]))] for p in r["path"] if tuple(p) not in P][:6]})
  # Independent public graph begins at directly accessible plaza threshold.
@@ -193,19 +210,22 @@ def audit(layout_path,grade_path,surface_path,under_path,down_plan_path,utility_
    for yy in range(y,Y+1):
     # Normal entrance doors are two blocks tall. The third block
     # lintel is intentional only above an actual designated door.
-    if yy==r["feet_y"]+2 and [x,z] in building[r["building"]]["gate_or_door"]:continue
+    if yy==r["feet_y"]+2 and ([x,z] in building[r["building"]]["gate_or_door"] or building[r["building"]].get("clear_floor_height",3)==2):continue
     if not clear(at((x,yy,z))):clearance_conflicts.append([r["building"],x,yy,z,at((x,yy,z))])
  descent_conflicts=[]
  for flight in plan["stairs"]:
   if "ground to basement" not in flight["name"] and flight["name"]!="Welcome room public stair":continue
   rows=flight["rows"];dx=rows[1][0]-rows[0][0];dz=rows[1][2]-rows[0][2]
-  for x,y,z in rows:
+  for i,(x,y,z) in enumerate(rows):
    for j in range(flight["width"]):
     a=x+dz*j;c=z+dx*j
-    for yy in (y,y+1,y+2):
+    # Two clearance blocks are sufficient on a flat top landing;
+    # reserve the third only for a lower tread transitioning upward.
+    rises=any(0<=k<len(rows) and rows[k][1]>y for k in (i-1,i+1))
+    for yy in ((y,y+1,y+2) if rises else (y,y+1)):
      if yy<=G[a,c]:continue
      if not clear(at((a,yy,c))):descent_conflicts.append([flight["name"],a,yy,c,at((a,yy,c))])
- report={"schema_version":1,"layout_sha256":digest(layout_path),"grade_sha256":digest(grade_path),"surface_ops_sha256":digest(surface_path),"underground_ops_sha256":digest(under_path),"downward_plan_sha256":digest(down_plan_path),"utility_sha256":digest(utility_path) if utility_path else None,"village_plan_sha256":digest(village_path) if village_path else None,"status":"known-state block/geometry replay only; runtime acceptance pending","private_basements":len(private),"private_basements_pass":sum(r["pass"] for r in private),"upper_storey_buildings_pass":sum(r["pass"] for r in upper),"upper_storey_buildings_total":len(upper),"failed_building_details":blocked,"public_entrances":public_results,"spawn_reachable":exact_spawn,"public_reached_positions":len(pub),"deep_rooms_total":len(deep),"deep_rooms_reached":sum(n>0 for n in deep.values()),"deep_room_walk_counts":deep,"public_loot_aisle_errors":chest_errors,"typed_block_entity_count":len(bes),"typed_state_errors":typed_errors,"surface_clearance_conflicts":len(clearance_conflicts),"surface_descent_headroom_conflicts":len(descent_conflicts),"surface_descent_headroom_examples":descent_conflicts[:50],"surface_clearance_examples":clearance_conflicts[:50],"village_block_conflicts":village_errors,"village_planned":bool(village)}
+ report={"schema_version":1,"layout_sha256":digest(layout_path),"grade_sha256":digest(grade_path),"surface_ops_sha256":digest(surface_path),"underground_ops_sha256":digest(under_path),"downward_plan_sha256":digest(down_plan_path),"utility_sha256":digest(utility_path) if utility_path else None,"village_plan_sha256":digest(village_path) if village_path else None,"status":"known-state block/geometry replay only; runtime acceptance pending","private_basements":len(private),"private_basements_pass":sum(r["pass"] for r in private),"upper_storey_buildings_pass":sum(r["pass"] for r in upper),"upper_storey_buildings_total":len(upper),"attics_total":len(attic_results),"attics_pass":sum(r["pass"] for r in attic_results),"attic_failures":[r for r in attic_results if not r["pass"]],"failed_building_details":blocked,"public_entrances":public_results,"spawn_reachable":exact_spawn,"public_reached_positions":len(pub),"deep_rooms_total":len(deep),"deep_rooms_reached":sum(n>0 for n in deep.values()),"deep_room_walk_counts":deep,"public_loot_aisle_errors":chest_errors,"typed_block_entity_count":len(bes),"typed_state_errors":typed_errors,"surface_clearance_conflicts":len(clearance_conflicts),"surface_descent_headroom_conflicts":len(descent_conflicts),"surface_descent_headroom_examples":descent_conflicts[:50],"surface_clearance_examples":clearance_conflicts[:50],"village_block_conflicts":village_errors,"village_planned":bool(village)}
  if village:
   report["village_counts"]={"villagers":len(village.get("villagers",[])),"jobs":len(village.get("jobs",[])),"wells":len(village.get("wells",[])),"block_placements":len(village.get("block_placements",[])),"typed_BEs":len(village.get("block_entities",[]))}
   errors=[];people=[]
@@ -226,7 +246,7 @@ def audit(layout_path,grade_path,surface_path,under_path,down_plan_path,utility_
   report["village_resident_local_access_pass"]=sum(all(q) for q in people);report["village_resident_errors"]=errors;report["village_well_errors"]=well_errors
  else:errors=[];well_errors=[]
  report["private_loot_aisle_errors"]=private_loot_errors
- report["integrated_geometry_pass"]=len(private)==sum(r["pass"] for r in private) and all(public_results.values()) and exact_spawn and all(deep.values()) and not chest_errors and not typed_errors and not clearance_conflicts and not descent_conflicts and not village_errors and all(r["pass"] for r in upper) and not private_loot_errors and not errors and not well_errors
+ report["integrated_geometry_pass"]=len(private)==sum(r["pass"] for r in private) and all(public_results.values()) and exact_spawn and all(deep.values()) and not chest_errors and not typed_errors and not clearance_conflicts and not descent_conflicts and not village_errors and all(r["pass"] for r in upper) and not private_loot_errors and not errors and not well_errors and all(r["pass"] for r in attic_results)
  return report
 if __name__=="__main__":
  p=argparse.ArgumentParser()

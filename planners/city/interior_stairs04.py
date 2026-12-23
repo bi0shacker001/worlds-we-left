@@ -1,23 +1,24 @@
 """Choose whole staircase assets before generating shell, avoiding reserved basement access."""
-def choose(p,n,reserved):
+def choose(p,n,reserved,stride=None):
+ stride=stride or p.get('clear_floor_height',5)+1
  x,X,z,Z=p['bounds']; excluded=set(reserved)
  if n<=1:return []
  candidates=[]
  for axis in ('x','z'):
   u,U,v,V=(x,X,z,Z) if axis=='x' else (z,Z,x,X)
-  for a in range(u+2,U-6):
+  for a in range(u+2,U-stride):
    for b in range(v+1,V-(5 if n>2 else 2)):
     for forward in (True,False):
      paths=[]
      for s in range(n-1):
       f=(s%2==0)==forward;vv=b if s%2==0 else b+3
       run=[]
-      for step in range(6):
-       uu=a+step if f else a+5-step
+      for step in range(stride):
+       uu=a+step if f else a+stride-1-step
        for lane in (0,1):run.append((*((uu,vv+lane) if axis=='x' else (vv+lane,uu)),step))
       # support at approach and top landing, and enough clearance to turn
       ends=[]
-      for uu in (a-1,a+6):
+      for uu in (a-1,a+stride):
        for vv0 in range(vv,vv+2):ends.append((uu,vv0) if axis=='x' else (vv0,uu))
       paths.append((run,ends,'east' if f else 'west') if axis=='x' else (run,ends,'south' if f else 'north'))
      used={(xx,zz) for run,ends,_ in paths for xx,zz,_ in run}|{q for _,ends,_ in paths for q in ends}

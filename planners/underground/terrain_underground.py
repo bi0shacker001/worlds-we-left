@@ -270,7 +270,8 @@ def build(layout,grade_field=None,stair_overrides=None):
   clear=set(route)
   for a,c in route:
    clear|={(a+dx,c+dz) for dx,dz in DIRS if valid((a+dx,c+dz))}
-  approach.append({"building":p["name"],"door":list(route[0]),"landing":[*dest],"feet_y":g+1,"path":[[a,g+1,c] for a,c in route],"clearance_columns":[[a,g+1,c,g+3] for a,c in sorted(clear)],"state":"planned reserve, surface interior must honor"})
+  clear_height=p.get("clear_floor_height",3);assert 2<=clear_height<=4
+  approach.append({"building":p["name"],"door":list(route[0]),"landing":[*dest],"feet_y":g+1,"path":[[a,g+1,c] for a,c in route],"clearance_columns":[[a,g+1,c,g+min(3,clear_height)] for a,c in sorted(clear)],"state":"planned reserve, surface interior must honor"})
  # Reserve actual typed chest coords by material overlay, assert no overlap.
  for b in BE:
   p=(b["x"],b["y"],b["z"])

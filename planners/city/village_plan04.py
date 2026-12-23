@@ -12,7 +12,7 @@ def build(layout,report,commands,starting_city=True,downward=None,grade_field=No
   for cx in range(x//16,X//16+1):
    for cz in range(z//16,Z//16+1):idx[cx,cz].append(op)
  placed={};records=[];block_entities=[];residents=[];checks=0
- aperture={};reserved=set()
+ aperture={};reserved=set(map(tuple,layout.get('rampart_access_reserved',[])))
  if downward:
   for x,y,z,b in downward['surface_access_apertures']:
    aperture[(x,y,z)]=b if b.startswith('minecraft:') else 'minecraft:'+b
@@ -53,6 +53,37 @@ def build(layout,report,commands,starting_city=True,downward=None,grade_field=No
   return seen
  def interior(p):
   x,X,z,Z=p['bounds'];return rect([x+1,X-1,z+1,Z-1])
+ # Reserve exact physical ground routes to every first upper stair and
+ # single-storey attic ladder BEFORE furnishing. Basement reservations alone
+ # do not protect the aboveground circulation aisle.
+ upper_entry_reservations=[]
+ if grade_field:
+  for p in [q for q in layout['plots'] if q['kind'] in ('home','civic')]:
+   grade=p['ground_y'];feet=grade+1;x,X,z,Z=p['bounds'];zone=rect([x-1,X+1,z-1,Z+1])
+   dx,dz={'east':(1,0),'west':(-1,0),'north':(0,-1),'south':(0,1)}[p['entrance_side']]
+   starts=[(a+dx,b+dz) for a,b in p['gate_or_door'] if walkable(a+dx,b+dz)]
+   prev={q:None for q in starts};todo=collections.deque(starts)
+   while todo:
+    q=todo.popleft()
+    for t in sorted(adj(q)):
+     if t in zone and t not in prev and walkable(*t):prev[t]=q;todo.append(t)
+   targets=set()
+   for xx,zz in rect([x+1,X-1,z+1,Z-1]):
+    s=state((xx,feet,zz))
+    if s.startswith('minecraft:stone_brick_stairs['):
+     facing=next((f for f in ('east','west','north','south') if 'facing='+f in s),None)
+     if facing:
+      ax,az={'east':(1,0),'west':(-1,0),'north':(0,-1),'south':(0,1)}[facing];targets.add((xx-ax,zz-az))
+   if p.get('aboveground_storeys',p['storeys'])==1:
+    roof=next((a for a in layout.get('roof_assets',[]) if a['building']==p['name']),None)
+    if roof:
+     lx,ly,lz,Y,f=roof['ladder'];options=[q for q in adj((lx,lz)) if q in prev]
+     if options:targets.add(min(options))
+   for target in sorted(targets):
+    if target not in prev:raise ValueError(('unreachable actual upper stair entry before furniture',p['name'],target))
+    path=[];q=target
+    while q is not None:path.append(q);q=prev[q]
+    reserved.update(path);upper_entry_reservations.append({'building':p['name'],'landing':target,'path':list(reversed(path))})
  def add(q,s,kind,building):
   nonlocal checks
   if base(q)!='minecraft:air' or q in placed:raise ValueError(('occupied lifecycle slot',q,s,base(q)))
@@ -201,6 +232,6 @@ def build(layout,report,commands,starting_city=True,downward=None,grade_field=No
  for x,z in sorted(R&square):
   if walkable(x,z) and all(walkable(a,b) for a,b in adj((x,z))):spawn=[x+.5,feet,z+.5];break
  if spawn is None:raise ValueError('no safe city arrival')
- return {'schema_version':1,'starting_city':starting_city,'player_world_spawn':spawn if starting_city else None,'arrival':spawn,'block_placements':records,'block_entities':block_entities,'villagers':residents,'jobs':jobs,'wells':wells,'semantic_fitout':fitout,
-  'validation':{'checked_air_slots':checks,'home_count':len(homes),'villager_count':len(residents),'bed_pairs':len(homes),'jobs':len(jobs),'loot_chests':sum(q['type']=='minecraft:chest' for q in block_entities),'semantic_furniture':len(fitout),'well_count':len(wells),'all_buildings_ground_accessible_after_furniture':True,'loot_table_exists_in_exact_vanilla_1_21_1_jar':True,'runtime_spawn_claim':False,'downward_aperture_reservations_checked':len(reserved),'daylight':'planned window openings, actual light level and villager POI behavior require runtime validation'},
+ return {'schema_version':1,'starting_city':starting_city,'player_world_spawn':spawn if starting_city else None,'arrival':spawn,'block_placements':records,'block_entities':block_entities,'villagers':residents,'jobs':jobs,'wells':wells,'semantic_fitout':fitout,'upper_entry_reservations':upper_entry_reservations,
+  'validation':{'checked_air_slots':checks,'home_count':len(homes),'villager_count':len(residents),'bed_pairs':len(homes),'jobs':len(jobs),'loot_chests':sum(q['type']=='minecraft:chest' for q in block_entities),'semantic_furniture':len(fitout),'well_count':len(wells),'all_buildings_ground_accessible_after_furniture':True,'upper_ground_entry_routes_reserved':len(upper_entry_reservations),'loot_table_exists_in_exact_vanilla_1_21_1_jar':True,'runtime_spawn_claim':False,'downward_aperture_reservations_checked':len(reserved),'daylight':'planned window openings, actual light level and villager POI behavior require runtime validation'},
   'status':'planned placement records; runtime block entity/POI/entity lifecycle binding pending; downward reservations mutually checked' if downward else 'planned placement records; runtime block entity/POI/entity lifecycle binding pending'}

@@ -10,7 +10,7 @@ def propose(p):
  B=[a,b,c,e]
  if a>b or c>e or min(a-x,X-b,c-z,Z-e)<7:raise ValueError(('unfit courtyard asset',p['name'],B))
  outer=rect(p['bounds']);court=rect(B);ring=outer-court
- n=p.get('aboveground_storeys',p['storeys']);roof=p['ground_y']+n*6
+ n=p.get('aboveground_storeys',p['storeys']);roof=p['ground_y']+n*(p.get('clear_floor_height',5)+1)
  def h(q):
   xx,zz=q
   distance_outer=min(xx-x,X-xx,zz-z,Z-zz)

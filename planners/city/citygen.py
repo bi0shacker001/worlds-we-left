@@ -39,7 +39,10 @@ class Writer:
  def prism(self,mask,y,Y,block):
   for a,b,z in rows(mask): self.fill(a,y,z,b,Y,z,block)
 
-def generate(d, seed=1, grade=72, interior_reservations=None):
+def generate(d, seed=1, grade=72, interior_reservations=None,hollow_roofs=False,clear_floor_height=None):
+ if clear_floor_height is not None and clear_floor_height not in (2,3,4):raise ValueError('clear floor height must be 2–4')
+ stride=6 if clear_floor_height is None else clear_floor_height+1
+ window_bottom=3 if clear_floor_height is None else max(1,clear_floor_height-1);window_top=window_bottom+1
  rng=random.Random(seed); w=Writer()
  area=rect(d['bounds'])
  obstacles=set(); footprint={}
@@ -88,17 +91,17 @@ def generate(d, seed=1, grade=72, interior_reservations=None):
   wall_material=rng.choice(['stone_bricks','bricks','white_terracotta','spruce_planks']) if p['kind']=='home' else 'stone_bricks'
   materials[name]=wall_material
   n=p.get('aboveground_storeys',p['storeys'])
-  floor=grade; roof=grade+n*6
+  floor=grade; roof=grade+n*stride
   w.fill(x,floor,z,X,floor,Z,'stone_bricks')
   for xa,za,xb,zb in [(x,z,X,z),(x,Z,X,Z),(x,z,x,Z),(X,z,X,Z)]:
    w.fill(xa,floor+1,za,xb,roof-1,zb,wall_material)
   for s in range(1,n):
-   w.fill(x+1,floor+s*6,z+1,X-1,floor+s*6,Z-1,'spruce_planks')
+   w.fill(x+1,floor+s*stride,z+1,X-1,floor+s*stride,Z-1,'spruce_planks')
   if p.get('timber_frame'):
    # Medieval timber frame on masonry/infill, including floor bands and corner posts.
    for xx,zz in ((x,z),(X,z),(x,Z),(X,Z)):w.fill(xx,grade+1,zz,xx,roof-1,zz,'stripped_oak_log[axis=y]')
    for floor in range(1,n):
-    yy=grade+floor*6
+    yy=grade+floor*stride
     for zz in (z,Z):w.fill(x,yy,zz,X,yy,zz,'stripped_oak_log[axis=x]')
     for xx in (x,X):w.fill(xx,yy,z,xx,yy,Z,'stripped_oak_log[axis=z]')
   # Locally balanced window rhythm on each facade for selected archetypes;
@@ -113,25 +116,32 @@ def generate(d, seed=1, grade=72, interior_reservations=None):
    return sorted(result)
   # Each upper storey receives actual 2-high window openings; omit corners.
   for s in range(n):
-   fy=grade+s*6
+   fy=grade+s*stride
    for xx in windows(x,X):
-    for zz in (z,Z): w.fill(xx,fy+3,zz,xx+1,fy+4,zz,'glass')
+    for zz in (z,Z): w.fill(xx,fy+window_bottom,zz,xx+1,fy+window_top,zz,'glass')
    for zz in windows(z,Z):
-    for xx in (x,X): w.fill(xx,fy+3,zz,xx,fy+4,zz+1,'glass')
+    for xx in (x,X): w.fill(xx,fy+window_bottom,zz,xx,fy+window_top,zz+1,'glass')
   # Switchback staircase: every tread sits one block above the lower floor,
   # rises into the next floor, with two clear blocks of headroom.
-  if interior_reservations is not None:
+  if interior_reservations is not None or clear_floor_height is not None:
    from interior_stairs04 import choose
-   for s,(run,ends,facing) in enumerate(choose(p,n,interior_reservations.get(name,set()))):
-    by=grade+s*6
+   for s,(run,ends,facing) in enumerate(choose(p,n,(interior_reservations or {}).get(name,set()),stride)):
+    by=grade+s*stride
+    if stride==3:
+     # Two clear blocks permit normal walking but the first ascending half-
+     # stair requires its approach column's third block clear. Open only the
+     # actual paired predecessor cells at the upper slab; do not carve whole room.
+     ax,az=D[facing]
+     for xx,zz,step in run:
+      if step==0:w.point(xx-ax,by+stride,zz-az,'air')
     for xx,zz,step in run:
      yy=by+step+1
      w.fill(xx,yy+1,zz,xx,yy+2,zz,'air')
-     if step>=2:w.point(xx,by+6,zz,'air')
+     if step>=stride-4:w.point(xx,by+stride,zz,'air')
      w.point(xx,yy,zz,f'stone_brick_stairs[facing={facing},half=bottom,shape=straight,waterlogged=false]')
   else:
    for s in range(n-1):
-    by=grade+s*6; forward=s%2==0; zz=z+2 if forward else z+5
+    by=grade+s*stride; forward=s%2==0; zz=z+2 if forward else z+5
     for step in range(6):
      xx=x+2+step if forward else x+7-step
      yy=by+step+1
@@ -145,7 +155,7 @@ def generate(d, seed=1, grade=72, interior_reservations=None):
   w.fill(x,roof,z,X,roof,Z,roof_block)
   # Pitched stepped roof, use stairs ascending inward, capped with ridge.
   axis=p.get('ridge_axis','x' if X-x<Z-z else 'z'); half=min((X-x)//2 if axis=='x' else (Z-z)//2,p.get('roof_max_rise',8))
-  for off in range(half if roof_stair and p.get('roof_style') not in ('tower','courtyard','courtyard03','courtyard04','conservatory03') else 0):
+  for off in range(half if roof_stair and not hollow_roofs and p.get('roof_style') not in ('tower','courtyard','courtyard03','courtyard04','conservatory03') else 0):
    yy=roof+off+1
    if axis=='x':
     w.fill(x+off,yy,z,X-off,yy,Z,roof_block)
@@ -169,7 +179,8 @@ def generate(d, seed=1, grade=72, interior_reservations=None):
     if p.get('roof_style') in ('courtyard03','courtyard04'):
      # The four actual roof wings wrap the open-air court. Each has its own
      # ridge direction and roof height determined by width, not a square cutout.
-     if p.get('roof_style')=='courtyard04':
+     if hollow_roofs:pass
+     elif p.get('roof_style')=='courtyard04':
       from courtyard_asset04 import propose
       asset=propose({**p,'ground_y':grade})
       for xa,ya,za,xb,yb,zb,state in asset['roof_volume_operations']:w.fill(xa,ya,za,xb,yb,zb,state.removeprefix('minecraft:'))
@@ -190,11 +201,11 @@ def generate(d, seed=1, grade=72, interior_reservations=None):
          w.fill(xa,yy,zb-off,xb,yy,zb-off,f'{roof_stair}[facing=north,half=bottom,shape=straight,waterlogged=false]')
      # Inward-facing daylight and access on all storeys, stone trim between openings.
      for j in range(n):
-      yy=grade+j*6
+      yy=grade+j*stride
       for xx in range(a+1,b-1,4):
-       for zz in (c-1,e+1):w.fill(xx,yy+3,zz,xx+1,yy+4,zz,'glass')
+       for zz in (c-1,e+1):w.fill(xx,yy+window_bottom,zz,xx+1,yy+window_top,zz,'glass')
       for zz in range(c+1,e-1,4):
-       for xx in (a-1,b+1):w.fill(xx,yy+3,zz,xx,yy+4,zz+1,'glass')
+       for xx in (a-1,b+1):w.fill(xx,yy+window_bottom,zz,xx,yy+window_top,zz+1,'glass')
      xx=(a+b)//2;zz=(c+e)//2
      w.fill(xx,grade+1,e+1,xx+1,grade+2,e+1,'air')
      w.fill(a-1,grade+1,zz,a-1,grade+2,zz+1,'air')
@@ -204,19 +215,35 @@ def generate(d, seed=1, grade=72, interior_reservations=None):
      for xxx,zzz in [(a+1,c+1),(b-1,c+1),(a+1,e-1),(b-1,e-1)]:
       if (xxx not in (xx,xx+1) and zzz not in (zz,zz+1)):
        w.point(xxx,grade+1,zzz,'flowering_azalea_leaves[persistent=true,distance=1,waterlogged=false]')
-  if p.get('roof_style')=='conservatory03':
+  if p.get('roof_style')=='conservatory03' and clear_floor_height is not None:
+   # Preserve the user's glass pavilion: thick vertical piers and solid
+   # horizontal slab-level masonry bands, not a generic small-window façade.
+   for s0 in range(n):
+    fy=grade+s0*stride
+    for xx in range(x+2,X-1):
+     if (xx-x)%5!=0:
+      w.fill(xx,fy+1,z,xx,fy+stride-1,z,'glass');w.fill(xx,fy+1,Z,xx,fy+stride-1,Z,'glass')
+    for zz in range(z+2,Z-1):
+     if (zz-z)%5!=0:
+      w.fill(x,fy+1,zz,x,fy+stride-1,zz,'glass');w.fill(X,fy+1,zz,X,fy+stride-1,zz,'glass')
+   for xx in range(x+1,X,5):w.fill(xx,roof,z,xx,roof,Z,'stone_bricks')
+  elif p.get('roof_style')=='conservatory03':
    for xx in range(x+2,X-1):
     if (xx-x)%5!=0:
-     w.fill(xx,grade+3,z,xx,roof-2,z,'glass');w.fill(xx,grade+3,Z,xx,roof-2,Z,'glass')
+     w.fill(xx,grade+window_bottom,z,xx,max(grade+window_bottom,roof-2),z,'glass');w.fill(xx,grade+window_bottom,Z,xx,max(grade+window_bottom,roof-2),Z,'glass')
    for zz in range(z+2,Z-1):
     if (zz-z)%5!=0:
-     w.fill(x,grade+3,zz,x,roof-2,zz,'glass');w.fill(X,grade+3,zz,X,roof-2,zz,'glass')
+     w.fill(x,grade+window_bottom,zz,x,max(grade+window_bottom,roof-2),zz,'glass');w.fill(X,grade+window_bottom,zz,X,max(grade+window_bottom,roof-2),zz,'glass')
    for xx in range(x+1,X,5):w.fill(xx,roof,z,xx,roof,Z,'stone_bricks')
   if p.get('roof_style')=='tower':
    cx,cz=(x+X)//2,(z+Z)//2
    for xx,zz in span((cx,cz),3)-span((cx,cz),2):w.fill(xx,roof+1,zz,xx,roof+6,zz,'stone_bricks')
    w.plane(span((cx,cz),3),roof+7,'stone_bricks')
-  for i,(xx,zz) in enumerate(sorted(ds)):
+  # Door hinges are relative to facing (not raw x/z sort): both hinge on the
+  # outside of the paired opening and handles face each other. Preserve old
+  # replay only when clear floor settings absent.
+  ld=(dz,-dx);ordered=sorted(ds,key=lambda q:-(q[0]*ld[0]+q[1]*ld[1])) if clear_floor_height is not None else sorted(ds)
+  for i,(xx,zz) in enumerate(ordered):
    hinge=('left','right')[i]
    for off,half in [(1,'lower'),(2,'upper')]:
     w.point(xx,grade+off,zz,f'spruce_door[facing={side},half={half},hinge={hinge},open=false,powered=false]')

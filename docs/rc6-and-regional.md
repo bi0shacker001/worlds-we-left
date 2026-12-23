@@ -1,0 +1,22 @@
+# RC6 default3 geometry and pure regional planning milestones
+
+The selected default is three air blocks between floor slabs (stride four), configurable to two–four. Actual combined block replay independently passes all 82 door-to-cellar and complete upper-storey routes, 80 ladder-attic approaches/backing/hatches and every ordinary attic walk column, all five civic underground entrances, 48 deep chambers, 58 villager bed/spawn/local job access checks, and two wells. Final default3 typed furniture includes 414 exact planned block entities; no reserved clearance conflicts or bedrock edits. Alternate four-clear RC6 and corrected two-clear RC7 each passed independent exact surface+under geometry (82/82 buildings, 80/80 attics, 48 deep); alternate heights do not have the selected default's complete furniture/runtime fixture qualification.
+
+Exact default3 independent dry artifact provenance:
+- source layout SHA256 8de77f80ee933b0e1f93f0f30a783a7cc8e673217477bbc918adeb1dad52cf74
+- authoritative grade SHA256 b24576fc5d8330acff4f4364ba00537464a9e539440c2a8f06f625e28721a13c
+- integrated scratch manifest SHA256 def3aa84a92af79e6e33b6820712561d35dca115bcf3920ddbf967eecfe5b354
+- integrated operations SHA256 95c69cf7da467111f6df7b017aaa7886162c6d05d5a2f143dffeb0c43b46a61b
+
+966 chunks, maximum per-chunk operation volume 12,877. Surface operations 150,595; belowground 129,613; exact grade apertures 529 native row operations. 195 loot chests, 128 empty barrels, 6 empty hoppers, 60 empty furnaces, 15 empty lecterns, 8 empty smokers, 2 empty blast furnaces; tower storage, market storage, and guarded paired wall/tower merlons included. Village entity and POI lifecycle remains plan-only. The legacy `rules.catacombs.enabled:false` in this manifest is the separate historical additive generator setting; deep native plan ops are under the explicitly enabled fresh-city `rules.city.basements` contract. Earlier portal anchor coordinates are metadata from the source layout and do not imply functioning portal links; visible monuments are planned blocks, not live dimension/teleport behavior.
+
+The default3 artifact is unqualified on a full native generated world, and no scratch data or runtime world is present in Git. The current regional apron must be solved against the new RC6 grade/layout/operations fingerprints, not the earlier RC1 plan. Runtime adapter stays at the previously reviewed stable version in this publication; experimental native startup hook/probe modules are deliberately excluded.
+
+## Regional planning
+
+- `RegionalFeaturePlanner.java`: pure immutable frozen admission context separated from published same-plan slice ledger, complete 3R origin/4R evidence halo, deterministic full-footprint local maxima conflicts and no rewrites of previously committed slices. Pure tests passed; no native adapter.
+- `SeededVanillaFeatureCandidates.java`: pure analytic 305-candidate fixture; seed/density, support/connectivity, blocked full rejection, negative-coordinate slice union and reverse/committed tests passed. These candidates are not a claim that every native Minecraft feature is intercepted.
+- `planners/regional/`: stable pure feature admission/EDT/apron and catalog compilation sources. Prior source-stage tests: 15 feature cases and EDT oracle; global integrated terrain solved with zero artificial slope/fixed conflicts. Catalog reader needs explicit external immutable donor/profile and external Anvil/NBT parser; no donor files committed. Regional native application still incomplete.
+- `planners/shared-regional/`: independently tested generic shared logical-world/window planner snapshot. It has its own earlier grade compiler signature (layout/feature seeds/nominal grade), so its Python surface helper snapshot stays separately scoped to preserve its tested contract instead of silently substituting RC6's different signature. Shared class extraction is future work; the Java algorithm core is already singular. Four regional window tests previously passed. This is logical planning, not server chunk pre-generation.
+
+Native direct old 04 scratch probes demonstrated limited exact typed block geometry but also detected halo state spill and order-dependence in regional feature interception. These experiments and startup hooks are not in this source update. Runtime parity between Paper and NeoForge, complete feature placement/lifecycle, and full native regional proof remain pending. No loader builds ran from this revision on the editor.

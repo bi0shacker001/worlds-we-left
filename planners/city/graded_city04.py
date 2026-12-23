@@ -102,7 +102,28 @@ def solve(d,layers,report,donor=None,road_model=None):
  for p in report['rampart_access']:
   x,z=p['landing'];dx,dz=p['ascent'];px,pz=-dz,dx
   ramp_pad|={(x-dx*i+px*j,z-dz*i+pz*j) for i in range(0,9) for j in range(2)}
+ ramp_pad|=layers.get('rampart_access',set())
  U.group(sorted(ramp_pad&terrain));fixed.append((next(iter(wall)),72))
+ # A solid curtain wall is a structural retaining edge, not an ordinary lawn
+ # slope constraint. Match the adjacent inward verge to its actual district
+ # terrain rather than forcing a one-block-wide trench against a 72 wall datum.
+ seam_exempt=set();wall_pairs=[];foundation_pairs=[]
+ if layers.get('rampart_access'):
+  gates=set().union(*(span(q,3) for g in d['gates'] for q in cells(g['opening'])))
+  structural=wall-gates-R-layers['tower_foundations']-layers['rampart_access']
+  lawn=terrain-wall-R-layers['buildings']-layers['tower_foundations']-layers['rampart_access']-layers['water']-layers['plaza']-layers.get('tower_landings',set())
+  farm=set().union(*(cells(p['cells']) for p in d['plots'] if 'cells' in p))
+  for a in sorted(structural):
+   for q in adj(a):
+    if q not in lawn:continue
+    seam_exempt.add(frozenset((a,q)));foundation_pairs.append((a,q))
+    # Existing farm pads are already flat; bare verge attaches to inward neighbor.
+    if q in farm:continue
+    dx,dz=q[0]-a[0],q[1]-a[1];b=(q[0]+dx,q[1]+dz)
+    if b in lawn and b not in wall:
+     wall_pairs.append((q,b));U.merge(q,b)
+  d['wall_verge_pairs']=wall_pairs;d['wall_foundation_pairs']=foundation_pairs
+
  # No artificial southeastern basin or dock: genuine shoreline relocation pending.
  def resolve_components():
   groups=collections.defaultdict(list)
@@ -121,7 +142,7 @@ def solve(d,layers,report,donor=None,road_model=None):
   for p in terrain:
    a=U.find(p)
    for q in ((p[0]+1,p[1]),(p[0],p[1]+1)):
-    if q in terrain and ((p in water)==(q in water)):
+    if q in terrain and ((p in water)==(q in water)) and frozenset((p,q)) not in seam_exempt:
      b=U.find(q)
      if a!=b:neighbors[a].add(b);neighbors[b].add(a)
   # Propagate high/low constraints by multi-source heap distance.
@@ -157,7 +178,7 @@ def solve(d,layers,report,donor=None,road_model=None):
      heights[b]=h-1;heapq.heappush(hq,(-(h-1),b))
   G={p:heights[U.find(p)] for p in terrain}
   for p in terrain:
-   if any(abs(G[p]-G[q])>1 for q in adj(p) if q in G and ((p in water)==(q in water))):raise ValueError(('grade discontinuity',p))
+   if any(abs(G[p]-G[q])>1 for q in adj(p) if q in G and ((p in water)==(q in water)) and frozenset((p,q)) not in seam_exempt):raise ValueError(('grade discontinuity',p))
   return G,groups,heights,lo,hi,pinned,neighbors
  G,groups,heights,lo,hi,pinned,neighbors=resolve_components()
  for p in d['plots']:
@@ -178,7 +199,7 @@ def shifted(base_commands,G):
      W.fill(a,y+prev,zz,xx-1,Y+prev,zz,b);a=xx;prev=delta
    W.fill(a,y+prev,zz,X,Y+prev,zz,b)
  return W
-def plan(seed=SEED,donor=None,interior_reservations=None,central_plaza=False,wider_courtyards=False,layout_path=None):
+def plan(seed=SEED,donor=None,interior_reservations=None,central_plaza=False,wider_courtyards=False,hollow_roofs=False,clear_floor_height=None,layout_path=None):
  if layout_path is None:raise ValueError('provide exact frozen base city layout')
  source=pathlib.Path(layout_path);d=json.loads(source.read_text());d['status']='iteration03: organic shared graded terrain; explicit dock and landscaping'
  d['landscape']['trees']=[];d['landscape']['tree_target']=0
@@ -211,6 +232,7 @@ def plan(seed=SEED,donor=None,interior_reservations=None,central_plaza=False,wid
  variant_rng=random.Random(seed^0xcafe)
  for p in d['plots']:
   if p['kind'] in ('home','civic'):
+   if clear_floor_height is not None:p['clear_floor_height']=clear_floor_height
    if p['kind']=='home':p['storeys']=min(p['storeys'],2)
    elif 'department store' not in p['name'].lower():p['storeys']=min(p['storeys'],2)
    p['roof_max_rise']=variant_rng.randint(2,5);p['ridge_axis']=variant_rng.choice(('x','z'));p['window_step']=variant_rng.choice((4,5,6,7));p['window_symmetry']=True;p['timber_frame']=p['kind']=='home' and variant_rng.random()<.55
@@ -231,11 +253,19 @@ def plan(seed=SEED,donor=None,interior_reservations=None,central_plaza=False,wid
  from public04 import plan as public_plan,build as public_build,garden_endpoints
  features=public_plan(d,road_model['road_cells'],central_plaza)
  d['town_square']['amenities']=[];d['town_square']['external_market_plan']=True
- r,commands,layers=generate(d,seed,72,interior_reservations)
+ r,commands,layers=generate(d,seed,72,interior_reservations,hollow_roofs,clear_floor_height)
  d['town_square']['amenities']=features
  layers['tower_foundations']=set().union(*(span(tuple(t),4) for t in r['towers']))
+ if clear_floor_height is not None:
+  from rampart_audit04 import reserve
+  layers['rampart_access']=reserve(r);d['rampart_access_reserved']=sorted(layers['rampart_access'])
  G,groups=solve(d,layers,r,donor,road_model);W=shifted(commands,G)
  plaza=layers['plaza'];roads=set().union(*(layers[k] for k in ('major','major_edge','minor','minor_edge')))
+ # Stone foundation follows the actual adjoining lawn height without changing deck.
+ for a,q in d.get('wall_foundation_pairs',[]):
+  x,z=a;h=G[a];neighbor=G[q]
+  if abs(neighbor-h)>6:raise ValueError(('wall foundation height exceeds curtain',a,q,h,neighbor))
+  W.fill(x,min(h,neighbor),z,x,h,z,'stone_bricks')
  # Plaza owns its surface completely, including all incoming route-mask cells.
  # No gravel/dirt stripes. Amenities remain on top.
  for a,b,z in rows(plaza):W.fill(a,72,z,b,72,z,'smooth_stone')
@@ -309,6 +339,9 @@ def plan(seed=SEED,donor=None,interior_reservations=None,central_plaza=False,wid
  layers['tower_landings']=set().union(*(set(map(tuple,v[-1])) for v in d['tower_ground_entries'].values()))
  from landscape04 import add_landscape
  landscape=add_landscape(d,layers,G,W,seed);d['landscape_resolved']=landscape;r['tree_count']=len(landscape['trees']);r['plant_count']=len(landscape['plants'])
+ if hollow_roofs:
+  from roof_asset04 import apply_roofs
+  d['roof_assets']=apply_roofs(d,layers,G,W,seed,interior_reservations)
  return d,r,layers,G,W,stairs,blocked
 if __name__=='__main__':
  p=argparse.ArgumentParser();p.add_argument('--donor',type=pathlib.Path,required=True);p.add_argument('--base-layout',type=pathlib.Path,required=True);a=p.parse_args();d,r,l,G,W,stairs,blocked=plan(donor=json.loads(a.donor.read_text())['points'],layout_path=a.base_layout)

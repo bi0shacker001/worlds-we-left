@@ -89,7 +89,7 @@ def build(d,G,W):
 
 def garden_endpoints(d,l,G,W):
  used=set();features=[];roads=set().union(*(l[k] for k in ('major','major_edge','minor','minor_edge')))
- available=l['grass']-l['buildings']-l['wall']-l['tower_foundations']-roads-set().union(*(cells(p['cells']) for p in d['plots'] if 'cells' in p))
+ available=l['grass']-l.get('rampart_access',set())-l['buildings']-l['wall']-l['tower_foundations']-roads-set().union(*(cells(p['cells']) for p in d['plots'] if 'cells' in p))
  for e in d['road_graph']['endpoint_features']:
   x,z=e['position'];q,r=e['toward'];dx=x-q;dz=z-r
   # Find a deliberate bench within three columns beyond terminal, not a new

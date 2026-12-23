@@ -9,6 +9,8 @@
   "core/src/main/java/com/oniimediaworks/firstlightworld/WorldManifest.java": "88199cd8759a7ec82336abe7e30c5e47649e2f2820a3e4adb39d4222bdc64100",
   "core/src/main/java/com/oniimediaworks/wwlboundary/BoundaryConditioner.java": "70ef2962abc91100b78a32f795aa3effcea8d08cb2e827153cc401abc59fe2fb",
   "core/src/main/java/com/oniimediaworks/wwlboundary/ExteriorAudit.java": "7da34e91107dedca3c791431b60fa49192b8630943bbaedd4d42e504a6be88c4",
+  "core/src/main/java/com/oniimediaworks/wwlboundary/RegionalFeaturePlanner.java": "d50c3779be6c46a2bf56e0b7e9b9da2bd03044e585e3f992c8a464d3866ebb29",
+  "core/src/main/java/com/oniimediaworks/wwlboundary/SeededVanillaFeatureCandidates.java": "08e902652e5a44189cf8616eef1c11fa01cf9fa36ae4cb3147e62e475d3030d1",
   "core/src/main/java/com/oniimediaworks/wwlboundary/VoxelBoundaryConditioner.java": "de5224063dc7ce384427aefdb5939eefe34d61c6a8174f57e9aba12ba13f4bea",
   "neoforge/client/src/main/java/com/oniimediaworks/wwl/WWLClient.java": "e0952d0910101b5f23c34d47cfa081dc125a322752d9ad3b5dbc9991ef9be573",
   "neoforge/client/src/main/resources/META-INF/neoforge.mods.toml": "16943f66c24b33829f9ab01539abe4ca090516074c3432e76f03293c1f86d1b6",

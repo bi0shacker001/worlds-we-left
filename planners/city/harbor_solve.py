@@ -50,7 +50,9 @@ def full_solve(source,profile):
  for p in pier-water:
   if p in fixed and fixed[p]!=DECK_Y:raise ValueError(('pier land grade conflict',p))
   fixed[p]=DECK_Y
+ retaining_edges={frozenset((tuple(a),tuple(b))) for a,b in layout.get('wall_foundation_pairs',[])}
  def weight(p,q):
+  if p in G and q in G and frozenset((p,q)) in retaining_edges:return max(1,abs(G[p]-G[q]))
   # Strictly smooth designed banks for 48+ blocks around water, permit
   # the *existing* local native slope in far outer transition ring.
   if min(dist[p],dist[q])<=48 or p in approach or q in approach:return 1

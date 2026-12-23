@@ -22,9 +22,14 @@ def ops(b):
       if s.endswith(':air'):v.pop((x,yy,z),None)
       else:v[x,yy,z]=s
  return v
-def iso(name,b):
- v=ops(b);x0,X,z0,Z=b;scale=min(8,1050/(X-x0+Z-z0+2))
- def pt(x,y,z):return (620+scale*((x-x0)-(z-z0)-(X-x0-Z+z0)/2),100+scale*.45*((x-x0)+(z-z0))-scale*.85*(y-75))
+def iso(name,b,cutaway=None):
+ v=ops(b);x0,X,z0,Z=b
+ if cutaway:
+  axis,cut,min_y=cutaway
+  v={q:s for q,s in v.items() if not (q[axis]>=cut and q[1]>=min_y)}
+ ymin=min(q[1] for q in v);ymax=max(q[1] for q in v)
+ scale=min(18,1050/(X-x0+Z-z0+2),690/(.45*(X-x0+Z-z0+2)+.85*(ymax-ymin+1)))
+ def pt(x,y,z):return (620+scale*((x-x0)-(z-z0)-(X-x0-Z+z0)/2),400+scale*.45*((x-x0)+(z-z0)-(X-x0+Z-z0)/2)-scale*.85*(y-(ymin+ymax)/2))
  def poly(f,a,col):
   f.write('<polygon points="'+' '.join('%.1f,%.1f'%pt(*i) for i in a)+f'" fill="{col}" stroke="{tint(col,.9)}" stroke-width=".18"/>')
  # draw voxels far to near in projected view with visible faces
@@ -40,12 +45,12 @@ def iso(name,b):
    if '_stairs[' in s:
     box(x,y,z,x+1,y+.5,z+1,col)
     face=next((v for v in ('east','west','north','south') if 'facing='+v in s),'east')
-    a,A,c,C=x,x+1,z,z+1
-    if face=='east':a=x+.5
-    if face=='west':A=x+.5
-    if face=='south':c=z+.5
-    if face=='north':C=z+.5
-    box(a,y+.5,c,A,y+1,C,col);continue
+    shape=next((v for v in ('outer_left','outer_right','inner_left','inner_right','straight') if 'shape='+v in s),'straight')
+    from roof_asset04 import stair_upper,DIR
+    for dx,dz in stair_upper(DIR[face],shape):
+     a=x if dx<0 else x+.5;c=z if dz<0 else z+.5
+     box(a,y+.5,c,a+.5,y+1,c+.5,col)
+    continue
    if '_fence[' in s:
     box(x+.375,y,z+.375,x+.625,y+1.5,z+.625,col)
     for face,dx,dz in [('east',1,0),('west',-1,0),('north',0,-1),('south',0,1)]:
@@ -63,6 +68,14 @@ def iso(name,b):
    if (x,y,z+1) not in v:poly(f,[(x,y,z+1),(x+1,y,z+1),(x+1,y+h,z+1),(x,y+h,z+1)],tint(col,.86))
    if (x,y+1,z) not in v:poly(f,[(x,y+h,z),(x+1,y+h,z),(x+1,y+h,z+1),(x,y+h,z+1)],col)
   f.write('</svg>')
+if '--ramp-only' in sys.argv:
+ iso('voxel-north-ramp',[-156,-124,-265,-245]);sys.exit(0)
+if '--roof-only' in sys.argv:
+ iso('voxel-reference-home',[-138,-118,-97,-79])
+ roof=next((a for a in d.get('roof_assets',[]) if a['building']=='Home and shop 10'),None) if 'roof_assets' in d else next((a for a in r.get('roof_assets',[]) if a['building']=='Home and shop 10'),None)
+ if roof:
+  xx=roof['ladder'][0];iso('voxel-reference-attic-cutaway',[-138,-118,-97,-79],(0,max(xx+1,-127),roof['roof_y']+1))
+ sys.exit(0)
 iso('voxel-plaza',[-147,-35,-48,-5])
 iso('voxel-tower',[-362,-335,-264,-233])
 iso('voxel-conservatory',[69,100,-78,-50])

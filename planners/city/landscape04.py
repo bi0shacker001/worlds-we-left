@@ -7,7 +7,7 @@ def add_landscape(d,l,G,W,seed):
  roads=set().union(*(l[k] for k in ('major','major_edge','minor','minor_edge')))
  farms={p['name']:cells(p['cells']) for p in d['plots'] if 'cells' in p}
  field=set().union(*farms.values())
- obstacles=l['buildings']|l['wall']|l['tower_foundations']|l['plaza']|l['water']|roads|field|l.get('public_endpoint_features',set())|l.get('tower_landings',set())
+ obstacles=l['buildings']|l['wall']|l['tower_foundations']|l['plaza']|l['water']|roads|field|l.get('public_endpoint_features',set())|l.get('tower_landings',set())|l.get('rampart_access',set())
  safe=set(l['grass'])-obstacles
  # Clear footpaths and provide a small collar at all building/path edges.
  # Reserve protected gardens along the planned street network before trees.
@@ -80,7 +80,7 @@ def add_landscape(d,l,G,W,seed):
   return True
  # Purposeful orchard with straight cultivated spacing, no random clipping into crops.
  if orchard:
-  allowed=cells(orchard['cells'])-cells(orchard['fence_mask'])-cells(orchard['gate_or_door'])-span(tuple(orchard['shelter_center']),5)
+  allowed=cells(orchard['cells'])-l.get('rampart_access',set())-cells(orchard['fence_mask'])-cells(orchard['gate_or_door'])-span(tuple(orchard['shelter_center']),5)
   a,b,c,e=orchard['bounds']
   for x in range(a+5,b-4,8):
    for z in range(c+5,e-4,8):tree(x,z,rng.choice(('oak','cherry')),rng.randint(5,7),2,allowed)
