@@ -87,22 +87,44 @@ final class SeedCityBootstrap {
    }catch(RuntimeException ex){plugin.getLogger().warning("WWL seed sparse scout unavailable; using original exact candidate order: "+ex.getMessage());}
   }
   List<String> refusals=new ArrayList<>();
+  boolean preliminary=c.getBoolean("city.preliminary-surface-survey",true);
+  int cityWidth=section==null?500:section.getInt("width",500),cityLength=section==null?750:section.getInt("length",750),ring=section==null?48:section.getInt("transition_width",48);
+  record Survey(int minX,int maxX,int minZ,int maxZ){}
+  long totalStart=System.nanoTime();
   for(int i=0;i<candidates.size();i++){
    int[] pt=candidates.get(i);int x0=Math.floorDiv(pt[0]-width/2,16)*16,z0=Math.floorDiv(pt[1]-depth/2,16)*16;
-   Path survey=scratch.resolve("survey-"+i+".json"),output=scratch.resolve("plan-"+i);
-   plugin.getLogger().info("WWL seed "+world.getSeed()+" planning virtual survey "+(i+1)+"/"+attempts+" around "+pt[0]+","+pt[1]+"; no world chunks created");
+   var full=new Survey(x0,x0+width-1,z0,z0+depth-1);
+   var windows=new ArrayList<Survey>();
+   if(preliminary)try{
+    var ranked=NativeSeedScout.rank(source,full.minX,full.maxX,full.minZ,full.maxZ,cityWidth+128,cityLength+128,ring,64,128,1).ranked();
+    for(var r:ranked){var focus=new Survey(r.minX(),r.maxX(),r.minZ(),r.maxZ());if(!focus.equals(full)&&!windows.contains(focus))windows.add(focus);}
+   }catch(RuntimeException ex){plugin.getLogger().warning("WWL seed focus scout unavailable: "+ex.getMessage());}
+   windows.add(full);
+   for(int wi=0;wi<windows.size();wi++){
+   var window=windows.get(wi);
+   for(int stage=preliminary?0:1;stage<=1;stage++){
+   boolean pre=stage==0,planned=false;
+   String attempt=i+"-"+wi+"-"+stage;
+   Path survey=scratch.resolve("survey-"+attempt+".json"),output=scratch.resolve("plan-"+attempt);
+   plugin.getLogger().info("WWL seed "+world.getSeed()+" planning "+(pre?"preliminary surface":"exact carvers")+" virtual survey "+attempt+" bounds="+window+"; no world chunks created");
+   long start=System.nanoTime();
    try{
-    NativeSeedProfile.write(source,survey,x0,x0+width-1,z0,z0+depth-1);
+    if(pre)NativeSeedProfile.writePreliminary(source,survey,window.minX,window.maxX,window.minZ,window.maxZ);
+    else NativeSeedProfile.write(source,survey,window.minX,window.maxX,window.minZ,window.maxZ);
+    plugin.getLogger().info("WWL seed virtual survey seconds="+(System.nanoTime()-start)/1e9);
+    start=System.nanoTime();
     var process=new ProcessBuilder("python3","-B",planner.resolve("seed_city_runtime.py").toString(),"--profile",survey.toString(),"--out",output.toString(),"--settings",settings.toString())
-       .redirectErrorStream(true).redirectOutput(scratch.resolve("planner-"+i+".log").toFile()).start();
+       .redirectErrorStream(true).redirectOutput(scratch.resolve("planner-"+attempt+".log").toFile()).start();
     if(!process.waitFor(20,TimeUnit.MINUTES)){process.destroyForcibly();throw new IOException("planner timed out");}
     if(process.exitValue()!=0){
-     Path log=scratch.resolve("planner-"+i+".log");
+     Path log=scratch.resolve("planner-"+attempt+".log");
      var lines=Files.readAllLines(log);
      String details=String.join(" | ",lines.subList(Math.max(0,lines.size()-8),lines.size()));
      throw new IllegalStateException("planner declined native candidate: "+details);
     }
-    Path planFile=output.resolve("city-plan.json");var generated=result(planFile,world.getSeed());
+    Path planFile=output.resolve("city-plan.json");var generated=result(planFile,world.getSeed());planned=true;
+    plugin.getLogger().info("WWL seed regional planner seconds="+(System.nanoTime()-start)/1e9);
+    start=System.nanoTime();
     // Resolve terrain and structure in memory, including all lateral support.
     // We never create tickets, write region records, or render physical chunks.
     // The ordinary generator resolves each requested slice again as needed.
@@ -114,16 +136,22 @@ final class SeedCityBootstrap {
      supports.addAll(entry.support());
     }
     String proof=NativeCityPlan.verifySupport(supports,source);
-    var start=generated.plan.resolve(source,new NativeCityPlan.Key(generated.x>>4,generated.z>>4));
-    var blocks=start.output().blocks();int lx=generated.x&15,lz=generated.z&15;
+    var spawnEntry=generated.plan.resolve(source,new NativeCityPlan.Key(generated.x>>4,generated.z>>4));
+    var blocks=spawnEntry.output().blocks();int lx=generated.x&15,lz=generated.z&15;
     need(NativeCityPlan.air(blocks.get(NativeCityPlan.idx(lx,generated.y,lz)))&&NativeCityPlan.air(blocks.get(NativeCityPlan.idx(lx,generated.y+1,lz)))&&NativeCityPlan.solid(blocks.get(NativeCityPlan.idx(lx,generated.y-1,lz))),"spawn clearance/support failed");
     Path temp=Files.createTempFile(cache.getParent(),"wwl-city-", ".json");
     try{Files.copy(planFile,temp,StandardCopyOption.REPLACE_EXISTING);Files.move(temp,cache,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}finally{Files.deleteIfExists(temp);}
-    plugin.getLogger().info("WWL seed planner confirmed "+ordered.size()+" lazy slices; "+proof);
+    plugin.getLogger().info("WWL seed planner confirmed "+ordered.size()+" lazy slices; "+proof+"; exact confirmation seconds="+(System.nanoTime()-start)/1e9+"; total planning seconds="+(System.nanoTime()-totalStart)/1e9);
     return generated;
    }catch(InterruptedException ex){Thread.currentThread().interrupt();throw ex;}catch(Exception ex){
-    refusals.add("candidate "+i+": "+ex.getMessage());
+    refusals.add("candidate "+attempt+": "+ex.getMessage());
     plugin.getLogger().warning("WWL seed candidate declined before physical world writes: "+ex.getMessage());
+    // If a preliminary plan was structurally feasible but the exact CARVERS
+    // confirmation rejected it, retry the same full native source once.
+    // If no layout was viable, move directly to the next bounded window.
+    if(pre&&!planned)break;
+   }
+   }
    }
   }
   throw new IllegalStateException("No valid regional city from "+attempts+" deterministic candidates: "+refusals);

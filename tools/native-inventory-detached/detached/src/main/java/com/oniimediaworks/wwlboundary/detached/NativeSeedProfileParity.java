@@ -29,6 +29,22 @@ public final class NativeSeedProfileParity {
   }
   log.accept("WWL DIRECT PROFILE PARITY PASS chunks="+targets.size()+" rows="+rows+" wet="+wet+" dry="+dry+" snowy="+snow+" postprocessMarks="+caveMarks+" exhaustiveNs="+slow+" directNs="+fast+" (native gen included, no claimed speed target)");
  }
+ /** Exact direct vs exhaustive PRE-CARVERS rows, plus honest comparison
+  * with fully carver-resolved rows; the latter may differ legitimately. */
+ public static void runPreCarvers(VirtualTerrainSource source,List<Target> targets,Consumer<String> log){
+  if(targets.isEmpty()||targets.size()>32||new HashSet<>(targets).size()!=targets.size())throw new IllegalArgumentException("bounded distinct preliminary parity targets");
+  long preliminaryNs=0,fullNs=0;int differing=0,total=0;
+  for(Target t:targets){
+   long a=System.nanoTime();var direct=source.preliminaryProfileChunk(t.cx(),t.cz());long b=System.nanoTime();
+   var legacy=NativeSeedProfile.legacyPreliminary(source,t.cx(),t.cz());
+   if(!direct.equals(legacy))throw new IllegalStateException("PRE-CARVERS direct/exhaustive parity mismatch "+t);
+   long c=System.nanoTime();var complete=source.profileChunk(t.cx(),t.cz());long d=System.nanoTime();
+   int diff=0;for(int i=0;i<256;i++)if(!direct.columns().get(i).equals(complete.columns().get(i)))diff++;
+   differing+=diff;total+=256;preliminaryNs+=b-a;fullNs+=d-c;
+   log.accept("WWL PRECARVER PROFILE PARITY "+t.cx()+","+t.cz()+" rows=256 carverChangedRows="+diff+" preStage="+direct.stage()+" fullStage="+complete.stage()+" preNs="+(b-a)+" fullNs="+(d-c));
+  }
+  log.accept("WWL PRECARVER PROFILE PARITY PASS rows="+total+" carverChangedRows="+differing+" preliminaryNs="+preliminaryNs+" completeNs="+fullNs+" (not final terrain)");
+ }
  /** Public seed20261223 known dry/snow and wet samples from prior actual CI;
   * caller may supply additional independently selected cave/other seed targets. */
  public static List<Target> publicTargets(){return List.of(new Target(-21,22),new Target(-32,31),new Target(37,-29),new Target(-20,22),new Target(10,-8));}

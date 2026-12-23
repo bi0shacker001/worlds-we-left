@@ -17,6 +17,7 @@ import java.util.*;
 public final class NativeSeedProfile {
  private NativeSeedProfile(){}
  private static final long MAX_COLUMNS=2_000_000L;
+ public static final String CARVERS_STAGE="CARVERS_COMPLETE_PRE_FEATURES",SURFACE_STAGE="SURFACE_COMPLETE_PRE_CARVERS";
  private static final Set<String> GEO=Set.of("stone","deepslate","granite","diorite","andesite","tuff","calcite","dripstone_block",
   "dirt","grass_block","coarse_dirt","rooted_dirt","podzol","mycelium","sand","red_sand","sandstone","red_sandstone","gravel",
   "clay","mud","packed_mud","moss_block","terracotta","bedrock","netherrack","basalt","blackstone","magma_block","smooth_basalt",
@@ -55,7 +56,7 @@ public final class NativeSeedProfile {
  }
 
  /** Exact direct surface projection; surface-only digest, never full snapshot identity. */
- public record SurfaceChunk(int cx,int cz,List<Column> columns,int postprocessMarks,int surfaceWaterColumns,String digest){
+ public record SurfaceChunk(int cx,int cz,List<Column> columns,int postprocessMarks,int surfaceWaterColumns,String stage,String digest){
   public SurfaceChunk{columns=List.copyOf(columns);}
  }
  private record Kind(String state,String base,boolean geology,boolean wet){}
@@ -88,7 +89,8 @@ public final class NativeSeedProfile {
   String biome=biomeNames.computeIfAbsent(holder,h->{String value=h.unwrapKey().orElseThrow().location().toString();if(!value.matches("minecraft:[a-z0-9_./-]+"))throw new IllegalArgumentException("unqualified native biome");return value;});
   return new Column(lx,lz,ground,groundState,top,water,support,biome);
  }
- static SurfaceChunk project(ProtoChunk p,AnalyticalTerrainSampler.Identity identity){
+ static SurfaceChunk project(ProtoChunk p,AnalyticalTerrainSampler.Identity identity,String stage){
+  if(!Set.of(CARVERS_STAGE,SURFACE_STAGE).contains(stage))throw new IllegalArgumentException("unqualified profile stage");
   if(p.getMinBuildHeight()!=-64||p.getMaxBuildHeight()!=320||p.getBlockTicks().count()!=0||p.getFluidTicks().count()!=0||
      !p.getBlockEntityNbts().isEmpty()||!p.getBlockEntities().isEmpty()||!p.getEntities().isEmpty())
    throw new IllegalStateException("unqualified prefeature native survey proto");
@@ -100,12 +102,12 @@ public final class NativeSeedProfile {
    Column c=directColumn(p,lx,lz,biomeNames);rows.add(c);
    if(c.water()!=null&&c.water()>c.ground())wet++;
   }
-  return new SurfaceChunk(cx,cz,rows,marks,wet,surfaceDigest(identity,cx,cz,rows,marks));
+  return new SurfaceChunk(cx,cz,rows,marks,wet,stage,surfaceDigest(identity,cx,cz,rows,marks,stage));
  }
- private static String surfaceDigest(AnalyticalTerrainSampler.Identity identity,int cx,int cz,List<Column> rows,int marks){
+ private static String surfaceDigest(AnalyticalTerrainSampler.Identity identity,int cx,int cz,List<Column> rows,int marks,String stage){
   // All strings native namespaced state/biome alphabet and fixed record order.
   StringBuilder text=new StringBuilder(16384);
-  text.append("wwl-detached-surface-profile/v2\n").append(identity.seed()).append('|').append(identity.dimension()).append('|')
+  text.append("wwl-detached-surface-profile/v3\n").append(stage).append('|').append(identity.seed()).append('|').append(identity.dimension()).append('|')
    .append(identity.engine()).append('|').append(identity.samplerVersion()).append('|').append(identity.settingsDigest()).append('|')
    .append(identity.registryDigest()).append('|').append(identity.boundaryRevisionDigest()).append('|').append(cx).append('|').append(cz).append('|').append(marks).append('\n');
   for(Column c:rows)text.append(c.lx()).append('|').append(c.lz()).append('|').append(c.ground()).append('|').append(c.groundState()).append('|')
@@ -118,13 +120,29 @@ public final class NativeSeedProfile {
   for(int lx=0;lx<16;lx++)for(int lz=0;lz<16;lz++){
    Column c=column(s,cx,cz,lx,lz);rows.add(c);if(c.water()!=null&&c.water()>c.ground())wet++;
   }
-  return new SurfaceChunk(cx,cz,rows,e.markCount(),wet,surfaceDigest(source.identity(),cx,cz,rows,e.markCount()));
+  return new SurfaceChunk(cx,cz,rows,e.markCount(),wet,CARVERS_STAGE,surfaceDigest(source.identity(),cx,cz,rows,e.markCount(),CARVERS_STAGE));
+ }
+ /** Exhaustive PRE-CARVERS reference for hosted parity, not publication. */
+ static SurfaceChunk legacyPreliminary(VirtualTerrainSource source,int cx,int cz){
+  var s=source.preliminarySnapshotForParity(cx,cz);List<Column> rows=new ArrayList<>(256);int wet=0,marks=s.postprocess().stream().mapToInt(List::size).sum();
+  for(int lx=0;lx<16;lx++)for(int lz=0;lz<16;lz++){
+   Column c=column(s,cx,cz,lx,lz);rows.add(c);if(c.water()!=null&&c.water()>c.ground())wet++;
+  }
+  return new SurfaceChunk(cx,cz,rows,marks,wet,SURFACE_STAGE,surfaceDigest(source.identity(),cx,cz,rows,marks,SURFACE_STAGE));
  }
  /** Inclusive chunk-aligned bounds. Atomic-ish temp/rename publication without
   * replacing an existing requested profile. Memory bounded to source LRU and
   * one chunk's 256 column records. Stable numeric chunk/column traversal.
   */
  public static void write(VirtualTerrainSource source,Path file,int minX,int maxX,int minZ,int maxZ)throws IOException{
+  writeInternal(source,file,minX,maxX,minZ,maxZ,false);
+ }
+ /** Site/layout preview; caller must independently confirm complete CARVERS
+  * terrain before accepting any plan, and may retry full survey on failure. */
+ public static void writePreliminary(VirtualTerrainSource source,Path file,int minX,int maxX,int minZ,int maxZ)throws IOException{
+  writeInternal(source,file,minX,maxX,minZ,maxZ,true);
+ }
+ private static void writeInternal(VirtualTerrainSource source,Path file,int minX,int maxX,int minZ,int maxZ,boolean preliminary)throws IOException{
   Objects.requireNonNull(source);Objects.requireNonNull(file);
   long width=(long)maxX-minX+1,length=(long)maxZ-minZ+1;
   if(width<=0||length<=0||width>MAX_COLUMNS||length>MAX_COLUMNS||width*length>MAX_COLUMNS||
@@ -147,7 +165,7 @@ public final class NativeSeedProfile {
     json.setSerializeNulls(true);
     json.beginObject();
     json.name("schema_version").value(1);
-    json.name("coverage_scope").value("detached-native-pre-feature-research-survey");
+    json.name("coverage_scope").value(preliminary?"detached-native-pre-carvers-preliminary-site-survey":"detached-native-pre-feature-research-survey");
     json.name("world_seed").value(identity.seed());
     json.name("minecraft_version").value("1.21.1");
     json.name("generator_identity").value("paper-1.21.1-build133/"+identity.engine()+"/"+identity.samplerVersion());
@@ -162,8 +180,9 @@ public final class NativeSeedProfile {
     json.name("native_registry_sha256").value(identity.registryDigest());
     json.name("native_boundary_revision_sha256").value(identity.boundaryRevisionDigest());
     json.name("physical_chunk_generation").value(false);
-    json.name("terrain_stage").value("CARVERS_COMPLETE_PRE_FEATURES");
-    json.name("chunk_provenance_semantics").value("exact detached surface rows and source identity only; not a full-height snapshot hash");
+    json.name("terrain_stage").value(preliminary?SURFACE_STAGE:CARVERS_STAGE);
+    json.name("final_terrain_qualification").value(false);
+    json.name("chunk_provenance_semantics").value("exact detached surface rows and source identity at declared stage only; not a full-height snapshot hash or final terrain");
     json.name("profile_bounds").beginArray().value(minX).value(maxX).value(minZ).value(maxZ).endArray();
     json.name("column_schema").beginArray();
     for(String name:List.of("local_x","local_z","ground_y","ground_state","highest_non_air_y","water_surface_y_or_null","support_depth_16cap"))json.value(name);
@@ -175,8 +194,8 @@ public final class NativeSeedProfile {
     for(int cx=Math.floorDiv(minX,16);cx<=Math.floorDiv(maxX,16);cx++){
      for(int cz=Math.floorDiv(minZ,16);cz<=Math.floorDiv(maxZ,16);cz++){
       if(Thread.currentThread().isInterrupted())throw new IOException("native survey interrupted");
-      var evidence=source.profileChunk(cx,cz);
-      if(evidence.cx()!=cx||evidence.cz()!=cz||evidence.columns().size()!=256)throw new IllegalStateException("incomplete native surface projection");
+      var evidence=preliminary?source.preliminaryProfileChunk(cx,cz):source.profileChunk(cx,cz);
+      if(evidence.cx()!=cx||evidence.cz()!=cz||evidence.columns().size()!=256||!evidence.stage().equals(preliminary?SURFACE_STAGE:CARVERS_STAGE))throw new IllegalStateException("incomplete native surface projection");
       List<Column> columns=evidence.columns();
       json.name(cx+","+cz).beginObject();
       json.name("native_surface_profile_sha256").value(evidence.digest());

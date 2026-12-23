@@ -76,6 +76,15 @@ public final class VirtualTerrainSource implements AnalyticalTerrainSampler.Sour
   if(cx<minChunkX||cx>maxChunkX||cz<minChunkZ||cz>maxChunkZ)throw new IllegalArgumentException("outside sampler domain");
   var profile=sampler.surfaceProfile(cx,cz,identity);constructions++;return profile;
  }
+ /** Pre-carver preliminary survey, never inserted in complete source cache. */
+ public synchronized NativeSeedProfile.SurfaceChunk preliminaryProfileChunk(int cx,int cz){
+  if(cx<minChunkX||cx>maxChunkX||cz<minChunkZ||cz>maxChunkZ)throw new IllegalArgumentException("outside preliminary survey domain");
+  var profile=sampler.preliminarySurfaceProfile(cx,cz,identity);constructions++;return profile;
+ }
+ synchronized DetachedTerrain.Snapshot preliminarySnapshotForParity(int cx,int cz){
+  if(cx<minChunkX||cx>maxChunkX||cz<minChunkZ||cz>maxChunkZ)throw new IllegalArgumentException("outside preliminary parity domain");
+  constructions++;return sampler.preliminarySurfaceSnapshot(cx,cz);
+ }
  private static String block(DetachedTerrain.Snapshot s,int x,int y,int z){
   return s.blocks().get(((y-MIN_Y)*16+z)*16+x);
  }

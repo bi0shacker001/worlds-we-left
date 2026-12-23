@@ -1,7 +1,7 @@
-name: WWL seed-only first-join and restart smoke
+name: WWL surface-first seed startup performance and actual player smoke
 on:
   push:
-    branches: [ci/wwl-seed-startup-smoke]
+    branches: [ci/wwl-seed-startup-surface-smoke]
 permissions:
   contents: read
 jobs:
@@ -34,7 +34,7 @@ jobs:
         run: python3 tools/native-inventory-detached/engine-seed-player-ci.py
       - uses: actions/upload-artifact@v4
         with:
-          name: WWL-seed-smoke-engine-${{ matrix.seed }}
+          name: WWL-surface-seed-smoke-engine-${{ matrix.seed }}
           retention-days: 14
           if-no-files-found: error
           path: ${{ env.WWL_NATIVE_OUTPUT }}/city-player-artifact/
