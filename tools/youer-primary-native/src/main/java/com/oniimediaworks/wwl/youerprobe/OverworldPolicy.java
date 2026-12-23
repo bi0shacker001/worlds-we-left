@@ -26,10 +26,10 @@ public final class OverworldPolicy {
  static volatile Map<ResourceKey<Biome>,BiomeGenerationSettings> schedules=Map.of();
  static volatile String digest;
  static volatile JsonObject rules;
- static final class VanillaTable extends OverworldBiomeBuilder {
+ static final class VanillaTable {
   Climate.ParameterList<Holder<Biome>> build(Registry<Biome> registry){
    var rows=new ArrayList<Pair<Climate.ParameterPoint,Holder<Biome>>>();
-   addBiomes(p->rows.add(Pair.of(p.getFirst(),registry.getHolderOrThrow(p.getSecond()))));
+   ((com.oniimediaworks.wwl.youerprobe.mixin.OverworldTableAccess)(Object)new OverworldBiomeBuilder()).wwl$addBiomes(p->rows.add(Pair.of(p.getFirst(),registry.getHolderOrThrow(p.getSecond()))));
    return new Climate.ParameterList<>(List.copyOf(rows));
   }
  }
