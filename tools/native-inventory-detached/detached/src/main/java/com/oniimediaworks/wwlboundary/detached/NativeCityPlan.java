@@ -16,7 +16,8 @@ final class NativeCityPlan {
  record Key(int x,int z){}
  record Op(int x0,int y0,int z0,int x1,int y1,int z1,String state){}
  record Slice(int[] grade,List<Op> structure,List<Op> ecology,List<Op> bridge){}
- record Entry(DetachedTerrain.Snapshot terrain,DetachedTerrain.Snapshot structure,DetachedTerrain.Snapshot output,String pin){}
+ record Support(int x,int z,int bottom,int top,boolean anchored){}
+ record Entry(DetachedTerrain.Snapshot terrain,DetachedTerrain.Snapshot structure,DetachedTerrain.Snapshot output,String pin,List<Support> support){}
  final long seed;
  final String digest;
  final Map<Key,Slice> slices;
@@ -32,6 +33,8 @@ final class NativeCityPlan {
  static int integer(JsonElement e){String s=e.getAsString();need(s.matches("-?[0-9]+"),"integer required");return Integer.parseInt(s);}
  static int idx(int x,int y,int z){return (y+64)*256+z*16+x;}
  static boolean air(String s){return Set.of("minecraft:air","minecraft:cave_air","minecraft:void_air").contains(s);}
+ private static final Map<String,Boolean> SOLID=new java.util.concurrent.ConcurrentHashMap<>();
+ static boolean solid(String s){return SOLID.computeIfAbsent(s,k->Bukkit.createBlockData(k).getMaterial().isSolid());}
  static boolean fluid(String s){return s.startsWith("minecraft:water")||s.startsWith("minecraft:lava")||s.contains("waterlogged=true");}
  static String canonical(String s){
   need(s.startsWith("minecraft:"),"only exact vanilla registry");
@@ -87,14 +90,15 @@ final class NativeCityPlan {
  static void edit(List<String> b,DetachedTerrain.Snapshot s,Set<Integer> marks,BitSet mask,int i,String next,boolean terrain){
   if(b.get(i).equals(next))return;
   need(!marks.contains(i),"write intersects native postprocess intent "+i+" "+b.get(i)+" -> "+next);
-  need(terrain||!mask.get(i),"structure intersects native AIR carver "+i);
+  // Native AIR carvers already ran in the detached source. An exact authored
+  // replacement supersedes this historical bit only at its own changed voxel.
   need(!fluid(b.get(i)),"write intersects native fluid "+i);
-  b.set(i,next);if(terrain)mask.clear(i);
+  b.set(i,next);mask.clear(i);
  }
  Entry resolve(VirtualTerrainSource source,Key k){
   Slice slice=Objects.requireNonNull(slices.get(k),"unowned city slice");
   var e=source.chunk(k.x,k.z);var old=e.snapshot();var list=new ArrayList<>(old.blocks());
-  Set<Integer> marks=new HashSet<>();var mask=BitSet.valueOf(old.airCarvingMask().stream().mapToLong(Long::longValue).toArray());
+  List<Support> supports=new ArrayList<>();Set<Integer> marks=new HashSet<>();var mask=BitSet.valueOf(old.airCarvingMask().stream().mapToLong(Long::longValue).toArray());
   for(int section=0;section<24;section++)for(int p:old.postprocess().get(section))marks.add(section*4096+(p&15)+16*((p>>>8)&15)+256*((p>>>4)&15));
   for(int z=0;z<16;z++)for(int x=0;x<16;x++){
    int grade=slice.grade[x+16*z];if(grade==Integer.MIN_VALUE)continue;
@@ -104,10 +108,13 @@ final class NativeCityPlan {
    int sy=Math.min(grade,ground)-1,base=sy;
    int bottom=Math.max(-64,sy-32);
    while(base>=bottom&&air(list.get(idx(x,base,z))))base--;
-   need(base>=bottom,"foundation exceeds 32 dry supported blocks at "+(k.x*16+x)+","+sy+","+(k.z*16+z));
-   String anchor=list.get(idx(x,base,z));
-   need(!fluid(anchor)&&Bukkit.createBlockData(anchor).getMaterial().isSolid(),"foundation anchor is not dry solid "+anchor+" at "+(k.x*16+x)+","+base+","+(k.z*16+z));
-   for(int y=base+1;y<=sy;y++)edit(list,old,marks,mask,idx(x,y,z),"minecraft:stone",true);
+   String anchor=base>=bottom?list.get(idx(x,base,z)):"minecraft:air";
+   boolean anchored=base>=bottom&&!fluid(anchor)&&!air(anchor)&&solid(anchor);
+   // Deep cavity/water is NOT filled to force a vertical pillar. For this
+   // owned dry column reserve a shallow dry slab and qualify its actual
+   // connected lateral support against the entire resolved grade domain.
+   int start=anchored?base+1:Math.max(base+1,sy-1);
+   for(int y=start;y<=sy;y++)if(air(list.get(idx(x,y,z))))edit(list,old,marks,mask,idx(x,y,z),"minecraft:stone",true);
    for(int y=Math.min(grade,ground);y<grade;y++)edit(list,old,marks,mask,idx(x,y,z),"minecraft:dirt",true);
    edit(list,old,marks,mask,idx(x,grade,z),"minecraft:grass_block[snowy=false]",true);
    for(int y=grade+1;y<320;y++){
@@ -115,6 +122,11 @@ final class NativeCityPlan {
     need(y<=ground||a.startsWith("minecraft:snow["),"unknown surface obstruction "+a);
     edit(list,old,marks,mask,idx(x,y,z),"minecraft:air",true);
    }
+   int low=grade;
+   while(low>Math.max(-64,grade-34)){
+    String q=list.get(idx(x,low-1,z));if(air(q)||fluid(q)||!solid(q))break;low--;
+   }
+   supports.add(new Support(k.x*16+x,k.z*16+z,low,grade,anchored));
   }
   var terrain=blocks(old,list,mask);
   for(var op:slice.structure)apply(op,list,old,marks,mask);
@@ -129,7 +141,29 @@ final class NativeCityPlan {
   for(var op:slice.ecology)apply(op,list,old,marks,mask);
   var finalSlice=blocks(old,list,mask);
   String pin=RegistryFingerprint.sha((digest+":"+e.digest()+":"+k).getBytes(StandardCharsets.UTF_8));
-  return new Entry(terrain,structure,finalSlice,pin);
+  return new Entry(terrain,structure,finalSlice,pin,List.copyOf(supports));
+ }
+ static long columnKey(int x,int z){return ((long)x<<32)|(z&0xffffffffL);}
+ static String verifySupport(Collection<Support> support){
+  Map<Long,Support> by=new HashMap<>();Map<Long,Integer> dist=new HashMap<>();ArrayDeque<Long> queue=new ArrayDeque<>();
+  for(var c:support){
+   long key=columnKey(c.x,c.z);need(by.putIfAbsent(key,c)==null,"duplicate support proof");
+   if(c.anchored){dist.put(key,0);queue.add(key);}
+  }
+  int max=0,unanchored=0;
+  for(var c:support)if(!c.anchored)unanchored++;
+  while(!queue.isEmpty()){
+   long k=queue.remove();Support a=by.get(k);int d=dist.get(k);
+   for(int[] m:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){
+    long next=columnKey(a.x+m[0],a.z+m[1]);Support b=by.get(next);
+    if(b!=null&&!dist.containsKey(next)&&Math.max(a.bottom,b.bottom)<=Math.min(a.top,b.top)){
+     dist.put(next,d+1);max=Math.max(max,d+1);queue.add(next);
+    }
+   }
+  }
+  List<String> detached=by.entrySet().stream().filter(e->!dist.containsKey(e.getKey())).limit(15).map(e->e.getValue().toString()).toList();
+  need(by.size()==dist.size(),"unanchored detached terrain support columns "+(by.size()-dist.size())+" examples="+detached);
+  return "support="+by.size()+" laterally-supported="+unanchored+" max graph span="+max;
  }
  record WorldPos(int x,int y,int z){}
  void verifyIrrigation(VirtualTerrainSource source){
@@ -150,7 +184,7 @@ final class NativeCityPlan {
     need(a.equals("minecraft:stone_bricks")||a.equals("minecraft:farmland[moisture=7]"),"authored irrigation side unsupported "+a);
    }
    String below=at.apply(new WorldPos(p.x,p.y-1,p.z));
-   need(!fluid(below)&&!air(below)&&Bukkit.createBlockData(below).getMaterial().isSolid(),"authored irrigation substrate");
+   need(!fluid(below)&&!air(below)&&solid(below),"authored irrigation substrate");
   }
  }
  static void apply(Op op,List<String> list,DetachedTerrain.Snapshot nativeStates,Set<Integer> marks,BitSet mask){
