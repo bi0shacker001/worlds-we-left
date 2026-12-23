@@ -1,0 +1,35 @@
+name: WWL geometry preview Paper build
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/geometry-preview-rc10]
+permissions:
+  contents: read
+jobs:
+  geometry-preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      WWL_DESIGNATED_BUILD: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build generic Paper geometry preview and pure tests
+        run: bash tools/geometry-preview-rc10/build-ci.sh
+      - name: Native isolated flat fixture full preparation and READY gate
+        run: python3 tools/geometry-preview-rc10/smoke-ci.py
+      - name: Generic plugin code only (not a release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: WWL-Paper-geometry-preview
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            ${{ env.WWL_GEOMETRY_OUTPUT }}/artifact/WWLGenerationEngine-geometry-preview.jar
+            ${{ env.WWL_GEOMETRY_OUTPUT }}/artifact/SHA256SUMS
+            ${{ env.WWL_GEOMETRY_OUTPUT }}/artifact/TEST-REPORT.txt

@@ -1,0 +1,11 @@
+name: WWLGenerationEngine
+version: 0.1.0-alpha.1-geometry-preview
+main: com.oniimediaworks.firstlightworld.FirstlightWorldPlugin
+api-version: '1.21.1'
+load: STARTUP
+description: Disposable geometry-preview comparison adapter, not terrain-first generation
+
+commands:
+  wwlprepare:
+    usage: wwlprepare start|pregen|finish <world> or wwlprepare status
+    description: Explicit disposable fresh-session pre-generation and finalization
