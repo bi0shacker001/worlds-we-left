@@ -1,14 +1,13 @@
-name: WWL full92 actual native public city surface map
+name: WWL actual city engine ordinary request entry compile (unqualified)
 on:
   push:
-    branches: [ci/actual-native-city-surface]
+    branches: [ci/native-city-engine-entry]
 permissions:
   contents: read
-  actions: read
 jobs:
-  actual:
+  compile:
     runs-on: ubuntu-24.04
-    timeout-minutes: 100
+    timeout-minutes: 15
     env:
       WWL_DESIGNATED_BUILD: '1'
       WWL_NATIVE_PROBE: player
@@ -23,31 +22,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - uses: actions/download-artifact@v4
-        with:
-          name: WWL-scout-selected-native-8675309
-          path: ${{ runner.temp }}/public-donor
-          run-id: 51252573352
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Reconstruct exact public 92-plot source from prior native survey
-        run: |
-          test -f "$RUNNER_TEMP/public-donor/native-profile.json.gz"
-          (cd "$RUNNER_TEMP/public-donor"; sha256sum --check --strict SHA256SUMS)
-          p="$RUNNER_TEMP/native-profile.json"
-          gzip -dc "$RUNNER_TEMP/public-donor/native-profile.json.gz" > "$p"
-          printf '%s  %s\n' 4fda6fc4c51c0eaa3528f0ccd34433ff5586f659516cd13022f72aa6e9078a99 "$p" | sha256sum --check --strict
-          python3 tools/native-inventory-detached/reconstruct-city-ci.py "$p" "$RUNNER_TEMP/public-city"
-          echo "WWL_CITY_PLAN=$RUNNER_TEMP/public-city/city-plan.json" >> "$GITHUB_ENV"
-      - name: Compile pinned exact native runtime
-        run: bash tools/native-inventory-detached/ci-build.sh
-      - name: Native actual terrain-first surface city and independent cold map
-        run: python3 tools/native-inventory-detached/city-ci.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: WWL-public-native-full92-surface-city
-          retention-days: 14
-          if-no-files-found: error
-          path: |
-            ${{ env.WWL_NATIVE_OUTPUT }}/city-map-artifact/top-block-map.json
-            ${{ env.WWL_NATIVE_OUTPUT }}/city-map-artifact/native-city-audit.json
-            ${{ env.WWL_NATIVE_OUTPUT }}/city-map-artifact/SHA256SUMS
+      - run: bash tools/native-inventory-detached/ci-build.sh

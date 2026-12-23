@@ -21,6 +21,13 @@ final class NativeCityPlan {
  final String digest;
  final Map<Key,Slice> slices;
  final int maxCutFill;
+ static String semanticDigest(int x,int z,DetachedTerrain.Snapshot snapshot){
+  try{
+   var h=java.security.MessageDigest.getInstance("SHA-256");var d=new java.io.DataOutputStream(new java.security.DigestOutputStream(java.io.OutputStream.nullOutputStream(),h));
+   d.writeInt(x);d.writeInt(z);for(String v:snapshot.blocks())put(d,v);for(String v:snapshot.biomes())put(d,v);d.flush();return HexFormat.of().formatHex(h.digest());
+  }catch(Exception ex){throw new IllegalStateException(ex);}
+ }
+ private static void put(java.io.DataOutputStream d,String s)throws java.io.IOException{byte[] b=s.getBytes(StandardCharsets.UTF_8);d.writeInt(b.length);d.write(b);}
  static void need(boolean ok,String why){if(!ok)throw new IllegalArgumentException(why);}
  static int integer(JsonElement e){String s=e.getAsString();need(s.matches("-?[0-9]+"),"integer required");return Integer.parseInt(s);}
  static int idx(int x,int y,int z){return (y+64)*256+z*16+x;}
@@ -47,13 +54,14 @@ final class NativeCityPlan {
   }
   return List.copyOf(list);
  }
- NativeCityPlan(Path p)throws Exception{
+ NativeCityPlan(Path p)throws Exception{this(p,true);}
+ NativeCityPlan(Path p,boolean publicOnly)throws Exception{
   byte[] raw=Files.readAllBytes(p);need(raw.length<80_000_000,"plan size bound");
   digest=RegistryFingerprint.sha(raw);
   var d=JsonParser.parseString(new String(raw,StandardCharsets.UTF_8)).getAsJsonObject();
   need(integer(d.get("schema_version"))==1&&d.get("stage").getAsString().equals("terrain-confirmed"),"confirmed public plan required");
   maxCutFill=d.has("max_cut_fill")?integer(d.get("max_cut_fill")):12;need(maxCutFill>=0&&maxCutFill<=32,"explicit bounded cut/fill");
-  seed=d.get("world_seed").getAsLong();need(Set.of(42L,123L,20261223L,8675309L).contains(seed),"public test seed only");
+  seed=d.get("world_seed").getAsLong();need(!publicOnly||Set.of(42L,123L,20261223L,8675309L).contains(seed),"public test seed only");
   var chunks=d.getAsJsonObject("chunks");need(chunks.size()>0&&chunks.size()<=1600,"bounded city");
   Map<Key,Slice> result=new LinkedHashMap<>();
   for(var e:chunks.entrySet()){
