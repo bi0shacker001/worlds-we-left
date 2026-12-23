@@ -1,0 +1,30 @@
+name: WWL native registry exact class pin retry
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/registry-pin-retry]
+permissions:
+  contents: read
+jobs:
+  exact-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        probe: [registry]
+    env:
+      WWL_DESIGNATED_BUILD: '1'
+      WWL_NATIVE_PROBE: ${{ matrix.probe }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Compile exact pinned Paper native adapter
+        run: bash tools/native-inventory-detached/ci-build.sh
+      - name: Test public-seed isolated exact native runtime
+        run: python3 tools/native-inventory-detached/run-ci.py
