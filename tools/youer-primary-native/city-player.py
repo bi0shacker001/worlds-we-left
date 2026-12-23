@@ -8,7 +8,7 @@ doc=json.loads(plan.read_text());seed=doc['world_seed'];assert seed==8675309
 targets={tuple(map(int,k.split(','))) for k in doc['chunks']};assert len(targets)==905
 world='wwl-youer-city-public-scratch'
 assert not (r/world).exists()
-(r/'server.properties').write_text(f'level-name={world}\nlevel-seed={seed}\nserver-ip=127.0.0.1\nserver-port=25593\ngenerate-structures=false\nallow-nether=false\nview-distance=4\nsimulation-distance=3\nenable-rcon=false\nmax-tick-time=-1\nonline-mode=false\nenforce-secure-profile=false\nallow-flight=true\nspawn-protection=0\nlevel-type=minecraft:normal\n')
+(r/'server.properties').write_text(f'level-name={world}\nlevel-seed={seed}\nserver-ip=127.0.0.1\nserver-port=25593\ngenerate-structures=true\nallow-nether=false\nview-distance=4\nsimulation-distance=3\nenable-rcon=false\nmax-tick-time=-1\nonline-mode=false\nenforce-secure-profile=false\nallow-flight=true\nspawn-protection=0\nlevel-type=minecraft:normal\n')
 (r/'bukkit.yml').write_text('settings:\n  allow-end: false\n')
 client=r.parent/'client';client.mkdir();shutil.copyfile(pathlib.Path(__file__).with_name('bot.cjs'),client/'bot.cjs')
 subprocess.run(['npm','install','--ignore-scripts','--no-audit','--no-fund','--save-exact','minecraft-protocol@1.54.0'],cwd=client,check=True)
@@ -25,6 +25,7 @@ def visit(restart):
    lines.append(l)
    if 'WWL YOUER CITY FAIL' in l or 'Failed to start the minecraft server' in l or 'Exception generating new chunk' in l:fail.append(l)
    if any(v in l for v in ('WWL YOUER','Exception','Caused by','ERROR','Done (','Stopping server','Saved the game','WWLCIProbe joined','logged in with entity id')):print(l.strip(),flush=True)
+ threading.Thread(target=reader,daemon=True).start()
  def clientreader(b):
   for l in b.stdout:
    botlogs.append(l)
@@ -96,4 +97,7 @@ assert n==len(targets) and a==b
 art=r.parent/'city-verified';art.mkdir()
 (art/'proof.json').write_text(json.dumps({'plan_sha256':hashlib.sha256(plan.read_bytes()).hexdigest(),'first_received':n,'restart_received':m,'before_restart':a,'after_restart':b,'runtime':'public Youer 1055 bare native player qualification'},sort_keys=True)+'\n')
 shutil.copyfile(r/'youer-preflight.json',art/'youer-preflight.json')
-print('WWL YOUER FULL CITY PLAYER AND RESTART PASS',n,a,flush=True)
+shutil.copyfile(r/'mods'/'WWLYouerNativeCity.jar',art/'WWLYouerNativeCity.jar')
+shutil.copyfile(plan,art/'city-plan.json')
+(art/'SHA256SUMS').write_text(''.join(hashlib.sha256(f.read_bytes()).hexdigest()+'  '+f.name+'\n' for f in sorted(art.iterdir()) if f.is_file()))
+print('WWL YOUER FULL CITY PLAYER AND RESTART PASS' ,n,a,flush=True)

@@ -10,7 +10,7 @@ def verify(world,evidence,commits,seed):
  f.check_closed(world);regions={};rhash={};actual={}
  with f.offline_lock(world):
   _,lv=f.decode(gzip.decompress((world/'level.dat').read_bytes()));g=f.val(f.val(lv,b'Data',10),b'WorldGenSettings',10)
-  assert f.scalar(g,b'seed',4,'>q')==seed and not f.scalar(g,b'generate_features',1,'>b')
+  assert f.scalar(g,b'seed',4,'>q')==seed and f.scalar(g,b'generate_features',1,'>b')==1
   for (x,z),c in sorted(commits.items()):
    pin=json.loads((evidence/f'c.{x}.{z}.json').read_text());assert pin['digest']==c['protected'] and pin['native_marks']==c['marks']
    mask=int.from_bytes(base64.b64decode(pin['mask']),byteorder='little');assert mask and mask.bit_length()<=98304

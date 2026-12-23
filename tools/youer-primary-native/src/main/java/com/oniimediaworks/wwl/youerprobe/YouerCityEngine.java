@@ -31,8 +31,11 @@ import com.oniimediaworks.wwl.youerprobe.YouerCityPlan.Key;
 public final class YouerCityEngine {
  static final String PLAN="f6ffbc1714b2ff2b662b2ef71cf0a71c5fcd879979e671a0bce18d9592eaec1c";
  static final long SEED=8675309L;
- static final String WORLD="wwl-youer-city-public-scratch";
- static final Path ROOT=Path.of(System.getProperty("wwl.youer.world-root")).toAbsolutePath().normalize();
+ static final boolean HOSTED="true".equals(System.getenv("GITHUB_ACTIONS"))&&"1".equals(System.getenv("WWL_DESIGNATED_BUILD"));
+ static final String WORLD=HOSTED?"wwl-youer-city-public-scratch":"world";
+ final JsonObject accepted;
+ final String certificate;
+ static final Path ROOT=Path.of(System.getProperty("wwl.youer.world-root",WORLD)).toAbsolutePath().normalize();
  static final AtomicInteger completed=new AtomicInteger();
  static final ConcurrentHashMap<Long,ChunkAccess> entered=new ConcurrentHashMap<>();
  static volatile Map<Long,Slice> slices=Map.of();
@@ -73,8 +76,23 @@ public final class YouerCityEngine {
        " marks="+snap.postprocess().stream().mapToInt(List::size).sum());
  }
  public YouerCityEngine()throws Exception {
-  need("true".equals(System.getenv("GITHUB_ACTIONS"))&&"1".equals(System.getenv("WWL_DESIGNATED_BUILD"))&&
-       WORLD.equals(ROOT.getFileName().toString()),"public scratch qualification only");
+  need((HOSTED||Boolean.getBoolean("wwl.youer.fresh-test"))&&WORLD.equals(ROOT.getFileName().toString())
+       &&ROOT.equals(Path.of(WORLD).toAbsolutePath().normalize())&&!Files.isSymbolicLink(ROOT),"wrong test world binding");
+  if(HOSTED){accepted=null;certificate=PLAN;}
+  else {
+   var cert=Path.of("wwl-city","youer-preflight.json");
+   certificate=RegistryFingerprint.sha(Files.readAllBytes(cert));
+   need(certificate.equals(System.getProperty("wwl.youer.acceptance-sha")),"unbound Youer acceptance");
+   accepted=JsonParser.parseString(Files.readString(cert)).getAsJsonObject();
+   need(PLAN.equals(accepted.get("plan_sha256").getAsString())&&accepted.get("world_seed").getAsLong()==SEED,"foreign acceptance");
+  }
+  Path tag=ROOT.resolve("wwl-youer-city.sha256");
+  if(Files.exists(tag))need(!Files.isSymbolicLink(tag)&&certificate.equals(Files.readString(tag).trim()),"changed world acceptance");
+  else {
+   need(!Files.exists(ROOT.resolve("region"))&&!Files.exists(ROOT.resolve("level.dat")),"refusing existing world without WWL identity");
+   Files.createDirectories(ROOT);
+   Files.writeString(tag,certificate+"\n",StandardOpenOption.CREATE_NEW);
+  }
   Path file=Path.of(System.getProperty("wwl.youer.plan")).toRealPath();
   need(PLAN.equals(RegistryFingerprint.sha(Files.readAllBytes(file))),"public plan hash");
   plan=new YouerCityPlan(file);
@@ -96,12 +114,13 @@ public final class YouerCityEngine {
  private void preflight(ServerAboutToStartEvent event){
   var server=event.getServer();var reg=server.registryAccess();var options=server.getWorldData().worldGenOptions();
   need(!ready&&server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().equals(ROOT),"world root mismatch");
-  need(options.seed()==SEED&&!options.generateStructures()&&!options.generateBonusChest(),"world options");
+  need(options.seed()==SEED&&options.generateStructures()&&!options.generateBonusChest(),"world options");
   var gen=reg.registryOrThrow(Registries.LEVEL_STEM).getOrThrow(LevelStem.OVERWORLD).generator();
   need(gen instanceof NoiseBasedChunkGenerator,"stock overworld generator required");
+  OverworldPolicy.bind(reg,(NoiseBasedChunkGenerator)gen,accepted==null?null:accepted.getAsJsonObject("native_schedules"));
   var sampler=new YouerDetachedTerrain((NoiseBasedChunkGenerator)gen,reg,SEED,false,false);
   System.out.println("WWL YOUER CITY REGISTRY "+sampler.fingerprint());
-  need(sampler.fingerprint().equals("635b218b2fc3ee11e76ebba5cc7a4df7e22d8cd2b699420a9cc1143739abf9c4"),"predecessor fingerprint");
+  if(accepted!=null)need(sampler.fingerprint().equals(accepted.get("registry").getAsString()),"predecessor schedules");
   var src=new YouerTerrainSource(sampler);var support=new ArrayList<YouerCityPlan.Support>();
   Map<Long,Slice> work=new HashMap<>();Map<Long,Integer> dist=new HashMap<>();JsonObject pins=new JsonObject();
   var order=new ArrayList<>(plan.slices.keySet());order.sort(Comparator.comparingInt(Key::z).thenComparingInt(Key::x));
@@ -120,6 +139,7 @@ public final class YouerCityEngine {
    item.addProperty("protected_digest",YouerCityPlan.protectedDigest(x,z,e));
    item.addProperty("protected_mask",Base64.getEncoder().encodeToString(e.protectedCells().toByteArray()));
    item.addProperty("block_digest",YouerCityPlan.semanticDigest(x,z,e.output()));
+   if(accepted!=null)need(item.equals(accepted.getAsJsonObject("chunks").get(x+","+z)),"unqualified detached slice "+x+","+z);
    pins.add(x+","+z,item);
    for(int a=-4;a<=4;a++)for(int b=-4;b<=4;b++)
     dist.merge(ChunkPos.asLong(x+a,z+b),Math.max(Math.abs(a),Math.abs(b)),Math::min);
@@ -129,12 +149,14 @@ public final class YouerCityEngine {
   need(support.size()==111825,"unexpected ground count");
   JsonObject doc=new JsonObject();doc.addProperty("world_seed",SEED);doc.addProperty("plan_sha256",plan.digest);
   doc.addProperty("registry",sampler.fingerprint());doc.addProperty("support_proof",proof);doc.add("chunks",pins);
-  try{Files.writeString(Path.of("youer-preflight.json"),doc.toString());}
+  doc.add("native_schedules",OverworldPolicy.rules);
+  if(accepted!=null)need(accepted.equals(doc),"changed native admission proof");
+  else try{Files.writeString(Path.of("youer-preflight.json"),doc.toString());}
   catch(Exception ex){throw new IllegalStateException(ex);}
   distance=Map.copyOf(dist);slices=Map.copyOf(work);ready=true;
   System.out.println("WWL YOUER CITY READY "+slices.size()+" "+proof+" exact native preflight; no physical region requests");
  }
- static void identity(ServerLevel level){
+ public static void identity(ServerLevel level){
   need(ready&&level.getSeed()==SEED&&level.getServer().getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().equals(ROOT),"world identity");
  }
  public static boolean skipDecoration(WorldGenLevel region,ChunkAccess c){

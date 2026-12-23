@@ -38,5 +38,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: WWL-Youer-1055-city-verified
-          path: ${{ env.WWL_YOUER_PRIMARY_RUNTIME }}/../city-verified/
+          path: ${{ env.WWL_YOUER_VERIFIED }}/
           if-no-files-found: error

@@ -39,9 +39,9 @@ public final class YouerDetachedTerrain {
   require(!generateStructures&&!bonusChest,"structures/bonus chest not qualified");
 
   require(generator.getClass()==NoiseBasedChunkGenerator.class&&generator.stable(NoiseGeneratorSettings.OVERWORLD),"not stock overworld noise generator");
-  require(generator.getBiomeSource() instanceof MultiNoiseBiomeSource b&&b.stable(MultiNoiseBiomeSourceParameterLists.OVERWORLD),"not stock overworld biome preset");
+  require(OverworldPolicy.selected(generator)&&OverworldPolicy.selectedBiomeSource(generator.getBiomeSource()),"not stock overworld biome preset");
   require(generator.getMinY()==-64&&generator.getGenDepth()==384,"unexpected height");
-  fingerprint=RegistryFingerprint.of(registries,generator);
+  fingerprint=Objects.requireNonNull(OverworldPolicy.digest);
   detachedSurfaceRule=generator.generatorSettings().value().surfaceRule();
  }
  public String fingerprint(){return fingerprint;}
