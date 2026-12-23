@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "${WWL_DESIGNATED_BUILD:-}" == 1 ]] || { echo "Owner designated CI only" >&2; exit 2; }
+cd "$(dirname "$0")"
+: "${PAPER_RUNTIME:?Set extracted exact Paper 1.21.1 build133 runtime directory}"
+CP="$(find "$PAPER_RUNTIME/libraries" "$PAPER_RUNTIME/versions" -name '*.jar' -printf '%p:')"
+mkdir -p build/classes
+sha256sum src/main/java/com/oniimediaworks/wwlboundary/detached/VirtualTerrainSource.java
+grep -n 'Identity' src/main/java/com/oniimediaworks/wwlboundary/detached/VirtualTerrainSource.java
+javac --release 21 -proc:none -cp "$CP" -d build/classes $(find src/main/java core-snapshot -name '*.java')
+python3 - <<'PY'
+import pathlib,zipfile,hashlib
+p=pathlib.Path('build/WWLDetachedTerrainProbe.jar')
+with zipfile.ZipFile(p,'w',zipfile.ZIP_DEFLATED) as z:
+ for base in map(pathlib.Path,['build/classes','src/main/resources']):
+  for f in sorted(base.rglob('*')):
+   if f.is_file():
+    i=zipfile.ZipInfo(f.relative_to(base).as_posix(),(1980,1,1,0,0,0));i.compress_type=zipfile.ZIP_DEFLATED;z.writestr(i,f.read_bytes())
+ z.writestr('META-INF/MANIFEST.MF','Manifest-Version: 1.0\r\npaperweight-mappings-namespace: mojang\r\n\r\n')
+print(p,hashlib.sha256(p.read_bytes()).hexdigest())
+PY

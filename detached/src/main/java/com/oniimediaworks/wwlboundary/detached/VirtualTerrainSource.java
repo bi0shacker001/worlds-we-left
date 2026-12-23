@@ -25,7 +25,7 @@ public final class VirtualTerrainSource implements AnalyticalTerrainSampler.Sour
  "deepslate_lapis_ore","deepslate_diamond_ore","deepslate_emerald_ore","raw_iron_block","raw_copper_block");
  private static final Set<String> NON_GROUND=Set.of("air","cave_air","void_air","water","lava","snow","powder_snow");
  private final DetachedTerrain sampler;
- private final Identity identity;
+ private final AnalyticalTerrainSampler.Identity identity;
  private final int maxCachedChunks,minChunkX,minChunkZ,maxChunkX,maxChunkZ;
  private final LinkedHashMap<Long,ChunkEvidence> cache=new LinkedHashMap<>(16,0.75f,true);
  private long constructions;
@@ -35,11 +35,11 @@ public final class VirtualTerrainSource implements AnalyticalTerrainSampler.Sour
      minChunkX< -1874999||maxChunkX>1874999||minChunkZ< -1874999||maxChunkZ>1874999)throw new IllegalArgumentException("invalid cache/coordinate policy");
   this.maxCachedChunks=maxCachedChunks;this.minChunkX=minChunkX;this.minChunkZ=minChunkZ;this.maxChunkX=maxChunkX;this.maxChunkZ=maxChunkZ;
   String registry=sampler.fingerprint();
-  identity=new Identity(sampler.seed(),"minecraft:overworld","wwl-generation-engine",VERSION,
+  identity=new AnalyticalTerrainSampler.Identity(sampler.seed(),"minecraft:overworld","wwl-generation-engine",VERSION,
     sha("native-stock-overworld/structure-off/bonus-off/flat-bedrock-false/"+registry),registry,
     sha("no-existing-boundary-context;pre-feature-only"));
  }
- public Identity identity(){return identity;}
+ public AnalyticalTerrainSampler.Identity identity(){return identity;}
  public synchronized long constructions(){return constructions;}
  public synchronized int cachedChunks(){return cache.size();}
  private static long key(int x,int z){return ((long)x<<32)|(z&0xffffffffL);}
