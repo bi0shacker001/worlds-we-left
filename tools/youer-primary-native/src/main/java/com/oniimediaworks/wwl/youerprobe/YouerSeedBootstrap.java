@@ -62,26 +62,50 @@ final class YouerSeedBootstrap {
    int dz=(dir==2?1:dir==3?-1:0)*ring*1536;
    candidates.add(new int[]{cx+dx,cz+dz});
   }
+  var ranked=new ArrayList<Map.Entry<int[],YouerSeedScout.Window>>();
+  for(int[] pt:candidates)try{
+   int x=Math.floorDiv(pt[0]-width/2,16)*16,z=Math.floorDiv(pt[1]-depth/2,16)*16;
+   var choices=YouerSeedScout.rank(source,seed,x,x+width-1,z,z+depth-1,width,depth,0,64,128,1).ranked();
+   if(!choices.isEmpty())ranked.add(Map.entry(pt,choices.getFirst()));
+  }catch(RuntimeException ex){System.err.println("WWL seed sparse scout unavailable "+ex.getMessage());}
+  if(ranked.size()==candidates.size()){
+   ranked.sort(Comparator.<Map.Entry<int[],YouerSeedScout.Window>>comparingLong(v->v.getValue().score()).thenComparing(v->v.getValue().tie()));
+   candidates.clear();for(var v:ranked)candidates.add(v.getKey());
+  }
   List<String> refusals=new ArrayList<>();
+  long allStart=System.nanoTime();
+  boolean preliminary=!Boolean.getBoolean("wwl.youer.exact-survey-only");
   for(int i=0;i<candidates.size();i++){
    int[] pt=candidates.get(i);int x0=Math.floorDiv(pt[0]-width/2,16)*16,z0=Math.floorDiv(pt[1]-depth/2,16)*16;
-   Path survey=scratch.resolve("survey-"+i+".json"),output=scratch.resolve("plan-"+i);
-   System.out.println("WWL seed "+seed+" planning virtual survey "+(i+1)+"/"+attempts+" around "+pt[0]+","+pt[1]+"; no world chunks created");
+   for(int stage=preliminary?0:1;stage<=1;stage++){
+   boolean pre=stage==0,planned=false;
+   String attempt=i+"-"+stage;
+   Path survey=scratch.resolve("survey-"+attempt+".json"),output=scratch.resolve("plan-"+attempt);
+   System.out.println("WWL seed "+seed+" planning "+(pre?"preliminary surface":"exact carvers")+" virtual survey "+attempt+" around "+pt[0]+","+pt[1]+"; no world chunks created");
+   long start=System.nanoTime();
    try{
-    YouerSeedProfile.write(source,seed,fingerprint,survey,x0,x0+width-1,z0,z0+depth-1);
+    YouerSeedProfile.write(source,seed,fingerprint,survey,x0,x0+width-1,z0,z0+depth-1,!pre);
+    System.out.println("WWL seed virtual survey seconds="+(System.nanoTime()-start)/1e9);
+    start=System.nanoTime();
     var process=new ProcessBuilder("python3","-B",planner.resolve("seed_city_runtime.py").toString(),"--profile",survey.toString(),"--out",output.toString(),"--settings",settings.toString())
-       .redirectErrorStream(true).redirectOutput(scratch.resolve("planner-"+i+".log").toFile()).start();
+       .redirectErrorStream(true).redirectOutput(scratch.resolve("planner-"+attempt+".log").toFile()).start();
     if(!process.waitFor(20,TimeUnit.MINUTES)){process.destroyForcibly();throw new IOException("planner timed out");}
-    need(process.exitValue()==0,"planner declined native candidate; see "+scratch.resolve("planner-"+i+".log").getFileName());
-    Path planFile=output.resolve("city-plan.json");var generated=result(planFile,seed);
-    validator.validate(generated);
+    if(process.exitValue()!=0){
+     var lines=Files.readAllLines(scratch.resolve("planner-"+attempt+".log"));
+     throw new IllegalStateException("planner declined: "+String.join(" | ",lines.subList(Math.max(0,lines.size()-8),lines.size())));
+    }
+    Path planFile=output.resolve("city-plan.json");var generated=result(planFile,seed);planned=true;
+    System.out.println("WWL seed regional planner seconds="+(System.nanoTime()-start)/1e9);
+    start=System.nanoTime();validator.validate(generated);
     Path temp=Files.createTempFile(cache.getParent(),"wwl-city-", ".json");
     try{Files.copy(planFile,temp,StandardCopyOption.REPLACE_EXISTING);Files.move(temp,cache,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}finally{Files.deleteIfExists(temp);}
-    System.out.println("WWL seed planner confirmed "+generated.plan.slices.size()+" lazy slices");
+    System.out.println("WWL seed planner confirmed "+generated.plan.slices.size()+" lazy slices; exact confirmation seconds="+(System.nanoTime()-start)/1e9+"; total planning seconds="+(System.nanoTime()-allStart)/1e9);
     return generated;
    }catch(InterruptedException ex){Thread.currentThread().interrupt();throw ex;}catch(Exception ex){
-    refusals.add("candidate "+i+": "+ex.getMessage());
+    refusals.add("candidate "+attempt+": "+ex.getMessage());
     System.err.println("WWL seed candidate declined before physical world writes: "+ex.getMessage());
+    if(pre&&!planned)break;
+   }
    }
   }
   throw new IllegalStateException("No valid regional city from "+attempts+" deterministic candidates: "+refusals);

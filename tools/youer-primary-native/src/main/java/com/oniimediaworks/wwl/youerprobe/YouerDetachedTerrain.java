@@ -55,7 +55,31 @@ public final class YouerDetachedTerrain {
    @Override public List<StructureStart> startsForStructure(ChunkPos pos,Predicate<Structure> filter){return List.of();}
   };
  }
- public Snapshot sample(int cx,int cz){
+ private final Map<Long,List<Holder<Biome>>> biomeQuarts=new LinkedHashMap<>(128,.75f,true);
+ private synchronized Holder<Biome> exactBiomeQuart(int qx,int qy,int qz,ProtoChunk current,RandomState random,StructureManager structures,Registry<Biome> biomes){
+  int cx=Math.floorDiv(qx,4),cz=Math.floorDiv(qz,4),y=Math.max(-16,Math.min(79,qy));
+  if(current.getPos().x==cx&&current.getPos().z==cz)return current.getNoiseBiome(qx,y,qz);
+  long key=ChunkPos.asLong(cx,cz);
+  List<Holder<Biome>> values=biomeQuarts.get(key);
+  if(values==null){
+   var proto=new ProtoChunk(new ChunkPos(cx,cz),UpgradeData.EMPTY,height,biomes,null);
+   proto.setPersistedStatus(ChunkStatus.STRUCTURE_REFERENCES);
+   require(generator.createBiomes(random,Blender.empty(),structures,proto).join()==proto,"neighbor biome stage switched chunk");
+   proto.setPersistedStatus(ChunkStatus.BIOMES);
+   var rows=new ArrayList<Holder<Biome>>(1536);
+   for(int yy=-16;yy<=79;yy++)for(int z=0;z<4;z++)for(int x=0;x<4;x++)rows.add(proto.getNoiseBiome(cx*4+x,yy,cz*4+z));
+   values=List.copyOf(rows);biomeQuarts.put(key,values);while(biomeQuarts.size()>96)biomeQuarts.remove(biomeQuarts.keySet().iterator().next());
+  }
+  return values.get(((y+16)*4+Math.floorMod(qz,4))*4+Math.floorMod(qx,4));
+ }
+ public Snapshot sample(int cx,int cz){return snapshot(generateDetachedProto(cx,cz,true));}
+ ProtoChunk surveyProto(int cx,int cz,boolean carvers){return generateDetachedProto(cx,cz,carvers);}
+ YouerSeedScout.HeightSource scoutHeightSource(){
+  RandomState state=RandomState.create(generator.generatorSettings().value(),registries.lookupOrThrow(Registries.NOISE),seed);
+  return (x,z)->new YouerSeedScout.Heights(generator.getBaseHeight(x,z,Heightmap.Types.WORLD_SURFACE_WG,height,state)-1,
+   generator.getBaseHeight(x,z,Heightmap.Types.OCEAN_FLOOR_WG,height,state)-1);
+ }
+ private ProtoChunk generateDetachedProto(int cx,int cz,boolean includeCarvers){
   // Only bounded hosted preflight; no existing storage or real chunk reads.
   // Fresh independent RandomState avoids mutable per-sample coupling.
   RandomState random=RandomState.create(generator.generatorSettings().value(),registries.lookupOrThrow(Registries.NOISE),seed);
@@ -70,7 +94,7 @@ public final class YouerDetachedTerrain {
   require(generator.fillFromNoise(Blender.empty(),random,structures,proto).join()==proto,"native noise stage switched chunk");
   proto.setPersistedStatus(ChunkStatus.NOISE);
   BiomeManager biomeManager=new BiomeManager(
-    (qx,qy,qz)->generator.getBiomeSource().getNoiseBiome(qx,qy,qz,random.sampler()),
+    (qx,qy,qz)->exactBiomeQuart(qx,qy,qz,proto,random,structures,biomes),
     BiomeManager.obfuscateSeed(seed));
   // Direct public overload: no WorldGenRegion; Level nullable. Any world-access
   // within an unsupported rule fails, not falls back to real world.
@@ -80,6 +104,7 @@ public final class YouerDetachedTerrain {
   random.surfaceSystem().buildSurface(random,biomeManager,biomes,generator.generatorSettings().value().useLegacyRandomSource(),
     new WorldGenerationContext(generator,height),proto,noise,detachedSurfaceRule);
   proto.setPersistedStatus(ChunkStatus.SURFACE);
+  if(!includeCarvers)return proto;
   CarvingContext context=new CarvingContext(generator,registries,proto.getHeightAccessorForGeneration(),noise,random,detachedSurfaceRule);
   CarvingMask mask=proto.getOrCreateCarvingMask(Carving.AIR);
   WorldgenRandom rng=new WorldgenRandom(new LegacyRandomSource(0L));
@@ -100,7 +125,7 @@ public final class YouerDetachedTerrain {
    }
   }
   // No generateFeatures, no light, stage promotion or chunk storage.
-  return snapshot(proto);
+  return proto;
  }
  public record Snapshot(List<String> blocks,List<String> biomes,List<List<Integer>> postprocess,
                         List<Long> airCarvingMask,int blockTicks,int fluidTicks,int nativeBlockEntities,int nativeEntities) {}

@@ -18,6 +18,8 @@ final class YouerTerrainSource {
 
  private final YouerDetachedTerrain source; private final LinkedHashMap<Long,ChunkEvidence> cache=new LinkedHashMap<>(16,.75f,true);
  YouerTerrainSource(YouerDetachedTerrain source){this.source=source;}
+ net.minecraft.world.level.chunk.ProtoChunk surveyProto(int cx,int cz,boolean carvers){return source.surveyProto(cx,cz,carvers);}
+ YouerSeedScout.HeightSource scoutHeightSource(){return source.scoutHeightSource();}
  record ChunkEvidence(YouerDetachedTerrain.Snapshot snapshot,String digest){}
  record Column(int groundY,List<String> blocks){String state(int y){if(y<MIN_Y||y>MAX_Y)return "minecraft:void_air";return blocks.get(y-MIN_Y);}}
  synchronized ChunkEvidence chunk(int cx,int cz){
