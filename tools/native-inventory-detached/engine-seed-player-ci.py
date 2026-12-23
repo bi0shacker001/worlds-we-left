@@ -14,7 +14,7 @@ journal=base/'publication-ledger'
 (runtime/'eula.txt').write_text('eula=true\n')
 (runtime/'server.properties').write_text(f'level-name={world}\nlevel-seed={seed}\nserver-ip=127.0.0.1\nserver-port=25591\ngenerate-structures=false\nallow-nether=false\nview-distance=3\nsimulation-distance=3\nenable-rcon=false\nmax-tick-time=-1\nonline-mode=false\nenforce-secure-profile=false\nallow-flight=true\n')
 (runtime/'bukkit.yml').write_text(f'settings:\n  allow-end: false\nworlds:\n  {world}:\n    generator: WWLNativeCityEngine:confirmed-city\n')
-launch=['java','-Xms1G','-Xmx5G','-XX:ActiveProcessorCount=3',f'-Dwwl.admission.managed-worlds={world}','-Dwwl.engine.loopback-ci=true','-javaagent:admission-agent.jar','-javaagent:fullcap-agent.jar','-jar','paper.jar','nogui']
+launch=['java','-Xms1G','-Xmx5G','-XX:ActiveProcessorCount=3',f'-Dwwl.admission.managed-worlds={world}','-Dwwl.engine.loopback-ci=true','-Dwwl.ci.profile-parity=true','-javaagent:admission-agent.jar','-javaagent:fullcap-agent.jar','-jar','paper.jar','nogui']
 proc=subprocess.Popen(launch,cwd=runtime,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
 lines=[];botlogs=[];received={};ticked=set();errors=[];commits={}
 def durable(x,z):

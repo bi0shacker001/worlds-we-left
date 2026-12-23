@@ -104,7 +104,22 @@ public final class DetachedTerrain {
    @Override public List<StructureStart> startsForStructure(ChunkPos pos,Predicate<Structure> filter){return List.of();}
   };
  }
- public Snapshot sample(int cx,int cz){
+ /** Full exact publication evidence remains unchanged. */
+ public Snapshot sample(int cx,int cz){return snapshot(generateDetachedProto(cx,cz));}
+ /** Only the bounded internal profile projector obtains this newly allocated
+  * virtual proto; no physical Level/chunk map and no retention outside call. */
+ NativeSeedProfile.SurfaceChunk surfaceProfile(int cx,int cz,com.oniimediaworks.wwlboundary.AnalyticalTerrainSampler.Identity identity){
+  return NativeSeedProfile.project(generateDetachedProto(cx,cz),identity);
+ }
+ /** Native noise-only height scout with one local RandomState for the
+  * bounded scouting call, no native chunk or storage. */
+ NativeSeedScout.HeightSource scoutHeightSource(){
+  RandomState state=RandomState.create(generator.generatorSettings().value(),registries.lookupOrThrow(Registries.NOISE),seed);
+  return (x,z)->new NativeSeedScout.Heights(
+    generator.getBaseHeight(x,z,Heightmap.Types.WORLD_SURFACE_WG,height,state)-1,
+    generator.getBaseHeight(x,z,Heightmap.Types.OCEAN_FLOOR_WG,height,state)-1);
+ }
+ private ProtoChunk generateDetachedProto(int cx,int cz){
   // Caller must use bounded worker outside server tick. Paper133 futures use inline
   // Runnable.run executor. Fresh independent RandomState avoids mutable per-sample coupling.
   RandomState random=RandomState.create(generator.generatorSettings().value(),registries.lookupOrThrow(Registries.NOISE),seed);
@@ -149,7 +164,7 @@ public final class DetachedTerrain {
    }
   }
   // No generateFeatures, no light, stage promotion or chunk storage.
-  return snapshot(proto);
+  return proto;
  }
  public record Snapshot(List<String> blocks,List<String> biomes,List<List<Integer>> postprocess,
                         List<Long> airCarvingMask,int blockTicks,int fluidTicks,int nativeBlockEntities,int nativeEntities) {}

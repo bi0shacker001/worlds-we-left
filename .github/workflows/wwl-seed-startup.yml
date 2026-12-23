@@ -1,7 +1,7 @@
-name: WWL seed-only startup and actual native player exploration
+name: WWL optimized seed startup and actual native player exploration
 on:
   push:
-    branches: [ci/wwl-seed-startup]
+    branches: [ci/wwl-seed-startup-fast]
 permissions:
   contents: read
 jobs:
