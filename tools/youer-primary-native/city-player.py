@@ -36,7 +36,7 @@ def visit(restart):
   for l in proc.stdout:
    lines.append(l)
    if 'WWL YOUER CITY FAIL' in l or 'Failed to start the minecraft server' in l or 'Exception generating new chunk' in l:fail.append(l)
-   if any(v in l for v in ('WWL YOUER','Exception','Caused by','ERROR','Done (','Stopping server','Saved the game','WWLCIProbe joined','logged in with entity id')):print(l.strip(),flush=True)
+   if any(v in l for v in ('WWL YOUER','WWL seed','Exception','Caused by','ERROR','Done (','Stopping server','Saved the game','WWLCIProbe joined','logged in with entity id')):print(l.strip(),flush=True)
  threading.Thread(target=reader,daemon=True).start()
  def clientreader(b):
   for l in b.stdout:
@@ -120,7 +120,18 @@ def audit(label):
  result=verify(r/world,proof,commits,seed)
  print('WWL YOUER COLD ALL PROTECTED CELLS AND BIOMES',result,flush=True)
  return result
-n=visit(False);a=audit('first');m=visit(True);b=audit('restart')
+try:
+ n=visit(False);a=audit('first');m=visit(True);b=audit('restart')
+except BaseException:
+ # Small planner diagnostic artifacts only, never region records, raw
+ # native survey data, auth, or real user worlds.
+ diagnostic=r.parent/'perimeter-diagnostics';diagnostic.mkdir(exist_ok=True)
+ for src in (r/world).glob('wwl-seed-planning-*'):
+  for f in src.rglob('*'):
+   if f.is_file() and (f.name in ('runtime-report.json','wall-contour-analysis.json','gate-records.json','audit.json') or f.name.startswith('planner-') and f.suffix=='.log'):
+    if f.stat().st_size>2_000_000:continue
+    dst=diagnostic/src.name/f.relative_to(src);dst.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(f,dst)
+ raise
 assert n==len(targets) and a==b
 art=r.parent/'city-verified';art.mkdir()
 (art/'proof.json').write_text(json.dumps({'plan_sha256':hashlib.sha256(plan.read_bytes()).hexdigest(),'first_received':n,'restart_received':m,'before_restart':a,'after_restart':b,'runtime':'public Youer 1055 native player qualification with authoritative perimeter' if perimeter else 'public Youer 1055 bare native player qualification'},sort_keys=True)+'\n')
