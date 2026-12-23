@@ -59,10 +59,14 @@ def run(S,L,F,M,biomes):
     # An actual exact boundary crossing: full width of final row owned,
     # next full row unowned; no crossing partially clipped chunk corners.
     for n in range(1,STEP+1):
-     v,A,B=segment(q,direction,n,first=k==start,terminal=True)
+     # Most interior states cannot terminate at the exact protected
+     # boundary. Check the next row first, allocate full segment only at
+     # a genuine candidate boundary. Identical route/ranking semantics.
+     v=(q[0]+dx*n,q[1]+dz*n)
      nextrow=row((v[0]+dx,v[1]+dz),direction)
-     if not all(covered(t) for t in nextrow):continue
-     if all(not owns(t) for t in nextrow) and ok(interval(A|B),Y):
+     if not all(covered(t) and not owns(t) for t in nextrow):continue
+     v,A,B=segment(q,direction,n,first=k==start,terminal=True)
+     if ok(interval(A|B),Y):
       ends.append((k,v,direction,n,cost+n,length[k]+n,Y));break
     v,A,B=segment(q,direction,first=k==start)
     if not ok(interval(A),Y):continue
