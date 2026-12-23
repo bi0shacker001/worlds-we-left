@@ -1,0 +1,29 @@
+name: WWL native site-search acceptance
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/native-site-qualification]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  site:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        seed: [123, -987654321, 20261223]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch exact public numeric survey
+        uses: actions/download-artifact@v4
+        with:
+          name: WWL-public-native-${{ matrix.seed }}
+          run-id: 51247587106
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          path: ${{ runner.temp }}/public-native
+      - name: Exhaustive deterministic site feasibility and repeat
+        run: python3 tools/public-native-survey/planner/site-ci.py ${{ matrix.seed }} "$RUNNER_TEMP/public-native" "$RUNNER_TEMP/site-result"
