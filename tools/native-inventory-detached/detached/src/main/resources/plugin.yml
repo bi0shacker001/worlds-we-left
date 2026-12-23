@@ -8,3 +8,5 @@ commands:
     description: request native-reference scratch target only
   wwlvirtualprofile:
     description: read detached prefeature profile only; no native chunk requests
+  wwlvirtualwet:
+    description: read-only native wet postprocess intent classification

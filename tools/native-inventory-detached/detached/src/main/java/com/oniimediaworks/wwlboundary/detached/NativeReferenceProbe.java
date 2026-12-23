@@ -30,7 +30,7 @@ public final class NativeReferenceProbe extends JavaPlugin {
  private final java.util.concurrent.atomic.AtomicBoolean profileBusy=new java.util.concurrent.atomic.AtomicBoolean();
  @Override public void onDisable(){profileWorker.shutdownNow();}
  private synchronized VirtualTerrainSource getOrCreateVirtualSource(CraftWorld w){
-  if(virtualSource==null)virtualSource=new VirtualTerrainSource(getOrCreateSampler(w),4,-128,-128,128,128);
+  if(virtualSource==null)virtualSource=new VirtualTerrainSource(getOrCreateSampler(w),16,-512,-512,512,512);
   return virtualSource;
  }
  @Override public ChunkGenerator getDefaultWorldGenerator(String name,String id){
@@ -73,6 +73,7 @@ public final class NativeReferenceProbe extends JavaPlugin {
  @Override public boolean onCommand(CommandSender sender,Command c,String l,String[] args){
   if(!(sender instanceof ConsoleCommandSender))return true;
   if(c.getName().equalsIgnoreCase("wwlvirtualprofile"))return profile(args);
+  if(c.getName().equalsIgnoreCase("wwlvirtualwet"))return wet(args);
   if(args.length==1&&args[0].equals("fingerprint")){
    World world=getServer().getWorld(NAME);
    if(!(world instanceof CraftWorld w)||!Boolean.getBoolean("wwl.virtual.scratch")||w.getSeed()!=SEED||!w.getPlayers().isEmpty())throw new IllegalStateException("scratch identity");
@@ -122,6 +123,38 @@ public final class NativeReferenceProbe extends JavaPlugin {
    });
   }catch(RuntimeException|Error ex){profileBusy.set(false);throw ex;}
   return true;
+ }
+
+ private boolean wet(String[] args){
+  if(!Boolean.getBoolean("wwl.virtual.scratch")||args.length!=2)throw new IllegalArgumentException("isolated wet mark proof only");
+  int cx=Integer.parseInt(args[0]),cz=Integer.parseInt(args[1]);
+  if(!Set.of(new Target(37,-29),new Target(168,128)).contains(new Target(cx,cz)))throw new IllegalArgumentException("public wet test coordinates");
+  World world=getServer().getWorld(NAME);if(!(world instanceof CraftWorld w)||w.getSeed()!=SEED||!w.getPlayers().isEmpty())throw new IllegalStateException("scratch identity");
+  if(!profileBusy.compareAndSet(false,true))throw new IllegalStateException("one analytical task");
+  var source=getOrCreateVirtualSource(w);
+  profileWorker.execute(()->{
+   try{
+    var target=source.chunk(cx,cz);var marks=new ArrayList<WetMarkIntents.PackedMark>();
+    for(int section=0;section<24;section++)for(int packed:target.snapshot().postprocess().get(section))marks.add(new WetMarkIntents.PackedMark(section-4,packed));
+    var cache=new HashMap<String,net.minecraft.world.level.block.state.BlockState>();
+    Map<Target,DetachedTerrain.Snapshot> samples=new HashMap<>();
+    WetMarkIntents.Evidence evidence=pos->{
+     int x=Math.floorDiv(pos.x(),16),z=Math.floorDiv(pos.z(),16);
+     if(pos.y()< -64||pos.y()>319||Math.abs(x-cx)>1||Math.abs(z-cz)>1)return null;
+     var ss=samples.computeIfAbsent(new Target(x,z),k->source.chunk(k.x,k.z).snapshot());
+     String state=ss.blocks().get(((pos.y()+64)*16+Math.floorMod(pos.z(),16))*16+Math.floorMod(pos.x(),16));
+     var block=cache.computeIfAbsent(state,v->((org.bukkit.craftbukkit.block.data.CraftBlockData)Bukkit.createBlockData(v)).getState());
+     var fluid=block.getFluidState();String fluidId=net.minecraft.core.registries.BuiltInRegistries.FLUID.getKey(fluid.getType()).toString();
+     return new WetMarkIntents.Cell(state,block.getBlock().getClass().getName(),fluidId,fluid.isEmpty(),fluid.isSource(),fluid.getAmount(),
+      block.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock,block.hasBlockEntity(),x==cx&&z==cz?WetMarkIntents.Ownership.NEW_PLAN_UNPUBLISHED:WetMarkIntents.Ownership.OTHER_UNPUBLISHED);
+    };
+    var plan=WetMarkIntents.classify(cx,cz,marks,evidence);
+    if(plan.nativeWriteAuthorized()||plan.marks().size()!=target.markCount())throw new IllegalStateException("read-only mark evidence mismatch");
+    getLogger().info("WWL VIRTUAL WET "+cx+","+cz+" marks="+marks.size()+" fluidCells="+target.nonAirFluidCells()+" kinds="+new TreeMap<>(plan.counts())+" fluidInvocations="+plan.marks().stream().filter(WetMarkIntents.Intent::fluidInvocation).count()+" shapeInvocations="+plan.marks().stream().filter(WetMarkIntents.Intent::shapeInvocation).count()+" writeAuthorized=false");
+    getLogger().info("WWL VIRTUAL WET DONE "+cx+","+cz);
+   }catch(Exception|LinkageError ex){getLogger().log(java.util.logging.Level.SEVERE,"WWL VIRTUAL WET FAILED",ex);}
+   finally{profileBusy.set(false);}
+  });return true;
  }
 
 }

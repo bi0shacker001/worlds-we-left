@@ -14,34 +14,34 @@ def cold_slot(runtime,name,x,z):
   return hashlib.sha256(f.read(length)).hexdigest()
 def run(label,fingerprint=None,commands=()):
  runtime=out/('runtime-'+label);shutil.copytree(out/'runtime',runtime)
- name='wwl-virtual-scratch' if mode in ('detached','profile') else 'registry-scratch'
+ name='wwl-virtual-scratch' if mode in ('detached','profile','wet') else 'registry-scratch'
  assert not (runtime/name).exists() and not (runtime/'plugins').exists()
  plugins=runtime/'plugins';plugins.mkdir();shutil.copyfile(out/'probe.jar',plugins/'probe.jar')
  (runtime/'eula.txt').write_text('eula=true\n')
  (runtime/'server.properties').write_text(f'level-name={name}\nlevel-seed={seed}\nserver-ip=127.0.0.1\nserver-port=25591\ngenerate-structures=false\nallow-nether=false\nview-distance=3\nsimulation-distance=3\nenable-rcon=false\nmax-tick-time=-1\nonline-mode=true\n')
- (runtime/'bukkit.yml').write_text('settings:\n  allow-end: false\n'+('worlds:\n  wwl-virtual-scratch:\n    generator: WWLDetachedTerrainProbe:detached-reference\n' if mode in ('detached','profile') else ''))
+ (runtime/'bukkit.yml').write_text('settings:\n  allow-end: false\n'+('worlds:\n  wwl-virtual-scratch:\n    generator: WWLDetachedTerrainProbe:detached-reference\n' if mode in ('detached','profile','wet') else ''))
  jvm=['java','-Xms512M','-Xmx3G','-XX:ActiveProcessorCount=2']
- if mode in ('detached','profile'):jvm.append('-Dwwl.virtual.scratch=true')
+ if mode in ('detached','profile','wet'):jvm.append('-Dwwl.virtual.scratch=true')
  if fingerprint:jvm.append('-Dwwl.virtual.registry.sha256='+fingerprint)
  proc=subprocess.Popen(jvm+['-jar','paper.jar','nogui'],cwd=runtime,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
  lines=[]
  def reader():
   for line in proc.stdout:
    lines.append(line)
-   if any(v in line for v in ('WWL DETACHED','WWL VIRTUAL PROFILE','WWL native registry','Read-only WWL','Done (','ERROR','Exception','Stopping server','Inventory failed','\tat ','Caused by:','declined')):print(line.rstrip(),flush=True)
+   if any(v in line for v in ('WWL DETACHED','WWL VIRTUAL PROFILE','WWL VIRTUAL WET','WWL native registry','Read-only WWL','Done (','ERROR','Exception','Stopping server','Inventory failed','\tat ','Caused by:','declined')):print(line.rstrip(),flush=True)
  th=threading.Thread(target=reader,daemon=True);th.start()
  def wait(sub,start=0,secs=180):
   deadline=time.monotonic()+secs
   while time.monotonic()<deadline:
    if any(sub in l for l in lines[start:]):return
-   if any('WWL DETACHED FAILED' in l or 'WWL VIRTUAL PROFILE FAILED' in l or 'Inventory failed closed' in l for l in lines[start:]):raise RuntimeError('qualified native probe failed')
+   if any('WWL DETACHED FAILED' in l or 'WWL VIRTUAL PROFILE FAILED' in l or 'WWL VIRTUAL WET FAILED' in l or 'Inventory failed closed' in l for l in lines[start:]):raise RuntimeError('qualified native probe failed')
    if proc.poll() is not None:break
    time.sleep(.1)
   raise RuntimeError('timeout '+sub)
  def cmd(s):proc.stdin.write(s+'\n');proc.stdin.flush()
  try:
   wait('Done (',secs=300)
-  if mode=='profile':
+  if mode in ('profile','wet'):
    for rule in ('randomTickSpeed 0','doWeatherCycle false','doDaylightCycle false','doMobSpawning false'):cmd('gamerule '+rule)
    start=len(lines);cmd('save-all flush');wait('Saved the game',start,240)
    baseline={p:cold_slot(runtime,name,*p) for p in profile_targets}
@@ -55,7 +55,7 @@ def run(label,fingerprint=None,commands=()):
    except subprocess.TimeoutExpired:proc.kill();proc.wait();raise
   th.join(timeout=5)
  assert proc.returncode==0
- if mode=='profile':
+ if mode in ('profile','wet'):
   after={p:cold_slot(runtime,name,*p) for p in profile_targets}
   assert baseline==after, 'physical target changed: '+str([p for p in baseline if baseline[p]!=after[p]])
   assert any(v is None for v in baseline.values()),'all targets unexpectedly existed'
@@ -85,6 +85,13 @@ elif mode=='profile':
  profiles=[l for l in logs if 'WWL VIRTUAL PROFILE x=' in l]
  assert len(profiles)==sum(map(len,groups))
  print('Actual detached profile PASS, exact target cold-region equality across analytic sampling; dry eligibility separately reported')
+elif mode=='wet':
+ fp='063653af24cad54635f980cd3c3584626d7d0d41728363dd33f6a4683a41915d'
+ targets=[(37,-29),(168,128)]
+ profile_targets=[(x+dx,z+dz) for x,z in targets for dx in range(-1,2) for dz in range(-1,2)]
+ runtime,logs=run('wet-intent',fp,[(f'wwlvirtualwet {x} {z}',f'WWL VIRTUAL WET DONE {x},{z}') for x,z in targets])
+ assert sum('writeAuthorized=false' in l for l in logs)==2
+ print('Exact actual native wet mark classification PASS, no mark execution or admission')
 else:
  runtime,logs=run('inventory',commands=[('wwlregistry registry-scratch','Read-only WWL native registry inventory'),
                                        ('wwlregistry registry-scratch','Read-only WWL native registry inventory')])
