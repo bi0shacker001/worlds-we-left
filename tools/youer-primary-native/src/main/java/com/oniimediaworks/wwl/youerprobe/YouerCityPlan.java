@@ -25,7 +25,7 @@ final class YouerCityPlan {
  final String digest;
  final Map<Key,Slice> slices;
  final int maxCutFill,refinementExtra,refinementMaxColumns;
- final boolean originAnchored,engineeredOrigin;
+ final boolean originAnchored,engineeredOrigin,coarseOrigin;
  static boolean refinementAllowed(int nominal,int extra,int actualDelta){return nominal>=0&&nominal<=32&&extra>=0&&extra<=2&&actualDelta>=0&&actualDelta<=Math.min(32,nominal+extra);}
  static int refinementColumnBudget(int support,int cap){return Math.min(cap,Math.max(1,support/1000));}
  static String semanticDigest(int x,int z,YouerDetachedTerrain.Snapshot snapshot){
@@ -79,7 +79,7 @@ final class YouerCityPlan {
   byte[] raw=Files.readAllBytes(p);need(raw.length<80_000_000,"plan size bound");
   digest=RegistryFingerprint.sha(raw);
   var d=JsonParser.parseString(new String(raw,StandardCharsets.UTF_8)).getAsJsonObject();
-  need(integer(d.get("schema_version"))==1&&d.get("stage").getAsString().equals("terrain-confirmed"),"confirmed world-local plan required");
+  need(integer(d.get("schema_version"))==1&&Set.of("terrain-confirmed","coarse-reserved").contains(d.get("stage").getAsString()),"confirmed or explicit coarse world-local plan required");
   originAnchored=d.has("origin_anchored")&&d.get("origin_anchored").getAsBoolean();
   if(originAnchored){
    var policy=d.getAsJsonObject("origin_policy");need(policy!=null,"origin policy missing");
@@ -87,11 +87,14 @@ final class YouerCityPlan {
    need(anchor!=null&&anchor.size()==2&&integer(anchor.get(0))==0&&integer(anchor.get(1))==0,"origin anchor must be exact");
    need(plaza!=null&&plaza.size()==4&&integer(plaza.get(0))==-24&&integer(plaza.get(1))==24&&integer(plaza.get(2))==-22&&integer(plaza.get(3))==22,"origin plaza must be centered");
    need(spawn!=null&&spawn.size()==3&&integer(spawn.get(0))==0&&integer(spawn.get(2))==0,"origin spawn must be exact");
-   need(Set.of("native-fit","engineered-core-v1").contains(policy.get("terrain_mode").getAsString()),"unknown origin terrain mode");
+   need(Set.of("native-fit","engineered-core-v1","coarse-native-v1").contains(policy.get("terrain_mode").getAsString()),"unknown origin terrain mode");
    need(policy.get("actual_source_profile_sha256").getAsString().equals(d.get("source_profile_sha256").getAsString()),"origin native source identity");
   }
   engineeredOrigin=originAnchored&&d.getAsJsonObject("origin_policy").get("terrain_mode").getAsString().equals("engineered-core-v1");
-  if(engineeredOrigin)need(integer(d.getAsJsonObject("origin_policy").get("max_engineered_cut_fill"))==64,"explicit engineered native bound");
+  coarseOrigin=originAnchored&&d.getAsJsonObject("origin_policy").get("terrain_mode").getAsString().equals("coarse-native-v1");
+  need(coarseOrigin==d.get("stage").getAsString().equals("coarse-reserved"),"coarse mode must be explicitly reserved");
+  if(coarseOrigin)need(d.getAsJsonObject("origin_policy").get("spawn_source_sha256").getAsString().matches("[0-9a-f]{64}"),"exact spawn source identity");
+  if(engineeredOrigin||coarseOrigin)need(integer(d.getAsJsonObject("origin_policy").get("max_engineered_cut_fill"))==64,"explicit engineered native bound");
   maxCutFill=d.has("max_cut_fill")?integer(d.get("max_cut_fill")):12;need(maxCutFill>=0&&maxCutFill<=32,"explicit bounded cut/fill");
   if(d.has("native_refinement")){
    var policy=d.getAsJsonObject("native_refinement");
@@ -170,6 +173,13 @@ final class YouerCityPlan {
    var design=slice.engineered.get(x+16*z);
    if(grade==Integer.MIN_VALUE&&design==null)continue;
    int ground=YouerTerrainSource.groundY(old,x,z).orElseThrow(()->new IllegalArgumentException("unknown terrain substrate"));
+   if(coarseOrigin){
+    Integer water=null;for(int y=ground+1;y<320;y++){
+     String state=old.blocks().get(idx(x,y,z));if(state.equals("minecraft:water[level=0]"))water=y;else if(fluid(state))throw new IllegalArgumentException("coarse local nonordinary fluid "+k+" "+x+","+z);
+    }
+    need(water==null||grade>water,"coarse authored dry grade would drown local water");
+    design=new Engineered(ground,water,grade,water==null?"dry-core":"reclaimed-bank");
+   }
    if(design!=null&&design.kind.equals("submerged-bank")){
     need(design.ground==ground&&grade==Integer.MIN_VALUE,"submerged bank native bed disagreement");
     need(solid(old.blocks().get(idx(x,ground,z)))&&ground>-64&&solid(old.blocks().get(idx(x,ground-1,z))),"submerged bank requires exact solid bed support");
@@ -261,7 +271,8 @@ final class YouerCityPlan {
   return new Entry(old,terrain,structure,finalSlice,pin,List.copyOf(supports),List.copyOf(refinements),protectedCells);
  }
  static long columnKey(int x,int z){return ((long)x<<32)|(z&0xffffffffL);}
- static String verifySupport(Collection<Support> support,YouerTerrainSource source){
+ static String verifySupport(Collection<Support> support,YouerTerrainSource source){return verifySupport(support,source,(x,z)->false);}
+ static String verifySupport(Collection<Support> support,YouerTerrainSource source,java.util.function.BiPredicate<Integer,Integer> otherOwned){
   Map<Long,Support> by=new HashMap<>();Map<Long,Integer> dist=new HashMap<>();ArrayDeque<Long> queue=new ArrayDeque<>();
   for(var c:support){
    long key=columnKey(c.x,c.z);need(by.putIfAbsent(key,c)==null,"duplicate support proof");
@@ -272,7 +283,7 @@ final class YouerCityPlan {
    unanchored++;long k=columnKey(c.x,c.z);
    boolean connected=false;
    for(int[] m:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){
-    int x=c.x+m[0],z=c.z+m[1];if(by.containsKey(columnKey(x,z)))continue;
+    int x=c.x+m[0],z=c.z+m[1];if(by.containsKey(columnKey(x,z))||otherOwned.test(x,z))continue;
     var bank=source.sample(x,z);if(bank.isEmpty())continue;
     var v=bank.get();if(v.groundY()<c.bottom||v.groundY()>=319||fluid(v.state(v.groundY()+1)))continue;
     for(int y=Math.min(c.top,v.groundY());y>=c.bottom;y--){
@@ -296,9 +307,22 @@ final class YouerCityPlan {
   return "support="+by.size()+" laterally-supported="+unanchored+" untouched-native-bank anchors="+nativeBankAnchors+" max graph span="+max;
  }
  record WorldPos(int x,int y,int z){}
- void verifyIrrigation(YouerTerrainSource source){
+ Integer gradeAt(int x,int z){var s=slices.get(new Key(Math.floorDiv(x,16),Math.floorDiv(z,16)));if(s==null)return null;int g=s.grade[Math.floorMod(x,16)+16*Math.floorMod(z,16)];return g==Integer.MIN_VALUE?null:g;}
+ void verifyCoarseEdges(YouerTerrainSource source,Key key){
+  var s=slices.get(key);for(int z=0;z<16;z++)for(int x=0;x<16;x++){
+   int g=s.grade[x+16*z];if(g==Integer.MIN_VALUE)continue;int wx=key.x*16+x,wz=key.z*16+z;
+   for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){int a=wx+d[0],b=wz+d[1];Integer target=gradeAt(a,b);
+    if(target!=null){need(Math.abs(g-target)<=1,"coarse fixed grade discontinuity");continue;}
+    var nativeA=source.sample(wx,wz).orElseThrow();var nativeB=source.sample(a,b).orElseThrow();
+    int original=visible(nativeA),outer=visible(nativeB);need(Math.abs(g-outer)<=Math.max(2,Math.abs(original-outer)),"coarse native edge requires confirmed apron at "+wx+","+wz+" desired="+g+" native="+outer);
+   }
+  }
+ }
+ static int visible(YouerTerrainSource.Column c){for(int y=319;y>c.groundY();y--)if(fluid(c.state(y)))return y;return c.groundY();}
+ void verifyIrrigation(YouerTerrainSource source){verifyIrrigation(source,null);}
+ void verifyIrrigation(YouerTerrainSource source,Key only){
   Set<WorldPos> water=new HashSet<>();
-  for(var e:slices.entrySet())for(var ops:List.of(e.getValue().structure,e.getValue().ecology))for(var op:ops)if(op.state.equals("minecraft:water[level=0]"))
+  for(var e:slices.entrySet())if(only==null||only.equals(e.getKey()))for(var ops:List.of(e.getValue().structure,e.getValue().ecology))for(var op:ops)if(op.state.equals("minecraft:water[level=0]"))
    for(int y=op.y0;y<=op.y1;y++)for(int z=op.z0;z<=op.z1;z++)for(int x=op.x0;x<=op.x1;x++)water.add(new WorldPos(e.getKey().x*16+x,y,e.getKey().z*16+z));
   need(water.size()<=128,"bounded authored irrigation");
   Map<Key,Entry> cache=new HashMap<>();

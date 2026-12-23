@@ -19,6 +19,7 @@ rebind_emitted13.py
 runtime_plan41.py
 runtime_site41.py
 secondary_loops11.py
+seed_city_fast.py
 seed_city_runtime.py
 site_search12.py
 terrain_city11.py

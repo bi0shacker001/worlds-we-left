@@ -175,6 +175,7 @@ def derive(path,output,C):
  for q,y in sorted(desired.items()):
   g=ground(q);wt=water(q)
   if y==g:continue
+  if wt is not None and S.get("wet_kind") is not None and S["wet_kind"][I(q)]!=1:raise ValueError("engineered origin would alter unqualified non-source surface water")
   kind='submerged-bank' if wt is not None and y<wt else 'reclaimed-bank' if wt is not None else 'dry-core' if q in core else 'retaining-grade'
   if kind=='submerged-bank' and not(g<y<wt):raise ValueError('invalid submerged bank')
   if kind=='reclaimed-bank' and y<=wt:raise ValueError('invalid reclaimed surface')

@@ -166,6 +166,8 @@ def anchor_bridge(S,H,wet,nodes,links,network,road,stairs,districts,f,forbidden,
     if any(v in wet or v not in H or abs(H[v]-63)>CUT or (v in road and road[v]!=63) for v in bank):continue
     if any(v not in wet and (H[v]>62 or abs(H[v]-63)>CUT) for v in deck):continue
     if any(H[u]+dep[(f(u)[1]-sz)*W+f(u)[0]-sx]-1!=62 for u in deck&wet):continue
+    kind=S.get("wet_kind")
+    if kind is not None and any(kind[(f(u)[1]-sz)*W+f(u)[0]-sx]!=1 for u in deck&wet):continue
     distance=min(math.dist(q,n) for n in network)
     C.append((-scores[comp[t]],len(wr),distance+length,q,t,deck,bank))
  C.sort(key=lambda v:v[:5])

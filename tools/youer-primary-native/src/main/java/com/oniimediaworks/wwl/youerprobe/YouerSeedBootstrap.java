@@ -36,6 +36,19 @@ final class YouerSeedBootstrap {
   }
  }
  @FunctionalInterface interface Validator {void validate(Result candidate)throws Exception;}
+ static Result fast(Path root,Path cache,Path scratch,Path planner,Path settings,long seed,YouerTerrainSource source,String fingerprint,Validator validator)throws Exception{
+  long start=System.nanoTime();Path coarse=scratch.resolve("coarse.json"),spawn=scratch.resolve("spawn-exact.json"),out=scratch.resolve("fast-plan");
+  JsonObject d=new JsonObject();d.addProperty("schema_version",1);d.addProperty("world_seed",seed);d.addProperty("profile_kind","native-noise-coarse-v1");d.addProperty("step",64);d.add("bounds",new Gson().toJsonTree(new int[]{-576,576,-576,576}));d.addProperty("source_identity",fingerprint);JsonArray samples=new JsonArray();var heights=source.scoutHeightSource();
+  for(int z=-576;z<=576;z+=64)for(int x=-576;x<=576;x+=64){var h=heights.sample(x,z);samples.add(new Gson().toJsonTree(new int[]{x,z,h.surfaceY(),h.oceanFloorY()}));}
+  d.add("samples",samples);Files.writeString(coarse,d.toString());YouerSeedProfile.write(source,seed,fingerprint,spawn,-32,31,-32,31,true);
+  System.out.println("WWL FAST ORIGIN native coarse + 16 exact spawn survey seconds="+(System.nanoTime()-start)/1e9);long t=System.nanoTime();
+  Path log=scratch.resolve("fast.log");var proc=new ProcessBuilder("python3","-B",planner.resolve("seed_city_fast.py").toString(),"--profile",coarse.toString(),"--spawn-profile",spawn.toString(),"--settings",settings.toString(),"--out",out.toString()).redirectErrorStream(true).redirectOutput(log.toFile()).start();
+  if(!proc.waitFor(90,TimeUnit.SECONDS)){proc.destroyForcibly();throw new IOException("fast origin planner timed out");}
+  need(proc.exitValue()==0,"fast origin planner declined: "+Files.readString(log));Path file=out.resolve("city-plan.json");var result=result(file,seed);need(result.plan.originAnchored&&result.plan.coarseOrigin,"fast reservation must be anchored and explicit");
+  System.out.println("WWL FAST ORIGIN regional reservation seconds="+(System.nanoTime()-t)/1e9);t=System.nanoTime();validator.validate(result);
+  Path temp=Files.createTempFile(root,"wwl-city-",".json");try{Files.copy(file,temp,StandardCopyOption.REPLACE_EXISTING);Files.move(temp,cache,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}finally{Files.deleteIfExists(temp);}
+  System.out.println("WWL FAST ORIGIN initial admission seconds="+(System.nanoTime()-t)/1e9+" total="+(System.nanoTime()-start)/1e9);return result;
+ }
  static Result prepare(Path root,long seed,YouerTerrainSource source,String fingerprint,boolean resume,boolean serverMode,Validator validator)throws Exception{
   Path cache=root.resolve("wwl-generated-city.json");
   if(resume){
@@ -50,6 +63,7 @@ final class YouerSeedBootstrap {
   else need(Files.isRegularFile(settings,LinkOption.NOFOLLOW_LINKS),"invalid planner settings file");
   // A survey window may be biased around the origin to contain the rural
   // reserve; this never changes the city square anchor.
+  if(serverMode&&Boolean.parseBoolean(System.getProperty("wwl.youer.fast-origin","true")))return fast(root,cache,scratch,planner,settings,seed,source,fingerprint,validator);
   int cx=Integer.getInteger("wwl.youer.site-center-x",0),cz=Integer.getInteger("wwl.youer.site-center-z",serverMode?128:0);
   need(!serverMode||(Math.abs(cx)<=256&&Math.abs(cz)<=256),"origin survey bias must remain near square");
   int width=Integer.getInteger("wwl.youer.survey-width",1024),depth=Integer.getInteger("wwl.youer.survey-depth",1024);
