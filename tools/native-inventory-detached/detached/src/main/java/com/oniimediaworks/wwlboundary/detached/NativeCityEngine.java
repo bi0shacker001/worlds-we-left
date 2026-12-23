@@ -20,14 +20,14 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
 
-/** Actual fresh-world surface generator entry. No console generation loop.
- * A qualified exact plan and actual native admission certificate are inputs.
- * Source-only stage until actual map-derived dry/wet player CI passes.
+/** Fresh-world seed-derived surface generator; no physical regional pregen.
+ * An old certificate input path is retained only for historical loopback CI.
+ * Ordinary startup creates its own regional plan from actual native terrain.
  */
 public final class NativeCityEngine extends JavaPlugin implements Listener {
  record Pin(String source,String blocks,int marks){}
  private NativeCityPlan plan;
- private Map<NativeCityPlan.Key,Pin> pins=Map.of();
+ private final ConcurrentMap<NativeCityPlan.Key,Pin> pins=new ConcurrentHashMap<>();
  private volatile VirtualTerrainSource source;
  private volatile ChunkPublicationLedger ledger;
  private volatile ServerLevel level;
@@ -85,31 +85,38 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
     need(p.source.matches("[0-9a-f]{64}")&&p.blocks.matches("[0-9a-f]{64}")&&p.marks>=0&&(trial||!mode.equals("player-qualified-dry-surface")||p.marks==0)&&m.putIfAbsent(k,p)==null,"dry player certificate missing or unqualified");
    }
    need(m.keySet().equals(plan.slices.keySet())&&m.containsKey(new NativeCityPlan.Key(sx>>4,sz>>4)),"certificate incomplete or spawn unowned");
-   pins=Map.copyOf(m);
-   var dist=new HashMap<NativeCityPlan.Key,Integer>();
-   for(var k:pins.keySet())for(int a=-4;a<=4;a++)for(int b=-4;b<=4;b++)
-    dist.merge(new NativeCityPlan.Key(k.x()+a,k.z()+b),Math.max(Math.abs(a),Math.abs(b)),Math::min);
-   featureDistance=Map.copyOf(dist);
+   pins.putAll(m);setFeatureDistance();
   }catch(Exception ex){throw new IllegalStateException("exact engine inputs refused",ex);}
  }
- boolean managed(int x,int z){return pins.containsKey(new NativeCityPlan.Key(x,z));}
+ void setFeatureDistance(){
+  var dist=new HashMap<NativeCityPlan.Key,Integer>();
+  for(var k:plan.slices.keySet())for(int a=-4;a<=4;a++)for(int b=-4;b<=4;b++)
+   dist.merge(new NativeCityPlan.Key(k.x()+a,k.z()+b),Math.max(Math.abs(a),Math.abs(b)),Math::min);
+  featureDistance=Map.copyOf(dist);
+ }
+ static Pin pin(NativeCityPlan.Key k,NativeCityPlan.Entry e){
+  return new Pin(e.pin(),NativeCityPlan.semanticDigest(k.x(),k.z(),e.output()),e.output().postprocess().stream().mapToInt(List::size).sum());
+ }
+ boolean managed(int x,int z){return plan!=null&&plan.slices.containsKey(new NativeCityPlan.Key(x,z));}
  @Override public ChunkGenerator getDefaultWorldGenerator(String name,String id){
-  need("confirmed-city".equals(id)&&plan==null,"explicit confirmed-city generator only");readExactInputs(name);
+  need("confirmed-city".equals(id)&&worldName==null,"explicit confirmed-city generator only");
+  if(Boolean.getBoolean("wwl.engine.loopback-ci")&&System.getProperty("wwl.engine.acceptance.sha256")!=null)readExactInputs(name);
+  else {worldName=name;trial=Boolean.getBoolean("wwl.engine.loopback-ci")&&"true".equals(System.getenv("GITHUB_ACTIONS"));}
   return new ChunkGenerator(){
-   @Override public Location getFixedSpawnLocation(World w,Random r){return trial&&Boolean.getBoolean("wwl.engine.staging-spawn")?new Location(w,0.5,100,0.5):new Location(w,sx+0.5,sy,sz+0.5);}
-   @Override public boolean shouldGenerateNoise(WorldInfo i,Random r,int x,int z){return !managed(x,z);}
-   @Override public boolean shouldGenerateSurface(WorldInfo i,Random r,int x,int z){return !managed(x,z);}
-   @Override public boolean shouldGenerateCaves(WorldInfo i,Random r,int x,int z){return !managed(x,z);}
+   @Override public Location getFixedSpawnLocation(World w,Random r){need(ready,"seed plan not ready");return trial&&Boolean.getBoolean("wwl.engine.staging-spawn")?new Location(w,0.5,100,0.5):new Location(w,sx+0.5,sy,sz+0.5);}
+   @Override public boolean shouldGenerateNoise(WorldInfo i,Random r,int x,int z){need(ready,"seed plan not ready");return !managed(x,z);}
+   @Override public boolean shouldGenerateSurface(WorldInfo i,Random r,int x,int z){need(ready,"seed plan not ready");return !managed(x,z);}
+   @Override public boolean shouldGenerateCaves(WorldInfo i,Random r,int x,int z){need(ready,"seed plan not ready");return !managed(x,z);}
    // FEATURES writes within a one-chunk halo. Keep whole origins outside
    // the owner buffer, increasing their density through the next three rings.
-   @Override public boolean shouldGenerateDecorations(WorldInfo i,Random r,int x,int z){return nativeOrigin(x,z);}
+   @Override public boolean shouldGenerateDecorations(WorldInfo i,Random r,int x,int z){need(ready,"seed plan not ready");return nativeOrigin(x,z);}
    @Override public boolean shouldGenerateStructures(WorldInfo i,Random r,int x,int z){return false;}
-   @Override public boolean shouldGenerateMobs(WorldInfo i,Random r,int x,int z){return !managed(x,z);}
+   @Override public boolean shouldGenerateMobs(WorldInfo i,Random r,int x,int z){need(ready,"seed plan not ready");return !managed(x,z);}
    @Override public void generateNoise(WorldInfo i,Random r,int x,int z,ChunkData d){
     if(!managed(x,z))return;var k=new NativeCityPlan.Key(x,z);
     try{
      need(ready&&!failed.contains(k)&&i.getSeed()==plan.seed&&d instanceof CraftChunkData,"unready native engine");
-     var e=plan.resolve(source,k);var pin=pins.get(k);
+     var e=plan.resolve(source,k);var pin=pins.computeIfAbsent(k,key->pin(key,e));
      need(e.pin().equals(pin.source)&&NativeCityPlan.semanticDigest(x,z,e.output()).equals(pin.blocks)&&e.output().postprocess().stream().mapToInt(List::size).sum()==pin.marks,"on-demand native source/qualified slice changed");
      if((sx>>4)==x&&(sz>>4)==z){
       int lx=sx&15,lz=sz&15;var b=e.output().blocks();need(NativeCityPlan.air(b.get(NativeCityPlan.idx(lx,sy,lz)))&&NativeCityPlan.air(b.get(NativeCityPlan.idx(lx,sy+1,lz)))&&Bukkit.createBlockData(b.get(NativeCityPlan.idx(lx,sy-1,lz))).getMaterial().isSolid(),"spawn clearance/support");
@@ -138,7 +145,7 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
  @EventHandler public void init(WorldInitEvent event){
   if(!Objects.equals(event.getWorld().getName(),worldName))return;
   try{
-   var w=(CraftWorld)event.getWorld();need(plan!=null&&w.getSeed()==plan.seed&&Guard.hookActive()&&FullCapBridge.hookActive()&&w.getPlayers().isEmpty()&&w.getLoadedChunks().length==0,"fresh pinned world with native admission hooks");
+   var w=(CraftWorld)event.getWorld();need((plan==null||w.getSeed()==plan.seed)&&Guard.hookActive()&&FullCapBridge.hookActive()&&w.getPlayers().isEmpty()&&w.getLoadedChunks().length==0,"fresh pinned world with native admission hooks");
    Path dir=getDataFolder().toPath().resolve("publication-ledger");
    Path owner=dir.resolve("world.uuid");
    boolean resume=Files.isRegularFile(owner,LinkOption.NOFOLLOW_LINKS);
@@ -156,7 +163,13 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
    level=w.getHandle();var settings=level.getServer().getWorldData().worldGenOptions();
    var generator=level.getChunkSource().getGenerator();if(generator instanceof CustomChunkGenerator wrapper)generator=wrapper.getDelegate();
    need(generator instanceof NoiseBasedChunkGenerator,"stock native delegate");
-   source=new VirtualTerrainSource(new DetachedTerrain((NoiseBasedChunkGenerator)generator,level.registryAccess(),w.getSeed(),settings.generateStructures(),settings.generateBonusChest(),level.paperConfig().environment.generateFlatBedrock,registry),4,-1024,-1024,1024,1024);
+   source=new VirtualTerrainSource(new DetachedTerrain((NoiseBasedChunkGenerator)generator,level.registryAccess(),w.getSeed(),settings.generateStructures(),settings.generateBonusChest(),level.paperConfig().environment.generateFlatBedrock,registry==null?"063653af24cad54635f980cd3c3584626d7d0d41728363dd33f6a4683a41915d":registry),4,-1024,-1024,1024,1024);
+   if(plan==null){
+    var generated=SeedCityBootstrap.prepare(this,w,source,resume);
+    plan=generated.plan();manifestDigest=plan.digest;registry=source.identity().registryDigest();
+    sx=generated.x();sy=generated.y();sz=generated.z();
+    setFeatureDistance();
+   }
    ledger=new ChunkPublicationLedger(dir,manifestDigest);
    if(!resume)Files.writeString(owner,w.getUID().toString(),StandardOpenOption.CREATE_NEW);
    else restore(w);
@@ -168,16 +181,17 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
    FullCapBridge.arm(level,k->managed((int)k,(int)(k>>>32)),k->committed.contains(new NativeCityPlan.Key((int)k,(int)(k>>>32))));
    ready=true;
    getServer().getScheduler().runTaskTimer(this,this::publish,1L,1L);
-   getLogger().info("WWL ENGINE lazy normal generation ready; no physical regional pregen; pinned "+pins.size()+" city slices; whole native decoration origins with one-chunk safety halo and density gradient");
-  }catch(Exception|LinkageError ex){ready=false;getLogger().log(java.util.logging.Level.SEVERE,"WWL ENGINE startup failed closed",ex);throw new IllegalStateException(ex);}
+   getLogger().info("WWL ENGINE lazy normal generation ready; no physical regional pregen; planned "+plan.slices.size()+" city slices; whole native decoration origins with one-chunk safety halo and density gradient");
+  }catch(Exception|LinkageError ex){ready=false;getLogger().log(java.util.logging.Level.SEVERE,"WWL ENGINE startup failed closed",ex);getServer().shutdown();throw new IllegalStateException(ex);}
  }
  void restore(CraftWorld w)throws Exception{
-  for(var item:pins.entrySet()){
-   var k=item.getKey();var pin=item.getValue();
+  for(var k:plan.slices.keySet()){
    var key=new ChunkPublicationLedger.Key(k.x(),k.z());
    var record=ledger.lookup(key).orElse(null);if(record==null)continue;
    var slice=record.slice();
-   need(slice.key().equals(key)&&slice.worldPlanDigest().equals(manifestDigest)&&slice.evidenceDigest().equals(pin.source)&&slice.sliceDigest().equals(pin.blocks),"journal source drift "+k);
+   need(slice.key().equals(key)&&slice.worldPlanDigest().equals(manifestDigest),"journal source drift "+k);
+   var oldPin=pins.get(k);
+   if(oldPin!=null)need(slice.evidenceDigest().equals(oldPin.source)&&slice.sliceDigest().equals(oldPin.blocks),"legacy qualified journal drift "+k);
    var region=w.getWorldFolder().toPath().resolve("region/r."+Math.floorDiv(k.x(),32)+"."+Math.floorDiv(k.z(),32)+".mca");
    need(Files.isRegularFile(region,LinkOption.NOFOLLOW_LINKS),"existing claim has no region "+k);
    try(var f=new java.io.RandomAccessFile(region.toFile(),"r")){
@@ -192,7 +206,8 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
     // No new claim, no physical world write. Recompute bounded witnesses
     // and wait for the original native generation to complete on demand.
     var e=plan.resolve(source,k);
-    need(e.pin().equals(pin.source)&&NativeCityPlan.semanticDigest(k.x(),k.z(),e.output()).equals(pin.blocks)
+    var pin=pins.computeIfAbsent(k,key2->pin(key2,e));
+    need(e.pin().equals(slice.evidenceDigest())&&NativeCityPlan.semanticDigest(k.x(),k.z(),e.output()).equals(slice.sliceDigest())
       &&NativeCityPlan.protectedDigest(k.x(),k.z(),e).equals(slice.expectedFullDigest()),"restored slice witness drift "+k);
     reservations.put(k,record);
     witnesses.put(k,new NativeCityPlan.Entry(null,null,e.output(),e.pin(),List.of(),e.protectedCells()));
