@@ -19,7 +19,12 @@ public final class FullCapSmokePlugin extends JavaPlugin implements Listener {
  private final AtomicBoolean receipt=new AtomicBoolean();
  private volatile ServerLevel world;
  @Override public void onEnable(){
-  if(!Boolean.getBoolean("wwl.fullcap.disposableSmoke")||!Bukkit.getVersion().startsWith("1.21.1-133-ver/1.21.1@3cb8529"))throw new IllegalStateException("exact isolated smoke opt-in required");
+  if(!Boolean.getBoolean("wwl.fullcap.disposableSmoke")||!Bukkit.getMinecraftVersion().equals("1.21.1"))throw new IllegalStateException("exact isolated smoke opt-in required");
+  // Class fingerprint is attested by version-pinned startup transform; display
+  // version is not an identity gate. Force class load before arming WorldInit.
+  try{Class.forName("ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder",true,getServer().getClass().getClassLoader());}
+  catch(ClassNotFoundException e){throw new IllegalStateException("native holder unavailable",e);}
+  if(!FullCapBridge.hookActive())throw new IllegalStateException("exact native FULL cap not activated");
   Bukkit.getPluginManager().registerEvents(this,this);
  }
  @EventHandler public void init(WorldInitEvent e){

@@ -6,10 +6,14 @@ import java.util.function.LongPredicate;
 public final class FullCapBridge {
  private record Scope(LongPredicate managed,LongPredicate verifiedDurableReceipt){}
  private static final Map<Object,Scope> SCOPES=Collections.synchronizedMap(new IdentityHashMap<>());
+ private static volatile boolean hookActive;
+ public static void markHookActive(){hookActive=true;}
+ public static boolean hookActive(){return hookActive;}
  private static final String OWNER="ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder";
  public static long key(int x,int z){return (x&0xffffffffL)|((long)z<<32);}
  /** Must happen before any managed FULL/ticking request. Adapter supplies exact durable ledger authority. */
  public static void arm(Object alreadyLoadedNativeWorld,LongPredicate managed,LongPredicate durableReceipt){
+  if(!hookActive)throw new IllegalStateException("exact native cap hook inactive");
   Objects.requireNonNull(alreadyLoadedNativeWorld);Objects.requireNonNull(managed);Objects.requireNonNull(durableReceipt);
   synchronized(SCOPES){if(SCOPES.containsKey(alreadyLoadedNativeWorld))throw new IllegalStateException("scope already armed");SCOPES.put(alreadyLoadedNativeWorld,new Scope(managed,durableReceipt));}
  }

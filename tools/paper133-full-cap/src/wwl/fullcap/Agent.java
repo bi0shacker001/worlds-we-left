@@ -41,6 +41,7 @@ public final class Agent{
       }
      },0);
      if(counts[0]!=1||counts[1]!=1||counts[2]!=1)throw new IllegalStateException("unexpected status cap hook shape");
+     FullCapBridge.markHookActive();
      System.out.println("WWL FULL-cap exact hook installed "+hash);
      return cw.toByteArray();
     }catch(Throwable t){t.printStackTrace();Runtime.getRuntime().halt(92);return null;}
