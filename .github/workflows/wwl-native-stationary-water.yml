@@ -1,0 +1,25 @@
+name: WWL stationary source water native no-op prerequisite
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/native-stationary-water-proof]
+permissions:
+  contents: read
+jobs:
+  water-noop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      WWL_DESIGNATED_BUILD: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build pinned Paper133 stationary water fixture
+        run: bash tools/native-stationary-water/ci-entry.sh
+      - name: Actual native one source water tick proof
+        run: python3 tools/native-stationary-water/run-ci.py

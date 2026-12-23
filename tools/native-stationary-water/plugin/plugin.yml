@@ -1,0 +1,9 @@
+name: WWLWetWaterProbe
+version: 0.1
+main: WetWaterProbe
+api-version: '1.21.1'
+load: STARTUP
+commands:
+  wwlwetprobe:
+    description: Fresh isolated source-water native tick proof
+    usage: /wwlwetprobe
