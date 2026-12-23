@@ -199,7 +199,7 @@ final class NativePlayerGate implements Listener,AutoCloseable {
     }
    }catch(Exception|LinkageError ex){failed.add(k);plugin.getLogger().log(java.util.logging.Level.SEVERE,"WWL NATIVE GATE target FAILED "+k,ex);}
   }
-  if(groupReleased&&!leafDrained.containsAll(pair))try{auditGroupDrain(w);}catch(RuntimeException ex){failed.addAll(pair);plugin.getLogger().log(java.util.logging.Level.SEVERE,"WWL NATIVE GATE leaf drain FAILED",ex);}
+  if(groupReleased&&!leafDrained.containsAll(pair)&&pair.stream().noneMatch(failed::contains))try{auditGroupDrain(w);}catch(RuntimeException ex){failed.addAll(pair);plugin.getLogger().log(java.util.logging.Level.SEVERE,"WWL NATIVE GATE leaf drain FAILED",ex);}
  }
 
  private void auditGroupDrain(ServerLevel w){
@@ -217,7 +217,7 @@ final class NativePlayerGate implements Listener,AutoCloseable {
    for(int y=-64;y<=319;y++)for(int z=0;z<16;z++)for(int x=0;x<16;x++){
     String a=before.blocks().get(((y+64)*16+z)*16+x),b=CraftBlockData.fromData(full.getBlockState(k.x*16+x,y,k.z*16+z)).getAsString();
     if(a.equals(b))continue;
-    if(!a.matches("minecraft:spruce_leaves\\\\[distance=[1-7],persistent=false,waterlogged=false\\\\]")||!b.matches("minecraft:spruce_leaves\\\\[distance=[1-7],persistent=false,waterlogged=false\\\\]")||!a.replaceFirst("distance=[1-7]","distance=*").equals(b.replaceFirst("distance=[1-7]","distance=*")))throw new IllegalStateException("unexpected post-publication native leaf change "+k+" "+x+","+y+","+z+" "+a+" => "+b);
+    if(!qualifiedLeafDistance(a)||!qualifiedLeafDistance(b))throw new IllegalStateException("unexpected post-publication native leaf change "+k+" "+x+","+y+","+z+" "+a+" => "+b);
     changed++;transitions.merge(a+" => "+b,1,Integer::sum);
    }
    for(int q=-16;q<=79;q++)for(int z=0;z<4;z++)for(int x=0;x<4;x++)if(!before.biomes().get(((q+16)*4+z)*4+x).equals(full.getNoiseBiome(k.x*4+x,q,k.z*4+z).unwrapKey().orElseThrow().location().toString()))throw new IllegalStateException("post-leaf biome drift");
@@ -227,6 +227,10 @@ final class NativePlayerGate implements Listener,AutoCloseable {
   }
  }
 
+ private static boolean qualifiedLeafDistance(String s){
+  String prefix="minecraft:spruce_leaves[distance=",suffix=",persistent=false,waterlogged=false]";
+  return s.startsWith(prefix)&&s.endsWith(suffix)&&s.length()==prefix.length()+1+suffix.length()&&s.charAt(prefix.length())>='1'&&s.charAt(prefix.length())<='7';
+ }
  private String verifyPending(Key k,LevelChunk chunk){
   var expected=leafExpected.get(k);
   if(expected==null||!(chunk.getBlockTicks() instanceof LevelChunkTicks<?> ticks))throw new IllegalStateException("missing exact pending FULL queue");
