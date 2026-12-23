@@ -248,7 +248,8 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
     var chunk=level.getChunkSource().moonrise$getFullChunkIfLoaded(k.x(),k.z());
     if(chunk==null||!chunk.moonrise$isPostProcessingDone())continue;
     budget--;var pin=pins.get(k);var e=Objects.requireNonNull(witnesses.get(k));
-    need(chunk.getBlockEntitiesPos().isEmpty()&&chunk.getBlockTicks().count()==0&&Arrays.stream(chunk.getPostProcessing()).allMatch(m->m==null||m.isEmpty())&&chunk.getUpgradeData().isEmpty(),"unqualified FULL metadata");
+    if(!(chunk.getBlockEntitiesPos().isEmpty()&&chunk.getBlockTicks().count()==0&&Arrays.stream(chunk.getPostProcessing()).allMatch(m->m==null||m.isEmpty())&&chunk.getUpgradeData().isEmpty()))
+     throw new IllegalStateException("unqualified FULL metadata "+metadata(k,chunk,e));
     String actual=DirectVirtualEmission.fullDigest(chunk),receipt=NativeCityPlan.protectedDigest(k.x(),k.z(),e);int changed=0,fluidTicks=0;
     if(pin.marks==0){if(chunk.getFluidTicks().count()!=0||!actual.equals(pin.blocks)){
       changed=verifyNativeEffects(k,chunk,e);fluidTicks=verifyFluidTicks(k,chunk);
@@ -284,6 +285,28 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
    wetSeen.add(k);getLogger().info("WWL ENGINE NATIVE INTENTS "+x+","+z+" exact original marks="+pin.marks);
    return true;
   }catch(RuntimeException|LinkageError ex){failed.add(k);getLogger().log(java.util.logging.Level.SEVERE,"WWL ENGINE native intent FAILED "+k,ex);return false;}
+ }
+ static String metadata(NativeCityPlan.Key k,LevelChunk chunk,NativeCityPlan.Entry e){
+  var b=new StringBuilder("blockEntities=").append(chunk.getBlockEntitiesPos().size());
+  for(var p:chunk.getBlockEntitiesPos().stream().limit(16).toList())b.append(" BE ").append(p).append(" ").append(DetachedTerrain.name(chunk.getBlockState(p)));
+  b.append(" blockTicks=").append(chunk.getBlockTicks().count());
+  if(chunk.getBlockTicks() instanceof net.minecraft.world.ticks.LevelChunkTicks<?> ticks){
+   for(var t:ticks.getAll().limit(16).toList()){
+    var p=t.pos();int ix=NativeCityPlan.idx(p.getX()&15,p.getY(),p.getZ()&15);
+    b.append(" ACTIVE ").append(t.type()).append(" ").append(p).append(" protected=").append(e.protectedCells().get(ix)).append(" actual=").append(DetachedTerrain.name(chunk.getBlockState(p)));
+   }
+   try{
+    var pending=PENDING.get(ticks);
+    if(pending instanceof List<?> list)for(var item:list.stream().limit(16).toList())if(item instanceof net.minecraft.world.ticks.SavedTick<?> t){
+     var p=t.pos();int ix=NativeCityPlan.idx(p.getX()&15,p.getY(),p.getZ()&15);
+     b.append(" PENDING ").append(t.type()).append(" ").append(p).append(" protected=").append(e.protectedCells().get(ix)).append(" actual=").append(DetachedTerrain.name(chunk.getBlockState(p)));
+    }
+   }catch(Exception ex){b.append(" pending-inspection-refused=").append(ex.getClass().getSimpleName());}
+  }
+  int post=0;
+  for(var section:chunk.getPostProcessing())if(section!=null)post+=section.size();
+  b.append(" postprocess=").append(post).append(" upgradeEmpty=").append(chunk.getUpgradeData().isEmpty());
+  return b.toString();
  }
  static boolean ordinaryFluidState(String s){return NativeCityPlan.air(s)||s.startsWith("minecraft:water[")||s.startsWith("minecraft:lava[");}
  static int verifyNativeEffects(NativeCityPlan.Key k,LevelChunk chunk,NativeCityPlan.Entry e){
