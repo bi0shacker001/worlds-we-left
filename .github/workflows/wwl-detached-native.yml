@@ -1,8 +1,8 @@
-name: WWL actual registered native configured tree effect certificate preview
+name: WWL actual native old-boundary-first detached terrain proof
 on:
   workflow_dispatch:
   push:
-    branches: [ci/virtual-native-tree-effect-certificate]
+    branches: [ci/actual-virtual-native-boundary-context]
 permissions:
   contents: read
 jobs:
@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        probe: [feature]
+        probe: [context]
     env:
       WWL_DESIGNATED_BUILD: '1'
       WWL_NATIVE_PROBE: ${{ matrix.probe }}

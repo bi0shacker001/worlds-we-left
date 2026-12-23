@@ -11,7 +11,8 @@ printf '%s  %s\n' "$paper_hash" "$out/runtime/paper.jar" | sha256sum --check --s
 printf '%s  %s\n' 020b6831758cfbaad2890d77eb05d664758319c12a1b190f6abf40323e96120e "$out/runtime/versions/1.21.1/paper-1.21.1.jar" | sha256sum --check --strict
 export PAPER_RUNTIME="$out/runtime"
 case "${WWL_NATIVE_PROBE:?}" in
- detached|profile|direct|integrated|feature) (cd detached; bash build.sh); cp detached/build/WWLDetachedTerrainProbe.jar "$out/probe.jar";;
+ context) (cd context; bash build-ci.sh); cp context/build/WWLContextVirtualProof.jar "$out/probe.jar";;
+ detached|profile) (cd detached; bash build.sh); cp detached/build/WWLDetachedTerrainProbe.jar "$out/probe.jar";;
  registry) (cd registry; bash build-ci.sh); cp registry/build/WWLNativeRegistryInventory.jar "$out/probe.jar";;
  *) exit 2;;
 esac

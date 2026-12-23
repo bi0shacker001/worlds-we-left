@@ -14,34 +14,35 @@ def cold_slot(runtime,name,x,z):
   return hashlib.sha256(f.read(length)).hexdigest()
 def run(label,fingerprint=None,commands=()):
  runtime=out/('runtime-'+label);shutil.copytree(out/'runtime',runtime)
- name='wwl-virtual-scratch' if mode in ('detached','profile','feature') else 'registry-scratch'
+ name='wwl-context-scratch' if mode=='context' else 'wwl-virtual-scratch' if mode in ('detached','profile') else 'registry-scratch'
  assert not (runtime/name).exists() and not (runtime/'plugins').exists()
  plugins=runtime/'plugins';plugins.mkdir();shutil.copyfile(out/'probe.jar',plugins/'probe.jar')
  (runtime/'eula.txt').write_text('eula=true\n')
  (runtime/'server.properties').write_text(f'level-name={name}\nlevel-seed={seed}\nserver-ip=127.0.0.1\nserver-port=25591\ngenerate-structures=false\nallow-nether=false\nview-distance=3\nsimulation-distance=3\nenable-rcon=false\nmax-tick-time=-1\nonline-mode=true\n')
- (runtime/'bukkit.yml').write_text('settings:\n  allow-end: false\n'+('worlds:\n  wwl-virtual-scratch:\n    generator: WWLDetachedTerrainProbe:detached-reference\n' if mode in ('detached','profile','feature') else ''))
+ (runtime/'bukkit.yml').write_text('settings:\n  allow-end: false\n'+('worlds:\n  wwl-virtual-scratch:\n    generator: WWLDetachedTerrainProbe:detached-reference\n' if mode in ('detached','profile') else 'worlds:\n  wwl-context-scratch:\n    generator: WWLContextVirtualProof:virtual-context-scratch\n' if mode=='context' else ''))
  jvm=['java','-Xms512M','-Xmx3G','-XX:ActiveProcessorCount=2']
- if mode in ('detached','profile','feature'):jvm.append('-Dwwl.virtual.scratch=true')
+ if mode in ('detached','profile'):jvm.append('-Dwwl.virtual.scratch=true')
+ if mode=='context':jvm.append('-Dwwl.context.disposableVirtual=true')
  if fingerprint:jvm.append('-Dwwl.virtual.registry.sha256='+fingerprint)
  proc=subprocess.Popen(jvm+['-jar','paper.jar','nogui'],cwd=runtime,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
  lines=[]
  def reader():
   for line in proc.stdout:
    lines.append(line)
-   if any(v in line for v in ('WWL DETACHED','WWL VIRTUAL PROFILE','WWL NATIVE FEATURE','WWL NATIVE SPRUCE','WWL native registry','Read-only WWL','Done (','ERROR','Exception','Stopping server','Inventory failed','\tat ','Caused by:','declined')):print(line.rstrip(),flush=True)
+   if any(v in line for v in ('WWL DETACHED','WWL VIRTUAL PROFILE','WWL_CONTEXT','WWL native registry','Read-only WWL','Done (','ERROR','Exception','Stopping server','Inventory failed','\tat ','Caused by:','declined')):print(line.rstrip(),flush=True)
  th=threading.Thread(target=reader,daemon=True);th.start()
  def wait(sub,start=0,secs=180):
   deadline=time.monotonic()+secs
   while time.monotonic()<deadline:
    if any(sub in l for l in lines[start:]):return
-   if any('WWL DETACHED FAILED' in l or 'WWL VIRTUAL PROFILE FAILED' in l or 'WWL NATIVE FEATURE FAILED' in l or 'Inventory failed closed' in l for l in lines[start:]):raise RuntimeError('qualified native probe failed')
+   if any('WWL DETACHED FAILED' in l or 'WWL VIRTUAL PROFILE FAILED' in l or 'WWL_CONTEXT_FAIL' in l or 'Inventory failed closed' in l for l in lines[start:]):raise RuntimeError('qualified native probe failed')
    if proc.poll() is not None:break
    time.sleep(.1)
   raise RuntimeError('timeout '+sub)
  def cmd(s):proc.stdin.write(s+'\n');proc.stdin.flush()
  try:
   wait('Done (',secs=300)
-  if mode in ('profile','feature'):
+  if mode in ('profile','context'):
    for rule in ('randomTickSpeed 0','doWeatherCycle false','doDaylightCycle false','doMobSpawning false'):cmd('gamerule '+rule)
    start=len(lines);cmd('save-all flush');wait('Saved the game',start,240)
    baseline={p:cold_slot(runtime,name,*p) for p in profile_targets}
@@ -55,7 +56,7 @@ def run(label,fingerprint=None,commands=()):
    except subprocess.TimeoutExpired:proc.kill();proc.wait();raise
   th.join(timeout=5)
  assert proc.returncode==0
- if mode in ('profile','feature'):
+ if mode in ('profile','context'):
   after={p:cold_slot(runtime,name,*p) for p in profile_targets}
   assert baseline==after, 'physical target changed: '+str([p for p in baseline if baseline[p]!=after[p]])
   assert any(v is None for v in baseline.values()),'all targets unexpectedly existed'
@@ -85,13 +86,14 @@ elif mode=='profile':
  profiles=[l for l in logs if 'WWL VIRTUAL PROFILE x=' in l]
  assert len(profiles)==sum(map(len,groups))
  print('Actual detached profile PASS, exact target cold-region equality across analytic sampling; dry eligibility separately reported')
-elif mode=='feature':
- fp='063653af24cad54635f980cd3c3584626d7d0d41728363dd33f6a4683a41915d'
- profile_targets=[(x,z) for x in range(-22,-18) for z in range(21,24)]
- runtime,logs=run('native-configured-feature',fp,[('wwlvirtualfeature','WWL NATIVE FEATURE PASS'),('wwlvirtualfeature spruce','WWL NATIVE SPRUCE COMPLETE PREVIEW')])
- assert sum('WWL NATIVE FEATURE PASS' in l for l in logs)==1
- assert sum('WWL NATIVE SPRUCE COMPLETE PREVIEW' in l for l in logs)==1
- print('Actual configured mushroom no-effect candidate and exact native spruce effect-intent quarantine; cross-edge preview and old-side refuse; no physical writes')
+elif mode=='context':
+ targets=[(-32,31),(-21,22),(80,64),(120,64),(128,72),(184,88),(192,96),(248,72)]
+ profile_targets=list({(x+dx,z+dz) for x,z in targets for dx in range(-1,2) for dz in range(-1,2)})
+ runtime,logs=run('native-context',commands=[('wwlcontext','WWL_CONTEXT_NATIVE_VIRTUAL_PASS')])
+ doc=json.loads((runtime/'plugins/WWLContextVirtualProof/context-virtual-proof.json').read_bytes())
+ assert doc['actual_target_seed']==20261223 and doc['old_source_seed']==42 and not doc['write_authorized']
+ assert doc['plan']['surfaceEdits']>0 and doc['plan']['caveEdits']>0 and doc['plan']['qualifiedCaveBoundaryMismatches']==0
+ print('Actual native detached boundary-first surface + cave conditioning virtual proof PASS, no physical old import or target emission claim')
 else:
  runtime,logs=run('inventory',commands=[('wwlregistry registry-scratch','Read-only WWL native registry inventory'),
                                        ('wwlregistry registry-scratch','Read-only WWL native registry inventory')])
