@@ -108,7 +108,7 @@ public final class NativeCityProbe extends JavaPlugin implements Listener {
        try{for(var k:order)assertVirgin(w,k);
         var doc=new com.google.gson.JsonObject();doc.addProperty("schema_version",1);doc.addProperty("world_seed",plan.seed);doc.addProperty("plan_sha256",plan.digest);doc.addProperty("native_registry_sha256",source.identity().registryDigest());
         doc.addProperty("support_proof",supportProof);doc.addProperty("mode","offline-only");doc.addProperty("decorations","disabled-for-isolated-geometry-test");
-        var chunks=new com.google.gson.JsonObject();for(var k:order){var a=new com.google.gson.JsonObject();a.addProperty("source_pin",pins.get(k));a.addProperty("block_digest",expected.get(k));a.addProperty("native_marks",nativeMarks.get(k));chunks.add(k.x()+","+k.z(),a);}doc.add("chunks",chunks);
+        var chunks=new com.google.gson.JsonObject();for(var k:order){var item=new com.google.gson.JsonObject();item.addProperty("source_pin",pins.get(k));item.addProperty("block_digest",expected.get(k));item.addProperty("native_marks",nativeMarks.get(k));chunks.add(k.x()+","+k.z(),item);}doc.add("chunks",chunks);
         Files.writeString(Path.of("native-city-preflight.json"),new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(doc),StandardOpenOption.CREATE_NEW);
         qualified=true;getLogger().info("WWL CITY QUALIFIED "+order.size()+" virtual slices; zero physical targets; plan="+plan.digest+" native mark chunks="+nativeMarks.values().stream().filter(v->v>0).count());
        }catch(Exception ex){failed=true;getLogger().log(java.util.logging.Level.SEVERE,"WWL CITY FAIL virgin qualification",ex);}
