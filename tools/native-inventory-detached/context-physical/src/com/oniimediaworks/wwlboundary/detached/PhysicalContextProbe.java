@@ -99,6 +99,8 @@ public final class PhysicalContextProbe extends JavaPlugin {
        w.getChunkAtAsync(X,Z,true).whenComplete((chunk,err)->Bukkit.getScheduler().runTask(this,()->{
         need(err==null&&chunk!=null&&emitted&&carvers,"target FULL promotion failed "+err);
         var full=lvl.getChunkSource().moonrise$getFullChunkIfLoaded(X,Z);need(full!=null,"FULL missing");
+        // Retain the already-FULL virgin target for normal clean-stop persistence; no old ticket.
+        need(w.addPluginChunkTicket(X,Z,this),"scratch target ticket not retained");
         // Do not call native postprocessing or make old chunks tick.
         getLogger().info("WWL PHYSICAL CONTEXT TARGET FULL "+DirectVirtualEmission.fullDigest(full)+"; save-all flush then wwlphysical verify");
        }));

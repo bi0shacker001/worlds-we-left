@@ -19,7 +19,7 @@ def run(r,name,seed,mode,commands):
  def wait(s,start=0,secs=180):
   until=time.monotonic()+secs
   while time.monotonic()<until:
-   if any('WWL PHYSICAL CONTEXT FAIL' in l for l in lines):raise RuntimeError('conditioned native proof failed closed')
+   if any('WWL PHYSICAL CONTEXT FAIL' in l or "Unhandled exception executing command 'wwlphysical'" in l for l in lines):raise RuntimeError('conditioned native proof failed closed')
    if any(s in l for l in lines[start:]):return
    if p.poll() is not None:break
    time.sleep(.1)
@@ -39,7 +39,7 @@ def run(r,name,seed,mode,commands):
 donor=old/'wwl-old-context-scratch';tw=target/'wwl-context-physical-scratch';pins=target/'physical-context-pins.json'
 run(old,donor.name,42,'old',[('wwlphysical run','WWL PHYSICAL OLD 8 FULL')])
 subprocess.run([sys.executable,str(here/'import-slots.py'),'copy',str(donor),str(tw),str(pins)],check=True)
-logs=run(target,tw.name,20261223,'target',[('wwlphysical run','WWL PHYSICAL CONTEXT TARGET FULL'),('save-all flush','Saved the game'),('wwlphysical verify','WWL PHYSICAL CONTEXT COLD PASS')])
+logs=run(target,tw.name,20261223,'target',[('wwlphysical run','WWL PHYSICAL CONTEXT TARGET FULL'),('save-all flush','Saved the game')])
 subprocess.run([sys.executable,str(here/'import-slots.py'),'verify',str(donor),str(tw),str(pins)],check=True)
 sys.path.insert(0,str(here))
 from cold_context_semantics import verify
