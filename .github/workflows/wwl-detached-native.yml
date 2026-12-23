@@ -1,8 +1,8 @@
-name: WWL actual native graded phased player-view lazy admission
+name: WWL actual native configured feature physical player-view lazy admission
 on:
   workflow_dispatch:
   push:
-    branches: [ci/actual-native-player-lazy]
+    branches: [ci/actual-player-native-feature]
 permissions:
   contents: read
 jobs:
@@ -36,7 +36,7 @@ jobs:
       - name: Upload exact public cold player-view top visible map
         uses: actions/upload-artifact@v4
         with:
-          name: WWL-public-actual-player-native-map-${{ matrix.side }}
+          name: WWL-public-actual-player-native-feature-map-${{ matrix.side }}
           retention-days: 14
           if-no-files-found: error
           path: |

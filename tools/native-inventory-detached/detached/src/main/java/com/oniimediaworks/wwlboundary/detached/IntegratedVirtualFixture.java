@@ -17,7 +17,7 @@ final class IntegratedVirtualFixture {
  static final Rect PAD=new Rect(-326,354,-313,365);
  static final Rect BUILDING=new Rect(-324,356,-317,360);
  static final int TREE_Z=363;
- static final String RULE="wwl-integrated-native-public/v1";
+ static final String RULE="wwl-integrated-native-public/v2-registered-native-mushroom";
  record Entry(DetachedTerrain.Snapshot terrain,DetachedTerrain.Snapshot structure,DetachedTerrain.Snapshot output,String sourceDigest,String planDigest,int marks,int fluids){}
  private final Map<Integer,Entry> entries;
  private final int grade;
@@ -26,7 +26,7 @@ final class IntegratedVirtualFixture {
  Entry entry(int cx,int cz){if(cz!=CZ||!entries.containsKey(cx))throw new IllegalArgumentException("outside integrated reservation");return entries.get(cx);}
  int grade(){return grade;}String digest(){return digest;}
  static String reservationToken(long seed){return reservationToken(seed,false);}
- static String reservationToken(long seed,boolean testRaise){return sha(RULE+":"+seed+":"+REGION+":"+PAD+":"+BUILDING+":spruce-root-seam:z"+TREE_Z+":raise="+testRaise);}
+ static String reservationToken(long seed,boolean testRaise){return sha(RULE+":"+seed+":"+REGION+":"+PAD+":"+BUILDING+":native-red-mushroom-root-seam:z"+TREE_Z+":raise="+testRaise);}
  static boolean in(Rect r,int x,int z){return x>=r.minX()&&x<=r.maxX()&&z>=r.minZ()&&z<=r.maxZ();}
  static boolean air(String s){return s.equals("minecraft:air")||s.equals("minecraft:cave_air")||s.equals("minecraft:void_air");}
  static String sha(String s){return RegistryFingerprint.sha(s.getBytes(StandardCharsets.UTF_8));}
@@ -38,8 +38,9 @@ final class IntegratedVirtualFixture {
  private static String changesDigest(Map<Pos,String> edits){var b=new StringBuilder();edits.entrySet().stream().sorted(Map.Entry.comparingByKey(ORDER)).forEach(e->b.append(e.getKey()).append('=').append(e.getValue()).append('\n'));return sha(b.toString());}
  private static DetachedTerrain.Snapshot withBlocks(DetachedTerrain.Snapshot old,List<String> states){return new DetachedTerrain.Snapshot(states,old.biomes(),old.postprocess(),old.airCarvingMask(),0,0,0,0);}
  private static boolean intersectsCarve(DetachedTerrain.Snapshot s,Pos p){int i=idx(p.x(),p.y(),p.z());return i/64<s.airCarvingMask().size()&&(s.airCarvingMask().get(i/64)&(1L<<(i%64)))!=0;}
- static IntegratedVirtualFixture prepare(VirtualTerrainSource source,java.util.function.Consumer<String> log){return prepare(source,log,false);}
- static IntegratedVirtualFixture prepare(VirtualTerrainSource source,java.util.function.Consumer<String> log,boolean testRaise){
+ static IntegratedVirtualFixture prepare(VirtualTerrainSource source,java.util.function.Consumer<String> log){throw new IllegalStateException("explicit registered native effect adapter required");}
+ static IntegratedVirtualFixture prepare(VirtualTerrainSource source,java.util.function.Consumer<String> log,boolean testRaise,VirtualConfiguredFeature nativeFeature){
+  Objects.requireNonNull(nativeFeature);
   long seed=source.identity().seed();String reserved=reservationToken(seed,testRaise);
   // Exact horizontal footprints and closed ownership policy have been established
   // BEFORE the first analytical native sample. Absolute Y is resolved from actual terrain.
@@ -126,25 +127,24 @@ final class IntegratedVirtualFixture {
   Map<Integer,List<String>> structureSlices=new TreeMap<>();
   data.forEach((cx,blocks)->structureSlices.put(cx,List.copyOf(blocks)));
   log.accept("WWL INTEGRATED STRUCTURE confirmed="+confirmed.confirmationDigest()+" writes="+joined.size()+" slices="+confirmed.slice(AX,CZ).writes().size()+","+confirmed.slice(BX,CZ).writes().size());
-  // Explicit closed authored tree reservation; arbitrary origins outside it are
-  // RESERVED before sampling, so no missing wild feature contender can enter.
-  int rootX=-321+(int)(seed&1),rootZ=TREE_Z,h=5+(int)((seed>>>1)&1);
+  // Exact registered native configured feature callback runs against finalized
+  // graded/confirmed terrain; no physical Level is passed and writes remain virtual.
+  int rootX=-321+(int)(seed&1),rootZ=TREE_Z;
   Pos root=new Pos(rootX,grade+1,rootZ);
-  if(!read(data,new Pos(rootX,grade,rootZ)).equals(grass)||air(read(data,new Pos(rootX,grade-1,rootZ))))throw new IllegalArgumentException("spruce root unsupported");
-  Map<Pos,String> tree=new HashMap<>();
-  for(int dy=0;dy<h;dy++)tree.put(new Pos(rootX,root.y()+dy,rootZ),"minecraft:spruce_log[axis=y]");
-  for(int dy=2;dy<=h;dy++){
-   int radius=dy<h-1?2:1;
-   for(int dz=-radius;dz<=radius;dz++)for(int dx=-radius;dx<=radius;dx++){
-    if(Math.abs(dx)==radius&&Math.abs(dz)==radius)continue;
-    Pos p=new Pos(rootX+dx,root.y()+dy,rootZ+dz);
-    int distance=Math.max(1,Math.abs(dx)+Math.abs(dz)+Math.max(0,dy-h+1));
-    tree.putIfAbsent(p,"minecraft:spruce_leaves[distance="+distance+",persistent=true,waterlogged=false]");
+  if(!read(data,new Pos(rootX,grade,rootZ)).equals(grass)||air(read(data,new Pos(rootX,grade-1,rootZ))))throw new IllegalArgumentException("native root unsupported");
+  String confirmedTerrain=sha(gradeDigest+confirmed.confirmationDigest());
+  var result=nativeFeature.transact(new VirtualConfiguredFeature.Terrain(){
+   public String digest(){return confirmedTerrain;}
+   public long seed(){return seed;}public int minY(){return -64;}public int maxY(){return 319;}
+   public String state(Pos p){return read(data,p);}
+   public Ownership owner(Pos p){
+    return !in(PAD,p.x(),p.z())||in(BUILDING,p.x(),p.z())||confirmed.clearance().contains(p)?Ownership.RESERVED:Ownership.AVAILABLE;
    }
-  }
+  },root);
+  Candidate candidate=result.candidate().orElseThrow(()->new IllegalStateException("registered native complete feature declined: "+result.reason()));
+  Map<Pos,String> tree=candidate.footprint();
   for(var e:tree.entrySet())decode(e.getValue());
-  Candidate candidate=new Candidate("wwl:spruce:"+seed+":"+root,root,tree);
-  Pin featurePin=new Pin(seed,RULE,sha(gradeDigest+confirmed.confirmationDigest()),source.identity().registryDigest(),sha(RULE+":closed-authored-spruce"));
+  Pin featurePin=new Pin(seed,RULE,confirmedTerrain,source.identity().registryDigest(),nativeFeature.configDigest());
   Context context=new Context(){
    public Pin pin(){return featurePin;}
    public boolean complete(Rect r){return r.minX()>=REGION.minX()-12&&r.maxX()<=REGION.maxX()+12&&r.minZ()>=REGION.minZ()-12&&r.maxZ()<=REGION.maxZ()+12;}
@@ -160,10 +160,10 @@ final class IntegratedVirtualFixture {
   var r2=RegionalFeaturePlanner.plan(context,right,3,8,1024);var l2=RegionalFeaturePlanner.plan(context,left,3,8,1024);
   Map<Pos,String> foliage=new HashMap<>(l.writes());
   r.writes().forEach((p,s)->{if(foliage.put(p,s)!=null)throw new IllegalStateException("feature slice overlap");});
-  if(!l.equals(l2)||!r.equals(r2)||l.writes().isEmpty()||r.writes().isEmpty()||!foliage.equals(tree))throw new IllegalStateException("incomplete/order-dependent cross-edge authored spruce");
+  if(!l.equals(l2)||!r.equals(r2)||l.writes().isEmpty()||r.writes().isEmpty()||!foliage.equals(tree))throw new IllegalStateException("incomplete/order-dependent cross-edge registered native mushroom");
   for(var e:foliage.entrySet())put(data,e.getKey(),e.getValue());
-  String planDigest=sha(reserved+gradeDigest+confirmed.confirmationDigest()+changesDigest(foliage));
-  log.accept("WWL INTEGRATED FEATURES authored-spruce root="+root+" writes="+foliage.size()+" crossSlices="+l.writes().size()+","+r.writes().size()+" plan="+planDigest);
+  String planDigest=sha(reserved+gradeDigest+confirmed.confirmationDigest()+nativeFeature.configDigest()+changesDigest(foliage));
+  log.accept("WWL INTEGRATED FEATURES registered-native-mushroom root="+root+" writes="+foliage.size()+" crossSlices="+l.writes().size()+","+r.writes().size()+" plan="+planDigest);
   Map<Integer,Entry> finalEntries=new TreeMap<>();
   for(int cx:new int[]{AX,BX}){
    var src=nativeChunks.get(cx);var old=src.snapshot();var finalBlocks=data.get(cx);

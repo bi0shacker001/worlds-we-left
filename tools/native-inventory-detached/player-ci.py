@@ -94,6 +94,7 @@ assert proc.returncode==0 and not errors
 assert sum('WWL INTEGRATED PHYSICAL TERRAIN' in l for l in lines)==2
 assert sum('WWL INTEGRATED PHYSICAL STRUCTURE' in l for l in lines)==2
 assert sum('WWL INTEGRATED PHYSICAL ECOLOGY' in l for l in lines)==2
+assert any('WWL INTEGRATED FEATURES registered-native-mushroom' in l for l in lines)
 assert any('WWL INTEGRATED GRADE' in l and 'changed=0 ' not in l for l in lines)
 assert set(received)==targets
 from cold_player_map import verify_cold

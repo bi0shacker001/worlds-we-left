@@ -47,7 +47,7 @@ public final class NativeReferenceProbe extends JavaPlugin {
  private final java.util.concurrent.atomic.AtomicBoolean directBusy=new java.util.concurrent.atomic.AtomicBoolean();
  private boolean allowExactMarks;
  private synchronized IntegratedVirtualFixture integrated(CraftWorld world){
-  if(integratedPlan==null)integratedPlan=IntegratedVirtualFixture.prepare(getOrCreateVirtualSource(world),getLogger()::info,playerMode);
+  if(integratedPlan==null)integratedPlan=IntegratedVirtualFixture.prepare(getOrCreateVirtualSource(world),getLogger()::info,playerMode,getOrCreateSampler(world).configuredMushroom());
   return integratedPlan;
  }
  private boolean isDirect(int x,int z){return directMode&&directTargets.contains(new Target(x,z));}

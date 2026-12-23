@@ -49,6 +49,7 @@ public final class DetachedTerrain {
  }
  public String fingerprint(){return fingerprint;}
  public long seed(){return seed;}
+ public VirtualConfiguredFeature configuredMushroom(){return new VirtualConfiguredFeature(generator,registries);}
  private static void require(boolean c,String reason){if(!c)throw new IllegalArgumentException(reason);}
  private static final Map<String,String> CLASS_PINS=Map.of(
    "net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.class","7a3b1c01ef52f4ecfd75b02024c99a74e4fde270c5b7732958b35752eb7f468b",
