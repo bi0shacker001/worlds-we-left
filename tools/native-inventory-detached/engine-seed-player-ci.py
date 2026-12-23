@@ -141,6 +141,7 @@ try:
    if smoke:break
  if side=='east':restart_session()
  if smoke:
+  wait(lambda:set(received)<=ticked,"all smoke player packets tick-released",120)
   assert received and set(received)<=targets and set(received)<=set(commits) and set(received)<=ticked
   assert all(received[k]==commits[k]['scope'] for k in received)
  else:
