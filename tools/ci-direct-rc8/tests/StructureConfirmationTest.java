@@ -16,7 +16,7 @@ public class StructureConfirmationTest{
   public Owner owner(Pos p){return owners.getOrDefault(p,Owner.FRESH);}
   public boolean registeredState(String s){return Set.of(STONE,AIR,BRICK).contains(s);}
   public boolean requiresTypedMetadata(String s){return false;}
-  public boolean typedMetadataQualified(String s,String d){return false;}
+  public boolean typedMetadataQualified(Pos p,String s,String d){return false;}
  }
  static Alternative alt(String id,int preference,Map<Pos,String> writes,Map<Pos,Set<String>> support,Set<Pos> clear){
   return new Alternative(id,preference,writes,support,clear,Map.of());

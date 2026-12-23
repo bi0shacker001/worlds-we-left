@@ -23,7 +23,7 @@ public final class StructureConfirmation {
  public interface Terrain {
   Identity identity();Stage stage();String terrainDigest();boolean complete(Rect envelope);
   String state(Pos p);Owner owner(Pos p);
-  boolean registeredState(String s);boolean requiresTypedMetadata(String s);boolean typedMetadataQualified(String state,String digest);
+  boolean registeredState(String s);boolean requiresTypedMetadata(String s);boolean typedMetadataQualified(Pos pos,String state,String digest);
  }
  /** An alternative is a whole proposed origin. Requirements are exact allowed
   * final terrain states at support/substrate/clearance cells. Writes include
@@ -127,7 +127,7 @@ public final class StructureConfirmation {
    String after=a.writes.getOrDefault(p,t.state(p));
    if(!air(after)||prior.containsKey(p)||t.owner(p)!=Owner.FRESH)return false;
   }
-  for(var e:a.metadata.entrySet())if(!t.typedMetadataQualified(a.writes.get(e.getKey()),e.getValue()))throw new IllegalArgumentException("unqualified typed structure metadata");
+  for(var e:a.metadata.entrySet())if(!t.typedMetadataQualified(e.getKey(),a.writes.get(e.getKey()),e.getValue()))throw new IllegalArgumentException("unqualified typed structure metadata");
   return true;
  }
  public static String contentDigest(Rect region,List<Proposal> proposals){

@@ -173,7 +173,7 @@ public final class DirectRC6 extends JavaPlugin implements Listener {
   StructureConfirmation.Confirmed confirmRegion(Chunk c)throws Exception{
    int group=c.x>=90?96:32;var cached=confirmations.get(group);if(cached!=null)return cached;
    List<Chunk> region=targets.keySet().stream().filter(k->(k.x>=90?96:32)==group)
-       .sorted(Comparator.comparingInt(Chunk::x).thenComparingInt(Chunk::z)).toList();
+       .sorted(java.util.Comparator.comparingInt(Chunk::x).thenComparingInt(Chunk::z)).toList();
    int min=region.getFirst().x*16,max=region.getLast().x*16+15;
    Rect envelope=new Rect(min,0,max,15);
    var virtual=new HashMap<Chunk,Image>();MessageDigest td=MessageDigest.getInstance("SHA-256");
@@ -226,7 +226,7 @@ public final class DirectRC6 extends JavaPlugin implements Listener {
     public StructureConfirmation.Owner owner(Pos pos){return virtual.containsKey(key(pos.x(),pos.z()))?StructureConfirmation.Owner.FRESH:StructureConfirmation.Owner.UNKNOWN;}
     public boolean registeredState(String state){try{Bukkit.createBlockData(state);return true;}catch(IllegalArgumentException e){return false;}}
     public boolean requiresTypedMetadata(String state){return Set.of(Material.CHEST,Material.BARREL,Material.FURNACE,Material.HOPPER,Material.SMOKER,Material.BLAST_FURNACE,Material.LECTERN).contains(Bukkit.createBlockData(state).getMaterial());}
-    public boolean typedMetadataQualified(String state,String digest){for(var e:typedDigests.entrySet())if(e.getValue().equals(digest)&&typedStates.get(e.getKey()).equals(state))return true;return false;}
+    public boolean typedMetadataQualified(Pos pos,String state,String digest){return digest.equals(typedDigests.get(pos))&&state.equals(typedStates.get(pos));}
    };
    var confirmed=StructureConfirmation.confirm(plan,terrain,64,500000);
    for(var e:confirmed.writes().entrySet()){
