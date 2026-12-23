@@ -36,7 +36,7 @@ def reader():
   t=re.search(r'WWL ENGINE TICK RELEASE (-?\d+),(-?\d+)',line)
   if t:ticked.add((int(t.group(1)),int(t.group(2))))
   if 'Thread dump' in line or 'ERROR' in line and 'WWL' not in line and not 'Exception' in line and 'has not responded' not in line:continue
-  if any(s in line for s in ('WWL ENGINE RESUMED','Caused by','WWL seed','WWL DIRECT PROFILE','WWL GROUND PROJECTION','WWL PARALLEL PRECARVER','WWLNativeCityEngine] Enabling','WWLNativeCityEngine] Disabling','WWL ENGINE lazy','WWL ENGINE FAILED','WWL ENGINE native intent FAILED','WWL ENGINE publication failed','WWL ENGINE startup failed','Done (','ERROR','Exception','Stopping server')):print(line.rstrip(),flush=True)
+  if any(s in line for s in ('WWL ENGINE RESUMED','Caused by','WWL seed','WWL DIRECT PROFILE','WWL GROUND PROJECTION','WWL NATIVE GROUND CLASSIFIER','WWL PARALLEL PRECARVER','WWLNativeCityEngine] Enabling','WWLNativeCityEngine] Disabling','WWL ENGINE lazy','WWL ENGINE FAILED','WWL ENGINE native intent FAILED','WWL ENGINE publication failed','WWL ENGINE startup failed','Done (','ERROR','Exception','Stopping server')):print(line.rstrip(),flush=True)
 def bot_reader(p):
  for line in p.stdout:
   botlogs.append(line)

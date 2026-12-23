@@ -1,7 +1,7 @@
-name: WWL actual seed42 graded native site-ranking performance
+name: WWL shared native frozen surface classifier and actual seed123 full traversal
 on:
   push:
-    branches: [ci/wwl-seed-startup-score-order]
+    branches: [ci/wwl-native-surface-classifier]
 permissions:
   contents: read
 jobs:
@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        seed: [42]
+        seed: [123]
     timeout-minutes: 120
     env:
       WWL_DESIGNATED_BUILD: '1'
@@ -33,7 +33,7 @@ jobs:
         run: python3 tools/native-inventory-detached/engine-seed-player-ci.py
       - uses: actions/upload-artifact@v4
         with:
-          name: WWL-score-ranked-seed-engine-${{ matrix.seed }}
+          name: WWL-shared-surface-engine-${{ matrix.seed }}
           retention-days: 14
           if-no-files-found: error
           path: ${{ env.WWL_NATIVE_OUTPUT }}/city-player-artifact/

@@ -16,15 +16,6 @@ import java.util.*;
 public final class VirtualTerrainSource implements AnalyticalTerrainSampler.Source {
  public static final String VERSION="paper133-detached-surface-carvers/v2";
  public static final int MIN_Y=-64,MAX_Y=319;
- private static final Set<String> GEOLOGY=Set.of("bedrock","stone","deepslate","granite","diorite","andesite",
- "tuff","calcite","dripstone_block","gravel","sand","red_sand","sandstone","red_sandstone","dirt","coarse_dirt",
- "grass_block","podzol","mycelium","mud","clay","rooted_dirt","terracotta","white_terracotta","orange_terracotta",
- "yellow_terracotta","brown_terracotta","red_terracotta","light_gray_terracotta","packed_mud","moss_block",
- "snow_block","packed_ice","blue_ice","ice","basalt","smooth_basalt","blackstone","obsidian",
- "coal_ore","iron_ore","copper_ore","gold_ore","redstone_ore","lapis_ore","diamond_ore","emerald_ore",
- "deepslate_coal_ore","deepslate_iron_ore","deepslate_copper_ore","deepslate_gold_ore","deepslate_redstone_ore",
- "deepslate_lapis_ore","deepslate_diamond_ore","deepslate_emerald_ore","raw_iron_block","raw_copper_block");
- private static final Set<String> NON_GROUND=Set.of("air","cave_air","void_air","water","lava","snow","powder_snow");
  private final DetachedTerrain sampler;
  private final AnalyticalTerrainSampler.Identity identity;
  private final int maxCachedChunks,minChunkX,minChunkZ,maxChunkX,maxChunkZ;
@@ -98,10 +89,6 @@ public final class VirtualTerrainSource implements AnalyticalTerrainSampler.Sour
  private static String block(DetachedTerrain.Snapshot s,int x,int y,int z){
   return s.blocks().get(((y-MIN_Y)*16+z)*16+x);
  }
- private static String base(String state){
-  if(!state.startsWith("minecraft:"))throw new IllegalArgumentException("nonvanilla state");
-  int i=state.indexOf('[');return state.substring(10,i<0?state.length():i);
- }
  /** Ground-only projection of qualified immutable native evidence. No full
   * column RLE, biome map, cache lookup or new native generation. */
  public static OptionalInt groundY(ChunkEvidence evidence,int lx,int lz){
@@ -113,9 +100,9 @@ public final class VirtualTerrainSource implements AnalyticalTerrainSampler.Sour
   // Same top-down qualification as the original complete sample. Unknown
   // top state is NOT skipped: this column cannot nominate a ground.
   for(int y=MAX_Y;y>=MIN_Y;y--){
-   String b=base(block(s,lx,y,lz));
-   if(NON_GROUND.contains(b))continue;
-   if(GEOLOGY.contains(b))return OptionalInt.of(y);
+   String state=block(s,lx,y,lz),b=NativeSurfaceKind.base(state);
+   if(NativeSurfaceKind.skip(state))continue;
+   if(NativeSurfaceKind.geology(b))return OptionalInt.of(y);
    return OptionalInt.empty();
   }
   return OptionalInt.empty();

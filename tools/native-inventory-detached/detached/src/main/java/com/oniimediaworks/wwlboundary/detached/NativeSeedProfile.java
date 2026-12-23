@@ -18,33 +18,27 @@ public final class NativeSeedProfile {
  private NativeSeedProfile(){}
  private static final long MAX_COLUMNS=2_000_000L;
  public static final String CARVERS_STAGE="CARVERS_COMPLETE_PRE_FEATURES",SURFACE_STAGE="SURFACE_COMPLETE_PRE_CARVERS";
- private static final Set<String> GEO=Set.of("stone","deepslate","granite","diorite","andesite","tuff","calcite","dripstone_block",
-  "dirt","grass_block","coarse_dirt","rooted_dirt","podzol","mycelium","sand","red_sand","sandstone","red_sandstone","gravel",
-  "clay","mud","packed_mud","moss_block","terracotta","bedrock","netherrack","basalt","blackstone","magma_block","smooth_basalt",
-  "mossy_cobblestone","raw_iron_block","raw_copper_block");
  private static final Set<String> AIR=Set.of("air","cave_air","void_air");
- private static final Set<String> WET=Set.of("water","kelp","kelp_plant","seagrass","tall_seagrass");
- public record Column(int lx,int lz,int ground,String groundState,int top,Integer water,int support,String biome){}
+ public record Column(int lx,int lz,int ground,String groundState,int top,Integer water,int support,String biome,String wetState){}
  private static String sha(String s){return RegistryFingerprint.sha(s.getBytes(StandardCharsets.UTF_8));}
- private static String base(String s){
-  if(s==null||!s.startsWith("minecraft:"))throw new IllegalArgumentException("unqualified native block state");
-  int i=s.indexOf('[');return s.substring(10,i<0?s.length():i);
- }
- private static boolean geology(String block){return GEO.contains(block)||block.endsWith("_ore")||block.endsWith("_terracotta");}
+ private static String base(String s){return NativeGround.base(s);}
+ private static boolean geology(String block){return NativeGround.geology(block);}
  private static String block(DetachedTerrain.Snapshot s,int lx,int y,int lz){return s.blocks().get(((y+64)*16+lz)*16+lx);}
- private static Column column(DetachedTerrain.Snapshot s,int cx,int cz,int lx,int lz){
+ static Column column(DetachedTerrain.Snapshot s,int cx,int cz,int lx,int lz){
   int top=Integer.MIN_VALUE,ground=Integer.MIN_VALUE;
-  Integer water=null;String groundState=null;
+  Integer water=null;String groundState=null,wetState=null;
   // Same geological and water interpretation as cold native profile.py, but
   // actual pre-feature analytical voxels (no vegetation/decoration stage).
   for(int y=319;y>=-64;y--){
    String state=block(s,lx,y,lz),name=base(state);
    if(top==Integer.MIN_VALUE&&!AIR.contains(name))top=y;
-   if(water==null&&(WET.contains(name)||state.contains("waterlogged=true")))water=y;
+   if(water==null&&NativeSurfaceKind.wet(state)){water=y;wetState=state;}
    // Python site planner has no exposed lava hazard channel; do not pass a
    // hazardous surface off as dry buildable land. Fail closed for this survey.
    if(name.equals("lava"))throw new IllegalArgumentException("exposed native lava above geological substrate at "+(cx*16+lx)+","+(cz*16+lz));
+   if(NativeSurfaceKind.skip(state))continue;
    if(geology(name)){ground=y;groundState=state;break;}
+   throw new IllegalArgumentException("unknown native surface obstruction "+name+" at "+(cx*16+lx)+","+(cz*16+lz));
   }
   if(ground==Integer.MIN_VALUE||top==Integer.MIN_VALUE)throw new IllegalArgumentException("unresolved native geological column "+(cx*16+lx)+","+(cz*16+lz));
   int support=0;
@@ -52,7 +46,7 @@ public final class NativeSeedProfile {
   int q=Math.floorDiv(ground,4);
   String biome=s.biomes().get(((q+16)*4+(lz/4))*4+(lx/4));
   if(biome==null||!biome.matches("minecraft:[a-z0-9_./-]+"))throw new IllegalArgumentException("unqualified native surface biome");
-  return new Column(lx,lz,ground,groundState,top,water,support,biome);
+  return new Column(lx,lz,ground,groundState,top,water,support,biome,wetState);
  }
 
  /** Exact direct surface projection; surface-only digest, never full snapshot identity. */
@@ -62,7 +56,7 @@ public final class NativeSeedProfile {
  private record Kind(String state,String base,boolean geology,boolean wet){}
  private static final ThreadLocal<Map<BlockState,Kind>> KINDS=ThreadLocal.withInitial(IdentityHashMap::new);
  private static Kind kind(BlockState b){
-  return KINDS.get().computeIfAbsent(b,v->{String state=DetachedTerrain.name(v),name=base(state);return new Kind(state,name,geology(name),WET.contains(name)||state.contains("waterlogged=true"));});
+  return KINDS.get().computeIfAbsent(b,v->{String state=DetachedTerrain.name(v),name=base(state);return new Kind(state,name,geology(name),NativeSurfaceKind.wet(state));});
  }
  private static Column directColumn(ProtoChunk p,int lx,int lz,Map<net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome>,String> biomeNames){
   int x0=p.getPos().getMinBlockX(),z0=p.getPos().getMinBlockZ();
@@ -73,21 +67,23 @@ public final class NativeSeedProfile {
   if(top< -64||top>319||p.getBlockState(x0+lx,top,z0+lz).isAir()||
      (top<319&&!p.getBlockState(x0+lx,top+1,z0+lz).isAir()))
    throw new IllegalStateException("unqualified native surface heightmap at "+(x0+lx)+","+(z0+lz));
-  int ground=Integer.MIN_VALUE;String groundState=null;Integer water=null;
+  int ground=Integer.MIN_VALUE;String groundState=null,wetState=null;Integer water=null;
   for(int y=top;y>=-64;y--){
    BlockState b=p.getBlockState(x0+lx,y,z0+lz);
-   if(b.isAir())continue;
    Kind k=kind(b);
-   if(water==null&&k.wet())water=y;
+   if(AIR.contains(k.base()))continue;
+   if(water==null&&k.wet()){water=y;wetState=k.state();}
    if(k.base().equals("lava"))throw new IllegalArgumentException("exposed native lava above geological substrate at "+(x0+lx)+","+(z0+lz));
+   if(NativeSurfaceKind.skip(k.state()))continue;
    if(k.geology()){ground=y;groundState=k.state();break;}
+   throw new IllegalArgumentException("unknown native surface obstruction "+k.base()+" at "+(x0+lx)+","+(z0+lz));
   }
   if(ground==Integer.MIN_VALUE)throw new IllegalArgumentException("unresolved native geological column "+(x0+lx)+","+(z0+lz));
   int support=0;
   for(int y=ground;y>=Math.max(-64,ground-15);y--)if(kind(p.getBlockState(x0+lx,y,z0+lz)).geology())support++;else break;
   var holder=p.getNoiseBiome(Math.floorDiv(x0+lx,4),Math.floorDiv(ground,4),Math.floorDiv(z0+lz,4));
   String biome=biomeNames.computeIfAbsent(holder,h->{String value=h.unwrapKey().orElseThrow().location().toString();if(!value.matches("minecraft:[a-z0-9_./-]+"))throw new IllegalArgumentException("unqualified native biome");return value;});
-  return new Column(lx,lz,ground,groundState,top,water,support,biome);
+  return new Column(lx,lz,ground,groundState,top,water,support,biome,wetState);
  }
  static SurfaceChunk project(ProtoChunk p,AnalyticalTerrainSampler.Identity identity,String stage){
   if(!Set.of(CARVERS_STAGE,SURFACE_STAGE).contains(stage))throw new IllegalArgumentException("unqualified profile stage");
@@ -107,11 +103,11 @@ public final class NativeSeedProfile {
  private static String surfaceDigest(AnalyticalTerrainSampler.Identity identity,int cx,int cz,List<Column> rows,int marks,String stage){
   // All strings native namespaced state/biome alphabet and fixed record order.
   StringBuilder text=new StringBuilder(16384);
-  text.append("wwl-detached-surface-profile/v4\n").append(stage).append('|').append(stage.equals(SURFACE_STAGE)?PreliminaryClimate.POLICY:"stock-native-context").append('|').append(identity.seed()).append('|').append(identity.dimension()).append('|')
+  text.append("wwl-detached-surface-profile/v6\n").append(NativeGround.POLICY).append('|').append(stage).append('|').append(stage.equals(SURFACE_STAGE)?PreliminaryClimate.POLICY:"stock-native-context").append('|').append(identity.seed()).append('|').append(identity.dimension()).append('|')
    .append(identity.engine()).append('|').append(identity.samplerVersion()).append('|').append(identity.settingsDigest()).append('|')
    .append(identity.registryDigest()).append('|').append(identity.boundaryRevisionDigest()).append('|').append(cx).append('|').append(cz).append('|').append(marks).append('\n');
   for(Column c:rows)text.append(c.lx()).append('|').append(c.lz()).append('|').append(c.ground()).append('|').append(c.groundState()).append('|')
-   .append(c.top()).append('|').append(c.water()).append('|').append(c.support()).append('|').append(c.biome()).append('\n');
+   .append(c.top()).append('|').append(c.water()).append('|').append(c.support()).append('|').append(c.biome()).append('|').append(c.wetState()).append('\n');
   return sha(text.toString());
  }
  /** Retained exhaustive projection for designated CI parity only. */
@@ -206,6 +202,7 @@ public final class NativeSeedProfile {
     json.name("column_schema").beginArray();
     for(String name:List.of("local_x","local_z","ground_y","ground_state","highest_non_air_y","water_surface_y_or_null","support_depth_16cap"))json.value(name);
     json.endArray();
+    json.name("surface_wet_state_schema").value("actual topmost known liquid or frozen/aquatic hazard block state, aligned with columns; null if none; only water[level=0] is bridge liquid");
     json.name("surface_biome_schema").value("one native biome ID at geological ground quart per row, aligned in row order");
     json.name("sampled_columns").value(width*length);
     json.name("chunks").beginObject();
@@ -227,6 +224,7 @@ public final class NativeSeedProfile {
        json.value(c.support()).endArray();sampled++;
       }
       json.endArray();
+      json.name("surface_wet_states").beginArray();for(Column c:columns){if(c.wetState()==null)json.nullValue();else json.value(c.wetState());}json.endArray();
       json.name("surface_biomes").beginArray();for(Column c:columns)json.value(c.biome());json.endArray();
       json.endObject();
      }

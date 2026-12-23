@@ -56,6 +56,8 @@ def run(S,proof,parcel):
     if not wr or min(wr)<3 or max(wr)>length-3 or len(wr)>32 or wr!=list(range(min(wr),max(wr)+1)):continue
     deck=set().union(*rows[min(wr):max(wr)+1]);banks=set().union(*rows[:min(wr)],*rows[max(wr)+1:])
     if (deck|banks)&forbidden:continue
+    kind=S.get('wet_kind')
+    if kind is not None and any(kind[(f(v)[1]-sz)*W+f(v)[0]-sx]!=1 for v in deck&wet):continue
     levels=[]
     for u in deck&wet:
      a,b=f(u);levels.append(H[u]+depth[(b-sz)*W+a-sx])

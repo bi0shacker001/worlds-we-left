@@ -69,6 +69,8 @@ def run(S,P):
     if not wetrows or min(wetrows)<3 or max(wetrows)>length-3 or len(wetrows)>32 or wetrows!=list(range(min(wetrows),max(wetrows)+1)):continue
     deck=set().union(*rows[min(wetrows):max(wetrows)+1]);banks=set().union(*rows[:min(wetrows)],*rows[max(wetrows)+1:])
     if (deck|banks)&(forbidden|oldB):continue
+    kind=S.get('wet_kind')
+    if kind is not None and any(kind[(f(v)[1]-sz)*W+f(v)[0]-sx]!=1 for v in deck&wet):continue
     wl=[]
     for v in deck&wet:
      a,b=f(v);wl.append(H[v]+dep[(b-sz)*W+a-sx]-1)
