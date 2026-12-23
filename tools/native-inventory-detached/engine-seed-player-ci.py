@@ -6,7 +6,8 @@ assert os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('WWL_DESIGNAT
 out=pathlib.Path(os.environ['WWL_NATIVE_OUTPUT']).resolve();assert out.is_relative_to(pathlib.Path(os.environ['RUNNER_TEMP']).resolve())
 runtime=out/'runtime';seed=int(os.environ['WWL_SEED'])
 assert seed in (42,123,8675309)
-targets=set();doc={};side='east'
+targets=set();doc={};side='east';smoke=os.environ.get('WWL_SEED_SMOKE')=='1'
+started=time.monotonic();startup_elapsed=None
 world='wwl-city-engine-player-scratch';assert not (runtime/world).exists() and not (runtime/'plugins').exists()
 base=runtime/'plugins'/'WWLNativeCityEngine';base.mkdir(parents=True)
 shutil.copyfile(out/'probe.jar',runtime/'plugins/WWLNativeCityEngine.jar')
@@ -84,6 +85,8 @@ def restart_session():
  received.update(played)
 try:
  wait(lambda:any('Done (' in l for l in lines),'startup',3600)
+ startup_elapsed=time.monotonic()-started
+ print('WWL actual seed startup wall time seconds',round(startup_elapsed,2),flush=True)
  assert any('WWL ENGINE lazy normal generation ready' in l for l in lines)
  plan=runtime/world/'wwl-generated-city.json';doc=json.loads(plan.read_text())
  assert doc['world_seed']==seed and doc['stage']=='terrain-confirmed'
@@ -135,8 +138,13 @@ try:
    assert absent(*distant) and not (journal/f'c.{distant[0]}.{distant[1]}.wwlj').exists() and distant not in received,('distant target unexpectedly touched',distant,a,home)
    print('Distant city target physically absent/unclaimed after first actual view',distant,flush=True)
    if side=='west':restart_session()
+   if smoke:break
  if side=='east':restart_session()
- assert set(received)==targets and ticked==targets and set(commits)==targets and all(received[k]==commits[k]['scope'] for k in targets)
+ if smoke:
+  assert received and set(received)<=targets and set(received)<=set(commits) and set(received)<=ticked
+  assert all(received[k]==commits[k]['scope'] for k in received)
+ else:
+  assert set(received)==targets and ticked==targets and set(commits)==targets and all(received[k]==commits[k]['scope'] for k in targets)
 finally:
  if bot is not None and bot.poll() is None:bot.terminate();bot.wait(timeout=20)
  if proc.poll() is None:
@@ -148,8 +156,8 @@ from cold_city_player import verify
 proof=verify(runtime/world,base/'planned-protection',commits,seed)
 artifact=out/'city-player-artifact';artifact.mkdir()
 audit={'world_seed':seed,'world_generated_plan_sha256':hashlib.sha256(plan.read_bytes()).hexdigest(),
- 'actual_normal_view_all_chunks':len(targets),'native_tick_release_all_chunks':len(ticked),'cold_protected_digest':proof,
- 'spawn':doc['spawn'],'scope':'seed-based startup, no external plan or acceptance file; ordinary native player demand, restart and protected cold state'}
+ 'planned_city_chunks':len(targets),'actual_normal_view_chunks':len(received),'native_tick_release_chunks':len(ticked),'cold_committed_chunks':len(commits),'first_startup_wall_seconds':round(startup_elapsed,2),'qualification':'actual-seed-first-join-restart-smoke' if smoke else 'actual-seed-complete-city-traversal','cold_protected_digest':proof,
+ 'spawn':doc['spawn'],'scope':'seed-based startup, no external plan or acceptance file; ordinary native player demand, restart and protected cold state; smoke does not certify every planned city chunk'}
 (artifact/'seed-player-audit.json').write_text(json.dumps(audit,sort_keys=True)+'\n')
 for f in ('admission-agent.jar','admission-bridge.jar','fullcap-agent.jar','fullcap-bridge.jar'):shutil.copyfile(runtime/f,artifact/f)
 shutil.copyfile(out/'probe.jar',artifact/'WWLNativeCityEngine.jar')

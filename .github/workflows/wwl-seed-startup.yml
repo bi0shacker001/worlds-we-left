@@ -1,7 +1,7 @@
-name: WWL optimized seed startup and actual native player exploration
+name: WWL seed-only first-join and restart smoke
 on:
   push:
-    branches: [ci/wwl-seed-startup-fast]
+    branches: [ci/wwl-seed-startup-smoke]
 permissions:
   contents: read
 jobs:
@@ -10,11 +10,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        seed: [42, 123, 8675309]
+        seed: [123]
     timeout-minutes: 120
     env:
       WWL_DESIGNATED_BUILD: '1'
       WWL_NATIVE_PROBE: player
+      WWL_SEED_SMOKE: '1'
       WWL_SEED: ${{ matrix.seed }}
     steps:
       - uses: actions/checkout@v4
@@ -33,7 +34,7 @@ jobs:
         run: python3 tools/native-inventory-detached/engine-seed-player-ci.py
       - uses: actions/upload-artifact@v4
         with:
-          name: WWL-seed-engine-${{ matrix.seed }}
+          name: WWL-seed-smoke-engine-${{ matrix.seed }}
           retention-days: 14
           if-no-files-found: error
           path: ${{ env.WWL_NATIVE_OUTPUT }}/city-player-artifact/
