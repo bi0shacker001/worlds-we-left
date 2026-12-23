@@ -133,11 +133,15 @@ public final class VirtualConfiguredFeature {
      throw new Rejected("preimage/ownership changed");
     footprint.put(e.getKey(),state(e.getValue().after()));
    }
-   // Whole physical face-connected cap+stem with root in exact native stem.
+   // Exact registered red mushroom cap can contact diagonally under vanilla's
+   // native geometry. This recipe-specific whole-footprint check uses touching
+   // neighbors (26 adjacency), never generalizes to arbitrary floating structures.
    if(!edits.containsKey(origin)||!edits.get(origin).after().is(Blocks.MUSHROOM_STEM))throw new Rejected("missing root");
    Set<Pos> connected=new HashSet<>();ArrayDeque<Pos> queue=new ArrayDeque<>();connected.add(origin);queue.add(origin);
-   int[][] directions={{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
-   while(!queue.isEmpty()){Pos p=queue.remove();for(int[] d:directions){Pos n=new Pos(p.x()+d[0],p.y()+d[1],p.z()+d[2]);if(footprint.containsKey(n)&&connected.add(n))queue.add(n);}}
+   while(!queue.isEmpty()){Pos p=queue.remove();for(int dx=-1;dx<=1;dx++)for(int dy=-1;dy<=1;dy++)for(int dz=-1;dz<=1;dz++){
+    if(dx==0&&dy==0&&dz==0)continue;Pos n=new Pos(p.x()+dx,p.y()+dy,p.z()+dz);
+    if(footprint.containsKey(n)&&connected.add(n))queue.add(n);
+   }}
    if(!connected.equals(footprint.keySet()))throw new Rejected("native complete footprint disconnected");
    Candidate c=new Candidate(ID+"|"+configDigest+"|"+origin,origin,footprint);
    return new Result(Optional.of(c),reads.size(),attempted[0],"accepted",configDigest);
