@@ -46,10 +46,11 @@ jobs:
       - name: Actual seed-derived city with Cycle authority, ordinary player and cold restart
         run: python3 tools/youer-primary-native/city-player.py
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: WWL-Youer-1055-perimeter-verified
+          name: WWL-Youer-1055-perimeter-qualification-evidence
           path: ${{ env.WWL_YOUER_VERIFIED }}/
-          if-no-files-found: error
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

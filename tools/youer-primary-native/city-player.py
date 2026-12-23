@@ -136,12 +136,16 @@ except BaseException:
  raise
 assert n==len(targets) and a==b
 art=r.parent/'city-verified';art.mkdir()
-from cold_perimeter_map import render
-print('WWL actual saved overhead map',render(r/world,targets,seed,art),flush=True)
 (art/'proof.json').write_text(json.dumps({'plan_sha256':hashlib.sha256(plan.read_bytes()).hexdigest(),'first_received':n,'restart_received':m,'before_restart':a,'after_restart':b,'runtime':'public Youer 1055 native player qualification with authoritative perimeter' if perimeter else 'public Youer 1055 bare native player qualification'},sort_keys=True)+'\n')
 shutil.copyfile(r/world/'wwl-generated-city-proof.json',art/'youer-preflight.json')
 shutil.copyfile(plan,art/'city-plan.json')
 shutil.copyfile(r/'mods'/'WWLYouerNativeCity.jar',art/'WWLYouerNativeCity.jar')
 shutil.copyfile(plan,art/'city-plan.json')
+from cold_perimeter_map import render
+try:
+ print('WWL actual saved overhead map',render(r/world,targets,seed,art),flush=True)
+except Exception as exc:
+ (art/'map-error.txt').write_text(str(exc)+'\n')
+ raise
 (art/'SHA256SUMS').write_text(''.join(hashlib.sha256(f.read_bytes()).hexdigest()+'  '+f.name+'\n' for f in sorted(art.iterdir()) if f.is_file()))
 print('WWL YOUER FULL CITY PLAYER AND RESTART PASS' ,n,a,flush=True)
