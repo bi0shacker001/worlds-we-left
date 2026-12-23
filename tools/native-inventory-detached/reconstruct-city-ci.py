@@ -19,9 +19,34 @@ run('emit_confirmed28.py','--profile',P,'--candidate',O/'planned','--out',O/'ful
 run('core_parcels13.py','--proof',O/'planned/proof.json','--grade',O/'planned/grade-proposal.json','--audit',O/'planned/audit.json','--out',O/'parcels')
 run('rebind_emitted13.py','--source',O/'parcels','--layout',O/'full92/layout.json','--grade',O/'full92/grade-field.json','--out',O/'bound-parcels')
 terrain=O/'full92/terrain-road-operations.json';parcels=O/'bound-parcels/parcel-operations.json'
-assert sha(terrain)=='685df016a5f58d0382ead290754ab79914ecdb58ba98324595bfd5df60ecc10b',sha(terrain)
-assert sha(parcels)=='d35c4f0b1466f7f747a274851ab8d3182ad0ab0415dd8afe08b887eba39231d1',sha(parcels)
 d=json.loads(terrain.read_text());b=json.loads(parcels.read_text())
+# Frozen local raw JSON includes nonphysical provenance/list order. Compare
+# independently expanded coordinate/state semantics, not ordering-sensitive arrays.
+def semantics(doc,field):
+ out={}
+ for k,c in doc['chunks'].items():
+  cx,cz=map(int,k.split(','))
+  for a in c.get(field,[]):
+   if field=='grade_columns':
+    x,z,X,Z,y=a
+    for lz in range(z,Z+1):
+     for lx in range(x,X+1):
+      key=(cx*16+lx,cz*16+lz);assert key not in out;out[key]=y
+   else:
+    x,y,z,X,Y,Z,state=a
+    for lz in range(z,Z+1):
+     for ly in range(y,Y+1):
+      for lx in range(x,X+1):
+       key=(cx*16+lx,ly,cz*16+lz)
+       assert key not in out or out[key]==state,('conflicting slot',key)
+       out[key]=state
+ raw=json.dumps(sorted([list(k)+[v] for k,v in out.items()]),separators=(',',':')).encode()
+ return len(out),hashlib.sha256(raw).hexdigest()
+for doc,field,pin in [(d,'grade_columns',(111825,'00b0cd73b24f457833a9eded270b6468f2bfa11348c9931542150be1e670458c')),(d,'operations',(24043,'791860af99122cb223938e110d517a3abd821a355108b5e4dec1cb5dba34b5f5')),(d,'bridge_operations',(72,'225e451420d28c3d258b167710dc980c9f46ce62acd0054efd1dff0622adc0a5')),(b,'operations',(504379,'89e6bd03fe26efd1b8292e7e141f9d508b3db2f6ac29ff9130886df4dee03295'))]:
+ actual=semantics(doc,field);assert actual==pin,(field,actual,pin)
+ print('Exact expanded physical output pin PASS',field,actual)
+assert sha(O/'local/local-candidate.json')=='f582370e0da89a33510287ffe26409c24f587f6b8436ce3407503b7831fda620'
+print('Reconstructed raw plan hashes',sha(terrain),sha(parcels))
 assert d['stage']=='terrain-confirmed' and d['world_seed']==b['world_seed']==8675309
 assert d['plan_digest']==b['source_city_layout_sha256'] and b['audit']['terrain_grade_exact']
 assert b['audit']['buildings']==82 and b['audit']['farms']==10 and b['audit']['no_tile_entities_in_initial_stage']
