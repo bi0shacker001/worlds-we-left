@@ -42,6 +42,33 @@ final class SeedCityBootstrap {
   for(String key:s.getKeys(false)){Object v=s.get(key);m.put(key,v instanceof org.bukkit.configuration.ConfigurationSection child?yaml(child):v);}
   return m;
  }
+ static Map<String,String> waitPlanner(Process process,Path exchange,CycleAuthorityProvider provider,CraftWorld world)throws Exception{
+  Set<Path> seen=new HashSet<>();Map<String,String> proposals=new HashMap<>();
+  long deadline=System.nanoTime()+TimeUnit.MINUTES.toNanos(20);
+  while(process.isAlive()){
+   if(System.nanoTime()>deadline){process.destroyForcibly();throw new IOException("planner timed out");}
+   if(exchange!=null&&Files.isDirectory(exchange))try(var files=Files.list(exchange)){
+    for(Path request:files.filter(v->v.getFileName().toString().matches("[0-9]{4}\\.request\\.json")).sorted().toList()){
+     if(!seen.add(request))continue;
+     String id=request.getFileName().toString().substring(0,4);JsonObject answer=new JsonObject();answer.addProperty("request_id",id);
+     try{
+      var doc=JsonParser.parseString(Files.readString(request)).getAsJsonObject();
+      need(doc.get("schema_version").getAsInt()==1&&doc.get("request_id").getAsString().equals(id)&&doc.get("world_seed").getAsLong()==world.getSeed(),"invalid actual geometry proposal request");
+      var b=doc.getAsJsonArray("geometry_chunk_bounds");need(b.size()==4,"geometry interval");
+      int[] bounds=new int[4];for(int k=0;k<4;k++)bounds[k]=b.get(k).getAsInt();
+      String reply=provider.propose(world,bounds);var snapshot=JsonParser.parseString(reply).getAsJsonObject();
+      need(snapshot.get("authority_status").getAsString().equals("proposed-runtime"),"active mask not allowed before proposal acceptance");
+      proposals.put(snapshot.get("cycle_region_revision_sha256").getAsString(),reply);
+      answer.add("snapshot",snapshot);
+     }catch(Exception ex){answer.addProperty("error",String.valueOf(ex.getMessage()));}
+     Path temp=exchange.resolve(id+".response.tmp");Files.writeString(temp,answer.toString(),StandardOpenOption.CREATE_NEW);
+     Files.move(temp,exchange.resolve(id+".response.json"),StandardCopyOption.ATOMIC_MOVE);
+    }
+   }
+   process.waitFor(100,TimeUnit.MILLISECONDS);
+  }
+  return proposals;
+ }
  static Result prepare(JavaPlugin plugin,CraftWorld world,VirtualTerrainSource source,boolean resume,CycleAuthorityProvider provider)throws Exception{
   Path cache=world.getWorldFolder().toPath().resolve("wwl-generated-city.json");
   if(resume&&Files.isRegularFile(cache,LinkOption.NOFOLLOW_LINKS)){
@@ -64,12 +91,18 @@ final class SeedCityBootstrap {
   var section=c.getConfigurationSection("city.planner");
   Files.writeString(settings,new Gson().toJson(section==null?Map.of():yaml(section)));
   Path authorityFile=scratch.resolve("cycle-active-snapshot.json");
-  if(provider!=null)try(var lease=Objects.requireNonNull(provider.acquire(world))){
+  boolean automatic=provider!=null&&!resume&&!c.getBoolean("city.explicit-cycle-region",false);
+  int margin=automatic?((provider.paddingBlocks(world)+15)/16)*16+64:0;
+  if(provider!=null&&!automatic)try(var lease=Objects.requireNonNull(provider.acquire(world))){
    Files.writeString(authorityFile,lease.activeSnapshotJson(),StandardOpenOption.CREATE_NEW);
   }
   int cx=c.getInt("city.site-center-x",0),cz=c.getInt("city.site-center-z",0);
   int width=c.getInt("city.survey-width",1024),depth=c.getInt("city.survey-depth",1024);
   int attempts=c.getInt("city.site-attempts",4);
+  if(automatic){
+   int cw=section==null?500:section.getInt("width",500),ch=section==null?750:section.getInt("length",750);
+   width=Math.max(width,((cw+margin*2+15)/16)*16);depth=Math.max(depth,((ch+margin*2+15)/16)*16);
+  }
   need(width>=640&&width<=1536&&depth>=640&&depth<=1536&&width%16==0&&depth%16==0&&(long)width*depth<=2_000_000L&&attempts>=1&&attempts<=12,"bounded city survey settings");
   var candidates=new ArrayList<int[]>();candidates.add(new int[]{cx,cz});
   var rng=new SplittableRandom(world.getSeed()^0x57574c5f63697479L);
@@ -106,7 +139,7 @@ final class SeedCityBootstrap {
    int[] pt=candidates.get(i);int x0=Math.floorDiv(pt[0]-width/2,16)*16,z0=Math.floorDiv(pt[1]-depth/2,16)*16;
    var full=new Survey(x0,x0+width-1,z0,z0+depth-1);
    var windows=new ArrayList<Survey>();
-   if(preliminary)try{
+   if(preliminary&&!automatic)try{
     var ranked=NativeSeedScout.rank(source,full.minX,full.maxX,full.minZ,full.maxZ,cityWidth+128,cityLength+128,ring,64,128,1).ranked();
     for(var r:ranked){var focus=new Survey(r.minX(),r.maxX(),r.minZ(),r.maxZ());if(!focus.equals(full)&&!windows.contains(focus))windows.add(focus);}
    }catch(RuntimeException ex){plugin.getLogger().warning("WWL seed focus scout unavailable: "+ex.getMessage());}
@@ -125,10 +158,12 @@ final class SeedCityBootstrap {
     plugin.getLogger().info("WWL seed virtual survey seconds="+(System.nanoTime()-start)/1e9);
     start=System.nanoTime();
     var command=new ArrayList<>(List.of("python3","-B",planner.resolve("seed_city_runtime.py").toString(),"--profile",survey.toString(),"--out",output.toString(),"--settings",settings.toString()));
-    if(provider!=null){command.add("--active-cycle-snapshot");command.add(authorityFile.toString());}
+    if(provider!=null&&!automatic){command.add("--active-cycle-snapshot");command.add(authorityFile.toString());}
+    Path exchange=automatic?output.resolve("cycle-proposal-exchange"):null;
+    if(automatic){command.add("--cycle-proposal-exchange");command.add(exchange.toString());command.add("--cycle-survey-margin");command.add(Integer.toString(margin));}
     var process=new ProcessBuilder(command)
        .redirectErrorStream(true).redirectOutput(scratch.resolve("planner-"+attempt+".log").toFile()).start();
-    if(!process.waitFor(20,TimeUnit.MINUTES)){process.destroyForcibly();throw new IOException("planner timed out");}
+    var proposals=waitPlanner(process,exchange,provider,world);
     if(process.exitValue()!=0){
      Path log=scratch.resolve("planner-"+attempt+".log");
      var lines=Files.readAllLines(log);
@@ -137,7 +172,12 @@ final class SeedCityBootstrap {
     }
     Path planFile=output.resolve("city-plan.json");var generated=result(planFile,world.getSeed());planned=true;
     need((provider!=null)==(generated.plan.cycleAuthorityBinding!=null),"Cycle perimeter missing or unexpected");
-    if(provider!=null)try(var lease=Objects.requireNonNull(provider.acquire(world))){generated.plan.verifyActiveCycle(lease.activeSnapshotJson());}
+    if(provider!=null&&!automatic)try(var lease=Objects.requireNonNull(provider.acquire(world))){generated.plan.verifyActiveCycle(lease.activeSnapshotJson());}
+    String proposalDigest=null;
+    if(automatic){
+     proposalDigest=generated.plan.cycleAuthorityBinding.get("cycle_region_revision_sha256").getAsString();
+     generated.plan.verifyCycleSnapshot(Objects.requireNonNull(proposals.get(proposalDigest),"same-run Cycle proposal missing"),"proposed-runtime");
+    }
     plugin.getLogger().info("WWL seed regional planner seconds="+(System.nanoTime()-start)/1e9);
     start=System.nanoTime();
     // Resolve terrain and structure in memory, including all lateral support.
@@ -154,6 +194,7 @@ final class SeedCityBootstrap {
     var spawnEntry=generated.plan.resolve(source,new NativeCityPlan.Key(generated.x>>4,generated.z>>4));
     var blocks=spawnEntry.output().blocks();int lx=generated.x&15,lz=generated.z&15;
     need(NativeCityPlan.air(blocks.get(NativeCityPlan.idx(lx,generated.y,lz)))&&NativeCityPlan.air(blocks.get(NativeCityPlan.idx(lx,generated.y+1,lz)))&&NativeCityPlan.solid(blocks.get(NativeCityPlan.idx(lx,generated.y-1,lz))),"spawn clearance/support failed");
+    if(automatic)generated.plan.verifyActiveCycle(provider.adopt(world,proposalDigest));
     try(var lease=provider==null?null:Objects.requireNonNull(provider.acquire(world))){
      if(lease!=null)generated.plan.verifyActiveCycle(lease.activeSnapshotJson());
      Path temp=Files.createTempFile(cache.getParent(),"wwl-city-", ".json");

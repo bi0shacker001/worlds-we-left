@@ -101,3 +101,15 @@ or flow, and remove only original postprocess positions exactly superseded by
 pier solid placement. No generic native-fluid write is authorized. Hosted
 build and unit test are compile/synthetic validation; not actual city map
 or player qualification. This new branch changes no deployed packages.
+
+Normal automatic Cycle mode uses the same private same-run geometry-envelope
+request/reply protocol as Youer: the service's own configured padding is used
+only to budget survey coverage, actual protected ownership comes from its
+planning-only proposal, and after complete successful virtual geometry/native
+preflight the provider adopts its own proposal durably. Native writes still
+require active-runtime exact snapshot lease. Rejected candidate attempts do
+not persist protected regions. Explicit pre-owned rectangle is only test/
+operator override. Paper still lacks the actual provider; source contract is
+ready but no active Paper Cycle runtime is claimed. Wall planning now handles
+small local support deficits via exact retaining foundations or grade-state
+local detours and verifies true enclosure of roads and parcels.

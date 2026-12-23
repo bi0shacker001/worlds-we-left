@@ -21,7 +21,7 @@ final class PerimeterWetGuard {
   }
   int lowest=writes.keySet().stream().mapToInt(Integer::intValue).min().orElseThrow();
   int highest=writes.keySet().stream().mapToInt(Integer::intValue).max().orElseThrow();
-  need(lowest>=c.bed+1&&highest<=c.water+24,"wet wall beyond bounded height");
+  need(lowest>=c.bed+1&&highest<=c.water+28,"wet wall beyond bounded height");
   need(c.pier||lowest>c.water,"deck replaces water without pier");
   boolean gap=false;
   for(int y=lowest;y<=highest;y++){

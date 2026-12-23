@@ -81,4 +81,14 @@ class BranchingTrailContract(unittest.TestCase):
             self.assertEqual(route['actual_biome'],'minecraft:forest')
             self.assertTrue(all((x//16,z//16) not in mask for x,z in route['exact_boundary_next_row']))
         self.assertGreaterEqual(abs(T['routes'][0]['terminal'][0]-T['routes'][1]['terminal'][0]),48)
+
+class ProposalContract(unittest.TestCase):
+    def test_no_proposal_as_active_write_authority(self):
+        a=authority();a['authority_status']='proposed-runtime'
+        r={'world_seed':1,'cycle_region_revision_sha256':revision(a),'fixed_grade_columns':[[-1,0,70]],
+           'wall_operations':{'-1,0':{}},'gate_approach_operations':{},'trail_operations':{},'trail_routes':[]}
+        with self.assertRaises(ValueError):confirm(r,{'columns':[[-1,0,70]]},a)
+        self.assertIn('durable adoption',confirm(r,{'columns':[[-1,0,70]]},a,allow_proposal=True)['stage'])
+        a['authority_status']='active-runtime'
+        self.assertIn('terrain-confirmed',confirm(r,{'columns':[[-1,0,70]]},a)['stage'])
 if __name__=='__main__':unittest.main()

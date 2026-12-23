@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pure reusable wall geometry tests; no loader/native builds."""
 import unittest
-from perimeter_wall15 import envelope,contour,cyclic_grade,bounds_for
+from perimeter_wall15 import envelope,contour,cyclic_grade,bounds_for,contains_occupied,repair_grade_cycle
 from wall_emit15 import pairpath
 class Wall(unittest.TestCase):
  def test_closed_nonrectangular_seeded_sites(self):
@@ -30,4 +30,18 @@ class Wall(unittest.TestCase):
   self.assertIsNone(bounds_for((0,0),G,N,{(2,2)}))
   N[0,0]=(50,'minecraft:sand',62,62,8)
   self.assertEqual(bounds_for((0,0),G,N,set()),(74,83,True))
+ def test_local_deck_reroute_preserves_city(self):
+  line=contour({(0,0),(1,0),(0,1),(1,1)},8)
+  occupied={(6,6),(8,8),(10,10)}
+  def limit(q):
+   x,z=q
+   if not -4<=x<=20 or not -4<=z<=20:return None
+   if q in occupied:return None
+   if q==(0,8):return (62,65,False)
+   return (70,74,False)
+  self.assertIsNone(cyclic_grade(line,{q:limit(q) for q in line}))
+  repaired,count=repair_grade_cycle(line,limit,occupied)
+  self.assertGreater(count,0)
+  self.assertIsNotNone(cyclic_grade(repaired,{q:limit(q) for q in repaired}))
+  self.assertTrue(contains_occupied(repaired,occupied))
 if __name__=='__main__':unittest.main()
