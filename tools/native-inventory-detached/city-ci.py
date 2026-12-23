@@ -10,7 +10,7 @@ plugins=runtime/'plugins';plugins.mkdir();shutil.copyfile(out/'probe.jar',plugin
 (runtime/'eula.txt').write_text('eula=true\n')
 (runtime/'server.properties').write_text(f'level-name=wwl-city-public-scratch\nlevel-seed={seed}\nserver-ip=127.0.0.1\nserver-port=25591\ngenerate-structures=false\nallow-nether=false\nview-distance=3\nsimulation-distance=3\nenable-rcon=false\nmax-tick-time=-1\nonline-mode=true\n')
 (runtime/'bukkit.yml').write_text('settings:\n  allow-end: false\nworlds:\n  wwl-city-public-scratch:\n    generator: WWLNativeCityProbe:native-city\n')
-proc=subprocess.Popen(['java','-Xms1G','-Xmx5G','-XX:ActiveProcessorCount=2','-Dwwl.city.public-scratch=true','-Dwwl.virtual.registry.sha256=063653af24cad54635f980cd3c3584626d7d0d41728363dd33f6a4683a41915d','-jar','paper.jar','nogui'],cwd=runtime,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
+proc=subprocess.Popen(['java','-Xms1G','-Xmx5G','-XX:ActiveProcessorCount=2','-Dwwl.city.public-scratch=true','-Dwwl.virtual.registry.sha256=063653af24cad54635f980cd3c3584626d7d0d41728363dd33f6a4683a41915d','-javaagent:fullcap-agent.jar','-jar','paper.jar','nogui'],cwd=runtime,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
 lines=[];expected={}
 def reader():
  for line in proc.stdout:
@@ -20,7 +20,7 @@ def reader():
    x,z,sha,at,total=m.groups();k=(int(x),int(z))
    assert k in targets and k not in expected;expected[k]=sha
    if int(at)%32==0 or int(at)==int(total):print(line.rstrip(),flush=True)
-  elif any(s in line for s in ('WWL CITY QUALIFIED','WWL CITY VIRTUAL REFUSAL','WWL CITY VIRTUAL PROGRESS','WWL CITY SUPPORT','WWL CITY FAIL','WWL CITY MAP COMPLETE','WWL CITY FULL COMPLETE','WWL CITY BASELINE','Done (','ERROR','Exception','Caused by','Saved the game','Stopping server')):print(line.rstrip(),flush=True)
+  elif any(s in line for s in ('WWL CITY QUALIFIED','WWL CITY VIRTUAL REFUSAL','WWL CITY VIRTUAL PROGRESS','WWL CITY SUPPORT','WWL CITY OFFLINE FULL ONLY','WWL CITY FULL DIFF','WWL CITY FAIL','WWL CITY MAP COMPLETE','WWL CITY FULL COMPLETE','WWL CITY BASELINE','Done (','ERROR','Exception','Caused by','Saved the game','Stopping server')):print(line.rstrip(),flush=True)
 threading.Thread(target=reader,daemon=True).start()
 def wait(s,secs):
  end=time.monotonic()+secs

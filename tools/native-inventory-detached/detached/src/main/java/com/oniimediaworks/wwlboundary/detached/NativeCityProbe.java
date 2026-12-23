@@ -6,6 +6,8 @@ import org.bukkit.generator.*;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.event.*;
 import org.bukkit.event.player.PlayerLoginEvent;
+import org.bukkit.event.world.WorldInitEvent;
+import wwl.fullcap.FullCapBridge;
 import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.craftbukkit.generator.*;
 import net.minecraft.world.level.chunk.ProtoChunk;
@@ -30,7 +32,15 @@ public final class NativeCityProbe extends JavaPlugin implements Listener {
  volatile boolean qualified=false,failed=false;
  boolean busy=false;
  static void need(boolean b,String m){if(!b)throw new IllegalStateException(m);}
- @Override public void onEnable(){getServer().getPluginManager().registerEvents(this,this);}
+ @Override public void onEnable(){
+  try{Class.forName("ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder",true,getServer().getClass().getClassLoader());}catch(ClassNotFoundException ex){throw new IllegalStateException(ex);}
+  need(FullCapBridge.hookActive(),"exact offline FULL-only cap unavailable");getServer().getPluginManager().registerEvents(this,this);
+ }
+ @EventHandler public void init(WorldInitEvent e){if(e.getWorld().getName().equals(NAME)){
+  var w=(CraftWorld)e.getWorld();need(plan!=null&&w.getSeed()==plan.seed&&w.getLoadedChunks().length==0,"virgin capped scratch");
+  FullCapBridge.arm(w.getHandle(),k->plan.slices.containsKey(new NativeCityPlan.Key((int)k,(int)(k>>>32))),k->false);
+  getLogger().info("WWL CITY OFFLINE FULL ONLY scope bound; no managed ticking prior to cold map");
+ }}
  @Override public void onDisable(){worker.shutdownNow();}
  @EventHandler public void login(PlayerLoginEvent e){e.disallow(PlayerLoginEvent.Result.KICK_OTHER,"Offline public exact city acceptance only");}
  @Override public ChunkGenerator getDefaultWorldGenerator(String name,String id){
@@ -138,7 +148,8 @@ public final class NativeCityProbe extends JavaPlugin implements Listener {
     need(error==null&&chunk!=null&&carvers.contains(k),"city FULL callback missing exact carvers "+k+" "+error);
     var full=w.getHandle().getChunkSource().moonrise$getFullChunkIfLoaded(k.x(),k.z());
     need(full!=null,"FULL missing "+k);String actual=DirectVirtualEmission.fullDigest(full);
-    need(actual.equals(expected.get(k)),"FULL native semantic differs "+k);
+    if(!actual.equals(expected.get(k))){diagnose(w,k,full,actual);throw new IllegalStateException("FULL native semantic differs "+k);}
+    var holder=w.getHandle().moonrise$getChunkTaskScheduler().chunkHolderManager.getChunkHolder(k.x(),k.z());need(holder!=null&&!holder.isTickingReady()&&!holder.isEntityTickingReady(),"offline managed chunk ticked");
     need(w.addPluginChunkTicket(k.x(),k.z(),this),"retain FULL ticket failed");
     retained.add(k);
     if(retained.size()>16){var old=retained.remove();w.removePluginChunkTicket(old.x(),old.z(),this);}
@@ -146,6 +157,16 @@ public final class NativeCityProbe extends JavaPlugin implements Listener {
     next(w,order,i+1,retained);
    }catch(Exception|LinkageError ex){failed=true;getLogger().log(java.util.logging.Level.SEVERE,"WWL CITY FAIL full "+k,ex);}
   }));
+ }
+ void diagnose(CraftWorld w,NativeCityPlan.Key k,net.minecraft.world.level.chunk.LevelChunk full,String actual){
+  var e=plan.resolve(source,k);var expectedState=e.output();Map<String,Integer> transitions=new TreeMap<>();int changed=0,biomes=0;
+  for(int y=-64;y<320;y++)for(int z=0;z<16;z++)for(int x=0;x<16;x++){
+   String a=expectedState.blocks().get(NativeCityPlan.idx(x,y,z)),b=org.bukkit.craftbukkit.block.data.CraftBlockData.fromData(full.getBlockState(k.x()*16+x,y,k.z()*16+z)).getAsString();
+   if(a.equals(b))continue;changed++;transitions.merge(a+" => "+b,1,Integer::sum);
+   if(changed<=25)getLogger().warning("WWL CITY FULL DIFF "+(k.x()*16+x)+","+y+","+(k.z()*16+z)+" "+a+" => "+b);
+  }
+  for(int q=-16;q<=79;q++)for(int z=0;z<4;z++)for(int x=0;x<4;x++)if(!expectedState.biomes().get(((q+16)*4+z)*4+x).equals(full.getNoiseBiome(k.x()*4+x,q,k.z()*4+z).unwrapKey().orElseThrow().location().toString()))biomes++;
+  getLogger().warning("WWL CITY FULL DIFF SUMMARY "+k+" expected="+expected.get(k)+" actual="+actual+" changed="+changed+" biomes="+biomes+" transitions="+transitions+" nativePostprocessDone="+full.moonrise$isPostProcessingDone()+" remainingMarks="+Arrays.stream(full.getPostProcessing()).filter(Objects::nonNull).mapToInt(List::size).sum()+" blockTicks="+full.getBlockTicks().count()+" fluidTicks="+full.getFluidTicks().count());
  }
  void nextContext(CraftWorld w,List<NativeCityPlan.Key> order,int i,ArrayDeque<NativeCityPlan.Key> retained){
   if(failed)return;

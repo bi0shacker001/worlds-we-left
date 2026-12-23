@@ -39,6 +39,13 @@ jobs:
       - name: Native actual terrain-first surface city and independent cold map
         run: python3 tools/native-inventory-detached/city-ci.py
       - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: WWL-public-full92-native-virtual-qualification-only
+          retention-days: 14
+          if-no-files-found: ignore
+          path: ${{ env.WWL_NATIVE_OUTPUT }}/runtime/native-city-preflight.json
+      - uses: actions/upload-artifact@v4
         with:
           name: WWL-public-native-full92-surface-city
           retention-days: 14
