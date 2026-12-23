@@ -31,7 +31,7 @@ def write(p,d):p.write_bytes(canonical(d))
 def attempt(S,site,C,O):
  O.mkdir(exist_ok=False);site={**site,**{k:C[k] for k in ('width','length','rural_depth','program')}}
  g=graph(S,site,C['width'],C['length'],C['rural_depth']);write(O/'graph.json',g)
- r={'plots':[],'road_columns':g['road_columns'],'stair_reservations':g['stair_reservations'],'bridge':{'deck_columns':[],'deck_y':63,'piles':[],'water_columns_beneath_deck':0}}
+ r={'plots':[],'road_columns':g['road_columns'],'stair_reservations':g['stair_reservations'],'bridge':{'deck_columns':[],'bank_endpoints':[],'deck_y':63,'piles':[],'water_columns_beneath_deck':0}}
  pre=civic(S,{'site':site,'plots':[]},r);write(O/'civic.json',pre)
  if not pre['plaza']:raise ValueError('no reserved central civic square')
  m=pack(S,{**g,'road_columns':pre['road_columns'],'reserved_plaza':pre['plaza']});write(O/'main.json',m)
