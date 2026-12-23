@@ -132,6 +132,19 @@ def contains_occupied(line,occupied):
   if not (bisect.bisect_right(crossings,x)%2):return False
  return True
 
+def retaining_solution(line,limits,expanded_limit,occupied,maxgap,maxcount):
+ # Exact required local foundation increment, not a blanket raised wall.
+ if not contains_occupied(line,occupied):return None,limits,{}
+ required,deficits=grade_deficits(line,limits)
+ if not deficits or len(deficits)>maxcount or any(gap>maxgap for _,q,gap in deficits):return None,limits,{}
+ ext={}
+ for i,q,gap in deficits:
+  expanded=expanded_limit(q,gap)
+  if expanded is None or expanded[1]<required[i]:return None,limits,{}
+  ext[q]=gap
+ exact={q:expanded_limit(q,ext.get(q,0)) for q in line}
+ return cyclic_grade(line,exact),exact,ext
+
 def repair_grade_cycle(line,limit,occupied,max_repairs=12):
  # Local grade-state A* replaces a narrow region of a closed loop only if
  # the actual supported deck heights transition <=1 per adjacent station.
@@ -220,16 +233,7 @@ def run(layout,grade,profile,out,bridge_reservations=None):
   lim={q:grade_limit(q) for q in line0};bad0=[q for q,v in lim.items() if v is None];h0=cyclic_grade(line0,lim) if not bad0 else None
   grade_repairs=0;extension0={}
   def retaining(L0,limits0,maxgap,maxcount):
-   if not contains_occupied(L0,occupied):return None,limits0,{}
-   required,deficits0=grade_deficits(L0,limits0)
-   if not deficits0 or len(deficits0)>maxcount or any(gap>maxgap for _,q,gap in deficits0):return None,limits0,{}
-   ext={}
-   for i,q,gap in deficits0:
-    expanded=bounds_for(q,G,N,blocked,21+gap)
-    if expanded is None or expanded[1]<required[i]:return None,limits0,{}
-    ext[q]=gap
-   exact={q:bounds_for(q,G,N,blocked,21+ext.get(q,0)) for q in L0}
-   return cyclic_grade(L0,exact),exact,ext
+   return retaining_solution(L0,limits0,lambda q,gap:bounds_for(q,G,N,blocked,21+gap),occupied,maxgap,maxcount)
   # A few one/two-block local foundations are less disruptive than
   # moving the whole wall. Keep actual ground and grade continuity.
   if h0 is None and not bad0:

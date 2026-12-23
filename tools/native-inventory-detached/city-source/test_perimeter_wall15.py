@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pure reusable wall geometry tests; no loader/native builds."""
 import unittest
-from perimeter_wall15 import envelope,contour,cyclic_grade,bounds_for,contains_occupied,repair_grade_cycle
+from perimeter_wall15 import envelope,contour,cyclic_grade,bounds_for,contains_occupied,repair_grade_cycle,retaining_solution
 from wall_emit15 import pairpath
 class Wall(unittest.TestCase):
  def test_closed_nonrectangular_seeded_sites(self):
@@ -44,4 +44,15 @@ class Wall(unittest.TestCase):
   self.assertGreater(count,0)
   self.assertIsNotNone(cyclic_grade(repaired,{q:limit(q) for q in repaired}))
   self.assertTrue(contains_occupied(repaired,occupied))
+ def test_exact_two_block_retaining_fix(self):
+  line=contour({(0,0),(1,0),(0,1),(1,1)},8)
+  low=(0,8);occupied={(7,7)}
+  limits={q:(62,67,False) if q==low else (70,74,False) for q in line}
+  self.assertIsNone(cyclic_grade(line,limits))
+  def expanded(q,gap):
+   a,b,c=limits[q];return a,b+gap,c
+  h,exact,ext=retaining_solution(line,limits,expanded,occupied,2,8)
+  self.assertEqual(ext,{low:2});self.assertIsNotNone(h)
+  self.assertEqual(exact[low][1],69)
+  self.assertTrue(all(abs(a-b)<=1 for a,b in zip(h,h[1:]+h[:1])))
 if __name__=='__main__':unittest.main()
