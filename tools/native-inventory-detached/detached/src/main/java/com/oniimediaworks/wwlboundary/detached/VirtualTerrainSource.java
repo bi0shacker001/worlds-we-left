@@ -5,6 +5,7 @@ import com.oniimediaworks.wwlboundary.AnalyticalTerrainSampler.*;
 import java.io.*;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.security.DigestOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 
