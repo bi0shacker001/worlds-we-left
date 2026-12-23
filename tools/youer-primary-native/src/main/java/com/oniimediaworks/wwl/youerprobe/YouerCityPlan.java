@@ -18,11 +18,24 @@ final class YouerCityPlan {
  record Op(int x0,int y0,int z0,int x1,int y1,int z1,String state){}
  record Slice(int[] grade,List<Op> structure,List<Op> ecology,List<Op> bridge){}
  record Support(int x,int z,int bottom,int top,boolean anchored){}
- record Entry(YouerDetachedTerrain.Snapshot nativePreimage,YouerDetachedTerrain.Snapshot terrain,YouerDetachedTerrain.Snapshot structure,YouerDetachedTerrain.Snapshot output,String pin,List<Support> support){}
+ record Entry(YouerDetachedTerrain.Snapshot nativePreimage,YouerDetachedTerrain.Snapshot terrain,YouerDetachedTerrain.Snapshot structure,YouerDetachedTerrain.Snapshot output,String pin,List<Support> support,BitSet protectedCells){}
  final long seed;
  final String digest;
  final Map<Key,Slice> slices;
  final int maxCutFill;
+ static String semanticDigest(int x,int z,YouerDetachedTerrain.Snapshot snapshot){
+  return digest(x,z,snapshot,null);
+ }
+ static String protectedDigest(int x,int z,Entry e){return digest(x,z,e.output,e.protectedCells);}
+ private static String digest(int x,int z,YouerDetachedTerrain.Snapshot snapshot,BitSet only){
+  try{
+   var h=java.security.MessageDigest.getInstance("SHA-256");var d=new java.io.DataOutputStream(new java.security.DigestOutputStream(java.io.OutputStream.nullOutputStream(),h));
+   d.writeInt(x);d.writeInt(z);
+   for(int i=0;i<snapshot.blocks().size();i++)if(only==null||only.get(i)){if(only!=null)d.writeInt(i);put(d,snapshot.blocks().get(i));}
+   for(String v:snapshot.biomes())put(d,v);d.flush();return HexFormat.of().formatHex(h.digest());
+  }catch(Exception ex){throw new IllegalStateException(ex);}
+ }
+ private static void put(java.io.DataOutputStream d,String s)throws java.io.IOException{byte[] b=s.getBytes(StandardCharsets.UTF_8);d.writeInt(b.length);d.write(b);}
  static void need(boolean ok,String why){if(!ok)throw new IllegalArgumentException(why);}
  static int integer(JsonElement e){String s=e.getAsString();need(s.matches("-?[0-9]+"),"integer required");return Integer.parseInt(s);}
  static int idx(int x,int y,int z){return (y+64)*256+z*16+x;}
@@ -30,7 +43,9 @@ final class YouerCityPlan {
  private static final Map<String,Boolean> SOLID=new java.util.concurrent.ConcurrentHashMap<>();
  static boolean solid(String s){return SOLID.computeIfAbsent(s,k->decode(k).isSolid());}
  static boolean fluid(String s){return s.startsWith("minecraft:water")||s.startsWith("minecraft:lava")||s.contains("waterlogged=true");}
- static BlockState decode(String s){
+ private static final Map<String,BlockState> PALETTE=new java.util.concurrent.ConcurrentHashMap<>();
+ static BlockState decode(String s){return PALETTE.computeIfAbsent(s,YouerCityPlan::parse);}
+ static BlockState parse(String s){
   try{return BlockStateParser.parseForBlock(BuiltInRegistries.BLOCK.asLookup(),s,false).blockState();}
   catch(com.mojang.brigadier.exceptions.CommandSyntaxException e){throw new IllegalArgumentException("invalid native block state "+s,e);}
  }
@@ -138,7 +153,15 @@ final class YouerCityPlan {
   for(var op:slice.ecology)apply(op,list,old,marks,mask);
   var finalSlice=blocks(old,list,mask);
   String pin=RegistryFingerprint.sha((digest+":"+e.digest()+":"+k).getBytes(StandardCharsets.UTF_8));
-  return new Entry(old,terrain,structure,finalSlice,pin,List.copyOf(supports));
+  BitSet protectedCells=new BitSet(98304);
+  for(int i=0;i<list.size();i++)if(!old.blocks().get(i).equals(list.get(i)))protectedCells.set(i);
+  for(var c:supports){
+   int x=Math.floorMod(c.x,16),z=Math.floorMod(c.z,16);
+   for(int y=Math.max(c.bottom,c.top-2);y<=Math.min(319,c.top+2);y++)protectedCells.set(idx(x,y,z));
+  }
+  for(var ops:List.of(slice.structure,slice.ecology,slice.bridge))for(var op:ops)
+   for(int y=op.y0;y<=op.y1;y++)for(int z=op.z0;z<=op.z1;z++)for(int x=op.x0;x<=op.x1;x++)protectedCells.set(idx(x,y,z));
+  return new Entry(old,terrain,structure,finalSlice,pin,List.copyOf(supports),protectedCells);
  }
  static long columnKey(int x,int z){return ((long)x<<32)|(z&0xffffffffL);}
  static String verifySupport(Collection<Support> support,YouerTerrainSource source){

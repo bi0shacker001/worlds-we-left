@@ -1,0 +1,99 @@
+"""Public hosted Youer full-city player visit with an independent stopped-world audit."""
+import collections,hashlib,json,os,pathlib,re,shutil,subprocess,sys,threading,time
+assert os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('WWL_DESIGNATED_BUILD')=='1'
+r=pathlib.Path(os.environ['WWL_YOUER_PRIMARY_RUNTIME']).resolve()
+assert r.is_relative_to(pathlib.Path(os.environ['RUNNER_TEMP']).resolve())
+plan=pathlib.Path(os.environ['WWL_CITY_PLAN']).resolve()
+doc=json.loads(plan.read_text());seed=doc['world_seed'];assert seed==8675309
+targets={tuple(map(int,k.split(','))) for k in doc['chunks']};assert len(targets)==905
+world='wwl-youer-city-public-scratch'
+assert not (r/world).exists()
+(r/'server.properties').write_text(f'level-name={world}\nlevel-seed={seed}\nserver-ip=127.0.0.1\nserver-port=25593\ngenerate-structures=false\nallow-nether=false\nview-distance=4\nsimulation-distance=3\nenable-rcon=false\nmax-tick-time=-1\nonline-mode=false\nenforce-secure-profile=false\nallow-flight=true\nspawn-protection=0\nlevel-type=minecraft:normal\n')
+(r/'bukkit.yml').write_text('settings:\n  allow-end: false\n')
+client=r.parent/'client';client.mkdir();shutil.copyfile(pathlib.Path(__file__).with_name('bot.cjs'),client/'bot.cjs')
+subprocess.run(['npm','install','--ignore-scripts','--no-audit','--no-fund','--save-exact','minecraft-protocol@1.54.0'],cwd=client,check=True)
+def absent(k):
+ x,z=k;p=r/world/'region'/f'r.{x//32}.{z//32}.mca'
+ if not p.exists():return True
+ with p.open('rb') as f:f.seek((x%32+32*(z%32))*4);return f.read(4)==bytes(4)
+def visit(restart):
+ proc=subprocess.Popen(['java','-Xms1G','-Xmx6G','-XX:ActiveProcessorCount=3','-Dterminal.jline=false','-Dterminal.ansi=false',
+   f'-Dwwl.youer.plan={plan}',f'-Dwwl.youer.world-root={r/world}','-jar','youer.jar','nogui'],cwd=r,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
+ lines=[];botlogs=[];received=set();fail=[];bot=None
+ def reader():
+  for l in proc.stdout:
+   lines.append(l)
+   if 'WWL YOUER CITY FAIL' in l or 'Failed to start the minecraft server' in l or 'Exception generating new chunk' in l:fail.append(l)
+   if any(v in l for v in ('WWL YOUER','Exception','Caused by','ERROR','Done (','Stopping server','Saved the game','WWLCIProbe joined','logged in with entity id')):print(l.strip(),flush=True)
+ def clientreader(b):
+  for l in b.stdout:
+   botlogs.append(l)
+   if 'BOT_CHUNK ' in l:
+    _,x,z=l.strip().split();received.add((int(x),int(z)))
+   else:print(l.strip(),flush=True)
+ def wait(pred,msg,timeout=180):
+  end=time.monotonic()+timeout
+  while time.monotonic()<end and proc.poll() is None and not fail:
+   if pred():return
+   if bot is not None and bot.poll() is not None:break
+   time.sleep(.2)
+  print('Server diagnostics',''.join(lines[-40:]),''.join(botlogs[-12:]),flush=True)
+  raise RuntimeError(msg+' received='+str(len(received&targets))+' fail='+str(fail[:4]))
+ def cmd(s):proc.stdin.write(s+'\n');proc.stdin.flush()
+ def seen(s):return any(s in l for l in lines)
+ try:
+  wait(lambda:seen('Done ('),'server startup',1800)
+  assert seen('3b807bbe') and seen('WWL YOUER CITY READY 905')
+  if not restart:assert seen('WWL YOUER CITY PLAZA')
+  for rule in ('randomTickSpeed 0','doWeatherCycle false','doDaylightCycle false','doMobSpawning false','spectatorsGenerateChunks true'):cmd('gamerule '+rule)
+  sx,sy,sz=doc['spawn'];home=sx//16,sz//16
+  bot=subprocess.Popen(['node','bot.cjs'],cwd=client,env=dict(os.environ,WWL_BOT_SECONDS='4000'),stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
+  threading.Thread(target=clientreader,args=(bot,),daemon=True).start()
+  wait(lambda:any('BOT_PLAY' in l for l in botlogs),'ordinary player join')
+  cmd('gamemode spectator WWLCIProbe')
+  wait(lambda:home in received,'first join plaza')
+  if restart:
+   assert not seen('WWL YOUER CITY APPLIED')
+  else:
+   far=max(targets,key=lambda k:abs(k[0]-home[0])+abs(k[1]-home[1]))
+   assert far not in received and absent(far)
+   print('WWL ordinary first join',home,'far slot absent',far,flush=True)
+   xmin=min(x for x,z in targets);xmax=max(x for x,z in targets);zmin=min(z for x,z in targets);zmax=max(z for x,z in targets)
+   anchors=[(x,z) for z in range(zmin,zmax+1) for x in range(xmin,xmax+1)]
+   around={a:{(a[0]+dx,a[1]+dz) for dx in range(-3,4) for dz in range(-3,4) if dx*dx+dz*dz<=12}&targets for a in anchors}
+   while targets-received:
+    todo=targets-received
+    a=max(anchors,key=lambda k:len(around[k]&todo));want=around[a];assert want&todo
+    cmd(f'tp WWLCIProbe {a[0]*16+8.5} 200 {a[1]*16+8.5}')
+    wait(lambda:want<=received,'player view '+str(a),210)
+    print('WWL ordinary demand',a,'delivered',len(received&targets),flush=True)
+   assert seen('WWL YOUER CITY APPLIED 905/905')
+   cmd(f'tp WWLCIProbe {sx+0.5} {sy} {sz+0.5}')
+   time.sleep(3)
+  cmd('save-all flush');wait(lambda:seen('Saved the game'),'save')
+ finally:
+  if bot is not None and bot.poll() is None:bot.terminate();bot.wait(timeout=20)
+  if proc.poll() is None:
+   if fail:proc.terminate()
+   else:cmd('stop')
+   try:proc.wait(timeout=180)
+   except subprocess.TimeoutExpired:proc.kill();proc.wait();raise
+ assert not fail and proc.returncode==0
+ return len(received&targets)
+sys.path.insert(0,str(pathlib.Path(__file__).resolve().parent.parent/'native-inventory-detached'))
+from cold_city_player import verify
+def audit(label):
+ pins=json.loads((r/'youer-preflight.json').read_text());assert pins['plan_sha256']==hashlib.sha256(plan.read_bytes()).hexdigest() and set(pins['chunks'])==set(doc['chunks'])
+ proof=r.parent/label;proof.mkdir();commits={}
+ for k,v in pins['chunks'].items():
+  x,z=map(int,k.split(','));commits[x,z]={'protected':v['protected_digest'],'marks':v['native_marks']}
+  (proof/f'c.{x}.{z}.json').write_text(json.dumps({'digest':v['protected_digest'],'mask':v['protected_mask'],'native_marks':v['native_marks']}))
+ result=verify(r/world,proof,commits,seed)
+ print('WWL YOUER COLD ALL PROTECTED CELLS AND BIOMES',result,flush=True)
+ return result
+n=visit(False);a=audit('first');m=visit(True);b=audit('restart')
+assert n==len(targets) and a==b
+art=r.parent/'city-verified';art.mkdir()
+(art/'proof.json').write_text(json.dumps({'plan_sha256':hashlib.sha256(plan.read_bytes()).hexdigest(),'first_received':n,'restart_received':m,'before_restart':a,'after_restart':b,'runtime':'public Youer 1055 bare native player qualification'},sort_keys=True)+'\n')
+shutil.copyfile(r/'youer-preflight.json',art/'youer-preflight.json')
+print('WWL YOUER FULL CITY PLAYER AND RESTART PASS',n,a,flush=True)

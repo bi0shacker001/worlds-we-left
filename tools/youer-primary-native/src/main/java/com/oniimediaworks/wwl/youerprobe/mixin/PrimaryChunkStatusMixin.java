@@ -1,5 +1,5 @@
 package com.oniimediaworks.wwl.youerprobe.mixin;
-import com.oniimediaworks.wwl.youerprobe.PrimaryProbe;
+import com.oniimediaworks.wwl.youerprobe.YouerCityEngine;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.util.StaticCache2D;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -18,16 +18,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(value=ChunkStatusTasks.class,remap=false)
 public abstract class PrimaryChunkStatusMixin {
  @Redirect(method="generateFeatures(Lnet/minecraft/world/level/chunk/status/WorldGenContext;Lnet/minecraft/world/level/chunk/status/ChunkStep;Lnet/minecraft/util/StaticCache2D;Lnet/minecraft/world/level/chunk/ChunkAccess;)Ljava/util/concurrent/CompletableFuture;",at=@At(value="INVOKE",target="Lnet/minecraft/world/level/chunk/ChunkGenerator;applyBiomeDecoration(Lnet/minecraft/world/level/WorldGenLevel;Lnet/minecraft/world/level/chunk/ChunkAccess;Lnet/minecraft/world/level/StructureManager;)V"),require=1,remap=false)
- private static void wwlScratchDecoration(ChunkGenerator generator,WorldGenLevel level,ChunkAccess chunk,StructureManager structures){
-  if(!PrimaryProbe.skipDecoration(level))generator.applyBiomeDecoration(level,chunk,structures);
+ private static void wwlCityDecoration(ChunkGenerator generator,WorldGenLevel level,ChunkAccess chunk,StructureManager structures){
+  if(!YouerCityEngine.skipDecoration(level,chunk))generator.applyBiomeDecoration(level,chunk,structures);
  }
  @Inject(method="generateFeatures(Lnet/minecraft/world/level/chunk/status/WorldGenContext;Lnet/minecraft/world/level/chunk/status/ChunkStep;Lnet/minecraft/util/StaticCache2D;Lnet/minecraft/world/level/chunk/ChunkAccess;)Ljava/util/concurrent/CompletableFuture;",at=@At("HEAD"),require=1,remap=false)
  private static void wwlBeforeFeatures(WorldGenContext ctx,ChunkStep step,StaticCache2D<?> cache,ChunkAccess chunk,CallbackInfoReturnable<CompletableFuture<ChunkAccess>> ci){
-  PrimaryProbe.before(ctx,chunk);
+  YouerCityEngine.before(ctx,chunk);
  }
  @Inject(method="generateFeatures(Lnet/minecraft/world/level/chunk/status/WorldGenContext;Lnet/minecraft/world/level/chunk/status/ChunkStep;Lnet/minecraft/util/StaticCache2D;Lnet/minecraft/world/level/chunk/ChunkAccess;)Ljava/util/concurrent/CompletableFuture;",at=@At("RETURN"),cancellable=true,require=1,remap=false)
  private static void wwlAfterFeatures(WorldGenContext ctx,ChunkStep step,StaticCache2D<?> cache,ChunkAccess chunk,CallbackInfoReturnable<CompletableFuture<ChunkAccess>> ci){
-  if(!PrimaryProbe.pending(chunk))return;
-  ci.setReturnValue(ci.getReturnValue().thenApply(result->PrimaryProbe.after(ctx,result)));
+  if(!YouerCityEngine.pending(chunk))return;
+  ci.setReturnValue(ci.getReturnValue().thenApply(result->YouerCityEngine.after(ctx,result)));
  }
 }

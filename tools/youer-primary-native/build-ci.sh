@@ -33,7 +33,8 @@ print(':'.join(str(p) for p in native+[p for p in jars if p not in native]))
 PY
 )"
 javap -classpath "$cp" -p net.minecraft.world.level.chunk.status.ChunkStatusTasks | grep 'generateFeatures'
+javap -classpath "$cp" -p net.minecraft.world.level.GameRules | grep "SPAWN" ; javap -classpath "$cp" -p "net.neoforged.neoforge.event.level.LevelEvent\$CreateSpawnPosition" || true
 mapfile -t src < <(find src/main/java -name '*.java' | sort)
 javac --release 21 -proc:none -cp "$cp" -d "$out/classes" "${src[@]}"
 cp -r src/main/resources/. "$out/classes/"
-jar --create --file "$out/runtime/mods/WWLYouerPrimaryNativeProbe.jar" -C "$out/classes" .
+jar --create --file "$out/runtime/mods/WWLYouerNativeCity.jar" -C "$out/classes" .
