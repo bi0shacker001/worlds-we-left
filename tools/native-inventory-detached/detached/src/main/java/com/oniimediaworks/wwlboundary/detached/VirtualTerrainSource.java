@@ -65,6 +65,17 @@ public final class VirtualTerrainSource implements AnalyticalTerrainSampler.Sour
   cache.put(key,e);while(cache.size()>maxCachedChunks)cache.remove(cache.keySet().iterator().next());
   return e;
  }
+ /** Survey-only projection from actual detached native terrain. Does not
+  * populate the full snapshot cache or conflate surface digest with full digest. */
+ public synchronized NativeSeedScout.Result scout(int minX,int maxX,int minZ,int maxZ,int cw,int cl,int ring,int lattice,int stride,int limit){
+  if(Math.floorDiv(minX,16)<minChunkX||Math.floorDiv(maxX,16)>maxChunkX||Math.floorDiv(minZ,16)<minChunkZ||Math.floorDiv(maxZ,16)>maxChunkZ)
+   throw new IllegalArgumentException("outside native scout domain");
+  return NativeSeedScout.rankInternal(identity,sampler.scoutHeightSource(),minX,maxX,minZ,maxZ,cw,cl,ring,lattice,stride,limit);
+ }
+ public synchronized NativeSeedProfile.SurfaceChunk profileChunk(int cx,int cz){
+  if(cx<minChunkX||cx>maxChunkX||cz<minChunkZ||cz>maxChunkZ)throw new IllegalArgumentException("outside sampler domain");
+  var profile=sampler.surfaceProfile(cx,cz,identity);constructions++;return profile;
+ }
  private static String block(DetachedTerrain.Snapshot s,int x,int y,int z){
   return s.blocks().get(((y-MIN_Y)*16+z)*16+x);
  }

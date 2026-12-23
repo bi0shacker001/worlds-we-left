@@ -1,6 +1,10 @@
 package com.oniimediaworks.wwlboundary.detached;
 
 import com.google.gson.stream.JsonWriter;
+import com.oniimediaworks.wwlboundary.AnalyticalTerrainSampler;
+import net.minecraft.world.level.chunk.ProtoChunk;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.block.state.BlockState;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -19,7 +23,7 @@ public final class NativeSeedProfile {
   "mossy_cobblestone","raw_iron_block","raw_copper_block");
  private static final Set<String> AIR=Set.of("air","cave_air","void_air");
  private static final Set<String> WET=Set.of("water","kelp","kelp_plant","seagrass","tall_seagrass");
- private record Column(int lx,int lz,int ground,String groundState,int top,Integer water,int support,String biome){}
+ public record Column(int lx,int lz,int ground,String groundState,int top,Integer water,int support,String biome){}
  private static String sha(String s){return RegistryFingerprint.sha(s.getBytes(StandardCharsets.UTF_8));}
  private static String base(String s){
   if(s==null||!s.startsWith("minecraft:"))throw new IllegalArgumentException("unqualified native block state");
@@ -48,6 +52,73 @@ public final class NativeSeedProfile {
   String biome=s.biomes().get(((q+16)*4+(lz/4))*4+(lx/4));
   if(biome==null||!biome.matches("minecraft:[a-z0-9_./-]+"))throw new IllegalArgumentException("unqualified native surface biome");
   return new Column(lx,lz,ground,groundState,top,water,support,biome);
+ }
+
+ /** Exact direct surface projection; surface-only digest, never full snapshot identity. */
+ public record SurfaceChunk(int cx,int cz,List<Column> columns,int postprocessMarks,int surfaceWaterColumns,String digest){
+  public SurfaceChunk{columns=List.copyOf(columns);}
+ }
+ private record Kind(String state,String base,boolean geology,boolean wet){}
+ private static final ThreadLocal<Map<BlockState,Kind>> KINDS=ThreadLocal.withInitial(IdentityHashMap::new);
+ private static Kind kind(BlockState b){
+  return KINDS.get().computeIfAbsent(b,v->{String state=DetachedTerrain.name(v),name=base(state);return new Kind(state,name,geology(name),WET.contains(name)||state.contains("waterlogged=true"));});
+ }
+ private static Column directColumn(ProtoChunk p,int lx,int lz,Map<net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome>,String> biomeNames){
+  int x0=p.getPos().getMinBlockX(),z0=p.getPos().getMinBlockZ();
+  // Native WORLD_SURFACE_WG is NOT_AIR; getHeight returns firstAvailable-1.
+  // No full-height string allocation/hash. Require representative parity proof
+  // before rollout; direct top and immediate-above checks catch stale obvious maps.
+  int top=p.getHeight(Heightmap.Types.WORLD_SURFACE_WG,lx,lz);
+  if(top< -64||top>319||p.getBlockState(x0+lx,top,z0+lz).isAir()||
+     (top<319&&!p.getBlockState(x0+lx,top+1,z0+lz).isAir()))
+   throw new IllegalStateException("unqualified native surface heightmap at "+(x0+lx)+","+(z0+lz));
+  int ground=Integer.MIN_VALUE;String groundState=null;Integer water=null;
+  for(int y=top;y>=-64;y--){
+   BlockState b=p.getBlockState(x0+lx,y,z0+lz);
+   if(b.isAir())continue;
+   Kind k=kind(b);
+   if(water==null&&k.wet())water=y;
+   if(k.base().equals("lava"))throw new IllegalArgumentException("exposed native lava above geological substrate at "+(x0+lx)+","+(z0+lz));
+   if(k.geology()){ground=y;groundState=k.state();break;}
+  }
+  if(ground==Integer.MIN_VALUE)throw new IllegalArgumentException("unresolved native geological column "+(x0+lx)+","+(z0+lz));
+  int support=0;
+  for(int y=ground;y>=Math.max(-64,ground-15);y--)if(kind(p.getBlockState(x0+lx,y,z0+lz)).geology())support++;else break;
+  var holder=p.getNoiseBiome(Math.floorDiv(x0+lx,4),Math.floorDiv(ground,4),Math.floorDiv(z0+lz,4));
+  String biome=biomeNames.computeIfAbsent(holder,h->{String value=h.unwrapKey().orElseThrow().location().toString();if(!value.matches("minecraft:[a-z0-9_./-]+"))throw new IllegalArgumentException("unqualified native biome");return value;});
+  return new Column(lx,lz,ground,groundState,top,water,support,biome);
+ }
+ static SurfaceChunk project(ProtoChunk p,AnalyticalTerrainSampler.Identity identity){
+  if(p.getMinBuildHeight()!=-64||p.getMaxBuildHeight()!=320||p.getBlockTicks().count()!=0||p.getFluidTicks().count()!=0||
+     !p.getBlockEntityNbts().isEmpty()||!p.getBlockEntities().isEmpty()||!p.getEntities().isEmpty())
+   throw new IllegalStateException("unqualified prefeature native survey proto");
+  int cx=p.getPos().x,cz=p.getPos().z,marks=0,wet=0;
+  for(var list:p.getPostProcessing())if(list!=null)marks+=list.size();
+  var rows=new ArrayList<Column>(256);
+  Map<net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome>,String> biomeNames=new IdentityHashMap<>();
+  for(int lx=0;lx<16;lx++)for(int lz=0;lz<16;lz++){
+   Column c=directColumn(p,lx,lz,biomeNames);rows.add(c);
+   if(c.water()!=null&&c.water()>c.ground())wet++;
+  }
+  return new SurfaceChunk(cx,cz,rows,marks,wet,surfaceDigest(identity,cx,cz,rows,marks));
+ }
+ private static String surfaceDigest(AnalyticalTerrainSampler.Identity identity,int cx,int cz,List<Column> rows,int marks){
+  // All strings native namespaced state/biome alphabet and fixed record order.
+  StringBuilder text=new StringBuilder(16384);
+  text.append("wwl-detached-surface-profile/v2\n").append(identity.seed()).append('|').append(identity.dimension()).append('|')
+   .append(identity.engine()).append('|').append(identity.samplerVersion()).append('|').append(identity.settingsDigest()).append('|')
+   .append(identity.registryDigest()).append('|').append(identity.boundaryRevisionDigest()).append('|').append(cx).append('|').append(cz).append('|').append(marks).append('\n');
+  for(Column c:rows)text.append(c.lx()).append('|').append(c.lz()).append('|').append(c.ground()).append('|').append(c.groundState()).append('|')
+   .append(c.top()).append('|').append(c.water()).append('|').append(c.support()).append('|').append(c.biome()).append('\n');
+  return sha(text.toString());
+ }
+ /** Retained exhaustive projection for designated CI parity only. */
+ static SurfaceChunk legacy(VirtualTerrainSource source,int cx,int cz){
+  var e=source.chunk(cx,cz);var s=e.snapshot();List<Column> rows=new ArrayList<>(256);int wet=0;
+  for(int lx=0;lx<16;lx++)for(int lz=0;lz<16;lz++){
+   Column c=column(s,cx,cz,lx,lz);rows.add(c);if(c.water()!=null&&c.water()>c.ground())wet++;
+  }
+  return new SurfaceChunk(cx,cz,rows,e.markCount(),wet,surfaceDigest(source.identity(),cx,cz,rows,e.markCount()));
  }
  /** Inclusive chunk-aligned bounds. Atomic-ish temp/rename publication without
   * replacing an existing requested profile. Memory bounded to source LRU and
@@ -92,6 +163,7 @@ public final class NativeSeedProfile {
     json.name("native_boundary_revision_sha256").value(identity.boundaryRevisionDigest());
     json.name("physical_chunk_generation").value(false);
     json.name("terrain_stage").value("CARVERS_COMPLETE_PRE_FEATURES");
+    json.name("chunk_provenance_semantics").value("exact detached surface rows and source identity only; not a full-height snapshot hash");
     json.name("profile_bounds").beginArray().value(minX).value(maxX).value(minZ).value(maxZ).endArray();
     json.name("column_schema").beginArray();
     for(String name:List.of("local_x","local_z","ground_y","ground_state","highest_non_air_y","water_surface_y_or_null","support_depth_16cap"))json.value(name);
@@ -103,16 +175,13 @@ public final class NativeSeedProfile {
     for(int cx=Math.floorDiv(minX,16);cx<=Math.floorDiv(maxX,16);cx++){
      for(int cz=Math.floorDiv(minZ,16);cz<=Math.floorDiv(maxZ,16);cz++){
       if(Thread.currentThread().isInterrupted())throw new IOException("native survey interrupted");
-      var evidence=source.chunk(cx,cz);var snapshot=evidence.snapshot();
-      if(evidence.cx()!=cx||evidence.cz()!=cz||snapshot.blocks().size()!=98304||snapshot.biomes().size()!=1536||
-         snapshot.blockTicks()!=0||snapshot.fluidTicks()!=0||snapshot.nativeBlockEntities()!=0||snapshot.nativeEntities()!=0)
-       throw new IllegalStateException("incomplete/unqualified native snapshot "+cx+","+cz);
-      List<Column> columns=new ArrayList<>(256);
-      for(int lx=0;lx<16;lx++)for(int lz=0;lz<16;lz++)columns.add(column(snapshot,cx,cz,lx,lz));
+      var evidence=source.profileChunk(cx,cz);
+      if(evidence.cx()!=cx||evidence.cz()!=cz||evidence.columns().size()!=256)throw new IllegalStateException("incomplete native surface projection");
+      List<Column> columns=evidence.columns();
       json.name(cx+","+cz).beginObject();
-      json.name("native_snapshot_sha256").value(evidence.digest());
-      json.name("postprocess_mark_count").value(evidence.markCount());
-      json.name("native_fluid_cell_count").value(evidence.nonAirFluidCells());
+      json.name("native_surface_profile_sha256").value(evidence.digest());
+      json.name("postprocess_mark_count").value(evidence.postprocessMarks());
+      json.name("surface_water_column_count").value(evidence.surfaceWaterColumns());
       json.name("columns").beginArray();
       for(Column c:columns){
        json.beginArray().value(c.lx()).value(c.lz()).value(c.ground()).value(c.groundState()).value(c.top());

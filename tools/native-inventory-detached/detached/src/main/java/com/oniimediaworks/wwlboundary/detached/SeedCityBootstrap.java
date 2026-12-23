@@ -44,10 +44,10 @@ final class SeedCityBootstrap {
  }
  static Result prepare(JavaPlugin plugin,CraftWorld world,VirtualTerrainSource source,boolean resume)throws Exception{
   Path cache=world.getWorldFolder().toPath().resolve("wwl-generated-city.json");
-  if(resume){
-   need(Files.isRegularFile(cache,LinkOption.NOFOLLOW_LINKS),"world-generated plan missing; restore the world-owned file from backup, never overwrite existing chunks");
-   return result(cache,world.getSeed());
-  }
+  if(resume&&Files.isRegularFile(cache,LinkOption.NOFOLLOW_LINKS))return result(cache,world.getSeed());
+  // Cache loss is recoverable by same seed/settings; existing journal identity
+  // still prevents changed plan publication across already existing chunks.
+  if(resume)plugin.getLogger().warning("World plan cache missing; deriving again from same seed/settings before admission");
   need(world.getLoadedChunks().length==0,"seed planner must run before world chunk publication");
   Files.createDirectories(plugin.getDataFolder().toPath());
   Path scratch=Files.createTempDirectory(plugin.getDataFolder().toPath(),"seed-planning-");
@@ -69,6 +69,22 @@ final class SeedCityBootstrap {
    int dx=(dir==0?1:dir==1?-1:0)*ring*1536;
    int dz=(dir==2?1:dir==3?-1:0)*ring*1536;
    candidates.add(new int[]{cx+dx,cz+dz});
+  }
+  if(c.getBoolean("city.sparse-scout",true)){
+   record Ranked(int[] pt,long score,String tie){}
+   var rank=new ArrayList<Ranked>();
+   try{
+    for(int[] pt:candidates){
+     int x0=Math.floorDiv(pt[0]-width/2,16)*16,z0=Math.floorDiv(pt[1]-depth/2,16)*16;
+     var shortlist=NativeSeedScout.rank(source,x0,x0+width-1,z0,z0+depth-1,width,depth,0,64,128,1).ranked();
+     if(!shortlist.isEmpty())rank.add(new Ranked(pt,shortlist.getFirst().score(),shortlist.getFirst().tie()));
+    }
+    if(rank.size()==candidates.size()){
+     rank.sort(Comparator.comparingLong(Ranked::score).thenComparing(Ranked::tie));
+     candidates.clear();for(var r:rank)candidates.add(r.pt());
+     plugin.getLogger().info("WWL seed scout ranked "+rank.size()+" candidate windows before exact native terrain survey");
+    }
+   }catch(RuntimeException ex){plugin.getLogger().warning("WWL seed sparse scout unavailable; using original exact candidate order: "+ex.getMessage());}
   }
   List<String> refusals=new ArrayList<>();
   for(int i=0;i<candidates.size();i++){

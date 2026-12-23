@@ -164,6 +164,10 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
    var generator=level.getChunkSource().getGenerator();if(generator instanceof CustomChunkGenerator wrapper)generator=wrapper.getDelegate();
    need(generator instanceof NoiseBasedChunkGenerator,"stock native delegate");
    source=new VirtualTerrainSource(new DetachedTerrain((NoiseBasedChunkGenerator)generator,level.registryAccess(),w.getSeed(),settings.generateStructures(),settings.generateBonusChest(),level.paperConfig().environment.generateFlatBedrock,registry==null?"063653af24cad54635f980cd3c3584626d7d0d41728363dd33f6a4683a41915d":registry),4,-1024,-1024,1024,1024);
+   if(!resume&&Boolean.getBoolean("wwl.ci.profile-parity")&&"true".equals(System.getenv("GITHUB_ACTIONS"))){
+    NativeSeedProfileParity.run(source,NativeSeedProfileParity.publicTargets(),getLogger()::info);
+    NativeSeedProfileParity.scoutRepeat(source,-1024,1023,-1024,1023,getLogger()::info);
+   }
    if(plan==null){
     var generated=SeedCityBootstrap.prepare(this,w,source,resume);
     plan=generated.plan();manifestDigest=plan.digest;registry=source.identity().registryDigest();
