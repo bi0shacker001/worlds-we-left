@@ -35,6 +35,9 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
  private volatile AutoCloseable registration;
  private final ConcurrentMap<NativeCityPlan.Key,ChunkPublicationLedger.Record> reservations=new ConcurrentHashMap<>();
  private final ConcurrentMap<NativeCityPlan.Key,DetachedTerrain.Snapshot> emitted=new ConcurrentHashMap<>();
+ private final ConcurrentMap<NativeCityPlan.Key,NativeCityPlan.Entry> witnesses=new ConcurrentHashMap<>();
+ private final Set<NativeCityPlan.Key> wetSeen=ConcurrentHashMap.newKeySet(),awaitTick=ConcurrentHashMap.newKeySet();
+ private boolean trial;
  private final Set<NativeCityPlan.Key> preparedCarvers=ConcurrentHashMap.newKeySet(),requested=ConcurrentHashMap.newKeySet(),
   committed=ConcurrentHashMap.newKeySet(),sendReady=ConcurrentHashMap.newKeySet(),failed=ConcurrentHashMap.newKeySet();
  private String worldName,registry,manifestDigest;
@@ -57,7 +60,8 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
    need(manifestDigest.equals(System.getProperty("wwl.engine.acceptance.sha256")),"explicit accepted certificate digest missing/drift");
    var doc=JsonParser.parseString(new String(raw,java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
    need(doc.get("schema_version").getAsInt()==1&&doc.get("world_seed").getAsLong()==plan.seed&&doc.get("plan_sha256").getAsString().equals(plan.digest),"exact plan/certificate identity");
-   need(doc.get("mode").getAsString().equals("player-qualified-dry-surface")&&doc.get("decorations").getAsString().equals("disabled-for-isolated-geometry-test"),"no player qualification or explicit decoration policy");
+   String mode=doc.get("mode").getAsString();trial=Boolean.getBoolean("wwl.engine.loopback-ci")&&mode.equals("offline-only")&&doc.get("cold_exact").getAsBoolean();
+   need((trial||mode.equals("player-qualified-dry-surface")||mode.equals("player-qualified-native-intents"))&&doc.get("decorations").getAsString().equals("disabled-for-isolated-geometry-test"),"no player qualification or explicit decoration policy");
    registry=doc.get("native_registry_sha256").getAsString();need(registry.matches("[0-9a-f]{64}"),"registry pin");
    var spawn=doc.getAsJsonArray("spawn");need(spawn.size()==3,"confirmed spawn");
    sx=spawn.get(0).getAsInt();sy=spawn.get(1).getAsInt();sz=spawn.get(2).getAsInt();
@@ -66,7 +70,7 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
     String[] coord=e.getKey().split(",",-1);need(coord.length==2,"certificate coord");
     var k=new NativeCityPlan.Key(Integer.parseInt(coord[0]),Integer.parseInt(coord[1]));var v=e.getValue().getAsJsonObject();
     var p=new Pin(v.get("source_pin").getAsString(),v.get("block_digest").getAsString(),v.get("native_marks").getAsInt());
-    need(p.source.matches("[0-9a-f]{64}")&&p.blocks.matches("[0-9a-f]{64}")&&p.marks==0&&m.putIfAbsent(k,p)==null,"dry player certificate missing or unqualified");
+    need(p.source.matches("[0-9a-f]{64}")&&p.blocks.matches("[0-9a-f]{64}")&&p.marks>=0&&(trial||!mode.equals("player-qualified-dry-surface")||p.marks==0)&&m.putIfAbsent(k,p)==null,"dry player certificate missing or unqualified");
    }
    need(m.keySet().equals(plan.slices.keySet())&&m.containsKey(new NativeCityPlan.Key(sx>>4,sz>>4)),"certificate incomplete or spawn unowned");
    pins=Map.copyOf(m);
@@ -76,7 +80,7 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
  @Override public ChunkGenerator getDefaultWorldGenerator(String name,String id){
   need("confirmed-city".equals(id)&&plan==null,"explicit confirmed-city generator only");readExactInputs(name);
   return new ChunkGenerator(){
-   @Override public Location getFixedSpawnLocation(World w,Random r){return new Location(w,sx+0.5,sy,sz+0.5);}
+   @Override public Location getFixedSpawnLocation(World w,Random r){return trial?new Location(w,0.5,100,0.5):new Location(w,sx+0.5,sy,sz+0.5);}
    @Override public boolean shouldGenerateNoise(WorldInfo i,Random r,int x,int z){return !managed(x,z);}
    @Override public boolean shouldGenerateSurface(WorldInfo i,Random r,int x,int z){return !managed(x,z);}
    @Override public boolean shouldGenerateCaves(WorldInfo i,Random r,int x,int z){return !managed(x,z);}
@@ -90,14 +94,15 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
     try{
      need(ready&&!failed.contains(k)&&i.getSeed()==plan.seed&&d instanceof CraftChunkData,"unready native engine");
      var e=plan.resolve(source,k);var pin=pins.get(k);
-     need(e.pin().equals(pin.source)&&NativeCityPlan.semanticDigest(x,z,e.output()).equals(pin.blocks)&&e.output().postprocess().stream().allMatch(List::isEmpty),"on-demand native source/qualified slice changed");
+     need(e.pin().equals(pin.source)&&NativeCityPlan.semanticDigest(x,z,e.output()).equals(pin.blocks)&&e.output().postprocess().stream().mapToInt(List::size).sum()==pin.marks,"on-demand native source/qualified slice changed");
      if((sx>>4)==x&&(sz>>4)==z){
       int lx=sx&15,lz=sz&15;var b=e.output().blocks();need(NativeCityPlan.air(b.get(NativeCityPlan.idx(lx,sy,lz)))&&NativeCityPlan.air(b.get(NativeCityPlan.idx(lx,sy+1,lz)))&&Bukkit.createBlockData(b.get(NativeCityPlan.idx(lx,sy-1,lz))).getMaterial().isSolid(),"spawn clearance/support");
      }
-     var slice=new ChunkPublicationLedger.Slice(new ChunkPublicationLedger.Key(x,z),manifestDigest,pin.source,pin.blocks,pin.blocks);
+     String receipt=pin.marks==0?pin.blocks:NativeCityPlan.protectedDigest(x,z,e);
+     var slice=new ChunkPublicationLedger.Slice(new ChunkPublicationLedger.Key(x,z),manifestDigest,pin.source,pin.blocks,receipt);
      var result=ledger.begin(slice,ChunkPublicationLedger.Observation.absent());
      need(result.decision()==ChunkPublicationLedger.Decision.WRITE_RESERVED&&reservations.putIfAbsent(k,result.record())==null,"unique virgin publication claim absent");
-     var nativeChunk=((CraftChunkData)d).getHandle();need(nativeChunk instanceof ProtoChunk&&emitted.putIfAbsent(k,e.output())==null,"duplicate native physical generation");
+     var nativeChunk=((CraftChunkData)d).getHandle();need(nativeChunk instanceof ProtoChunk&&emitted.putIfAbsent(k,e.output())==null&&witnesses.putIfAbsent(k,e)==null,"duplicate native physical generation");
      NativeCityPlan.physical((ProtoChunk)nativeChunk,e);
     }catch(Exception|LinkageError ex){failed.add(k);getLogger().log(java.util.logging.Level.SEVERE,"WWL ENGINE FAILED "+k,ex);throw new IllegalStateException(ex);}
    }
@@ -124,9 +129,9 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
    need(generator instanceof NoiseBasedChunkGenerator,"stock native delegate");
    source=new VirtualTerrainSource(new DetachedTerrain((NoiseBasedChunkGenerator)generator,level.registryAccess(),w.getSeed(),settings.generateStructures(),settings.generateBonusChest(),level.paperConfig().environment.generateFlatBedrock,registry),4,-1024,-1024,1024,1024);
    ledger=new ChunkPublicationLedger(dir,manifestDigest);
-   registration=Guard.registerDry(worldName,w.getUID(),(x,z)->{
+   registration=Guard.registerNativeIntents(worldName,w.getUID(),(x,z)->{
     var k=new NativeCityPlan.Key(x,z);if(!managed(x,z))return true;if(sendReady.contains(k))return true;requested.add(k);return false;
-   },this::managed,(x,z)->committed.contains(new NativeCityPlan.Key(x,z)),(x,z)->!managed(x,z),LevelChunk.class);
+   },this::managed,(x,z)->committed.contains(new NativeCityPlan.Key(x,z)),(x,z)->!managed(x,z),LevelChunk.class,this::qualifyNativeIntents);
    FullCapBridge.arm(level,k->managed((int)k,(int)(k>>>32)),k->committed.contains(new NativeCityPlan.Key((int)k,(int)(k>>>32))));
    ready=true;
    getServer().getScheduler().runTaskTimer(this,this::publish,1L,1L);
@@ -142,20 +147,70 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
  @EventHandler(priority=EventPriority.HIGHEST) public void teleport(PlayerTeleportEvent e){if(!canMove(e.getTo()))e.setCancelled(true);}
  void publish(){
   if(!ready)return;
+  for(var k:awaitTick){var h=level.moonrise$getChunkTaskScheduler().chunkHolderManager.getChunkHolder(k.x(),k.z());if(h!=null&&h.isTickingReady()&&h.isEntityTickingReady()){awaitTick.remove(k);getLogger().info("WWL ENGINE TICK RELEASE "+k.x()+","+k.z());}}
+  int budget=2;
   for(var k:requested){
-   if(sendReady.contains(k)||failed.contains(k)||!preparedCarvers.contains(k))continue;
+   if(sendReady.contains(k)||failed.contains(k)||!preparedCarvers.contains(k))continue;if(budget<=0)break;
    try{
     var holder=level.moonrise$getChunkTaskScheduler().chunkHolderManager.getChunkHolder(k.x(),k.z());
     if(holder==null||!holder.isFullChunkReady())continue;
     need(!holder.isTickingReady()&&!holder.isEntityTickingReady(),"unpublished target already ticking");
     var chunk=level.getChunkSource().moonrise$getFullChunkIfLoaded(k.x(),k.z());
     if(chunk==null||!chunk.moonrise$isPostProcessingDone())continue;
-    need(chunk.getBlockEntitiesPos().isEmpty()&&chunk.getBlockTicks().count()==0&&chunk.getFluidTicks().count()==0&&Arrays.stream(chunk.getPostProcessing()).allMatch(m->m==null||m.isEmpty())&&chunk.getUpgradeData().isEmpty(),"unqualified FULL metadata");
-    String actual=DirectVirtualEmission.fullDigest(chunk);need(actual.equals(pins.get(k).blocks),"native actual FULL digest differs");
-    var r=ledger.commit(reservations.get(k),ChunkPublicationLedger.Observation.full(actual));need(r.state()==ChunkPublicationLedger.State.COMMITTED,"durable commit refused");
-    committed.add(k);FullCapBridge.refreshAfterReceipt(level,k.x(),k.z());sendReady.add(k);requested.remove(k);
+    budget--;var pin=pins.get(k);var e=Objects.requireNonNull(witnesses.get(k));
+    need(chunk.getBlockEntitiesPos().isEmpty()&&chunk.getBlockTicks().count()==0&&Arrays.stream(chunk.getPostProcessing()).allMatch(m->m==null||m.isEmpty())&&chunk.getUpgradeData().isEmpty(),"unqualified FULL metadata");
+    String actual=DirectVirtualEmission.fullDigest(chunk),receipt=actual;int changed=0,fluidTicks=0;
+    if(pin.marks==0){need(chunk.getFluidTicks().count()==0&&actual.equals(pin.blocks),"native actual dry FULL digest differs");}
+    else {need(wetSeen.contains(k),"original native marks were not qualified before postprocess");changed=verifyNativeEffects(k,chunk,e);fluidTicks=verifyFluidTicks(k,chunk);receipt=NativeCityPlan.protectedDigest(k.x(),k.z(),e);}
+    var r=ledger.commit(reservations.get(k),ChunkPublicationLedger.Observation.full(receipt));need(r.state()==ChunkPublicationLedger.State.COMMITTED,"durable commit refused");
+    committed.add(k);FullCapBridge.refreshAfterReceipt(level,k.x(),k.z());sendReady.add(k);requested.remove(k);awaitTick.add(k);witnesses.remove(k);
+    getLogger().info("WWL ENGINE COMMITTED "+k.x()+","+k.z()+" scope="+receipt+" actual="+actual+" nativeMarks="+pin.marks+" nativeFluidChanges="+changed+" nativeFluidTicks="+fluidTicks);
    }catch(Exception|LinkageError ex){failed.add(k);getLogger().log(java.util.logging.Level.SEVERE,"WWL ENGINE publication failed closed "+k,ex);}
   }
+ }
+ boolean qualifyNativeIntents(int x,int z,Object object){
+  var k=new NativeCityPlan.Key(x,z);var e=witnesses.get(k);var pin=pins.get(k);
+  if(!ready||failed.contains(k)||e==null||pin==null||pin.marks<=0||!(object instanceof LevelChunk chunk))return false;
+  try{
+   need(Bukkit.isPrimaryThread()&&preparedCarvers.contains(k),"native intent before owned prefeature");
+   var actual=chunk.getPostProcessing();var expected=e.output().postprocess();
+   need(actual.length==expected.size(),"native mark section count");
+   for(int section=0;section<actual.length;section++){
+    List<Integer> list=new ArrayList<>();if(actual[section]!=null)for(short value:actual[section])list.add((int)value&0xffff);
+    need(list.equals(expected.get(section)),"native ordered mark drift");
+    for(int mark:list){
+     int i=section*4096+(mark&15)+16*((mark>>>8)&15)+256*((mark>>>4)&15);
+     String s=e.output().blocks().get(i);need(s.startsWith("minecraft:water[")||s.startsWith("minecraft:lava["),"unqualified native mark type "+s);
+     need(!e.protectedCells().get(i),"native mark intersects authored protection");
+    }
+   }
+   verifyNativeEffects(k,chunk,e);
+   wetSeen.add(k);getLogger().info("WWL ENGINE NATIVE INTENTS "+x+","+z+" exact original marks="+pin.marks);
+   return true;
+  }catch(RuntimeException|LinkageError ex){failed.add(k);getLogger().log(java.util.logging.Level.SEVERE,"WWL ENGINE native intent FAILED "+k,ex);return false;}
+ }
+ static boolean ordinaryFluidState(String s){return NativeCityPlan.air(s)||s.startsWith("minecraft:water[")||s.startsWith("minecraft:lava[");}
+ static int verifyNativeEffects(NativeCityPlan.Key k,LevelChunk chunk,NativeCityPlan.Entry e){
+  int changed=0;
+  for(int y=-64;y<320;y++)for(int z=0;z<16;z++)for(int x=0;x<16;x++){
+   int i=NativeCityPlan.idx(x,y,z);String before=e.output().blocks().get(i),after=org.bukkit.craftbukkit.block.data.CraftBlockData.fromData(chunk.getBlockState(k.x()*16+x,y,k.z()*16+z)).getAsString();
+   if(before.equals(after))continue;
+   need(!e.protectedCells().get(i)&&ordinaryFluidState(before)&&ordinaryFluidState(after),"native effect changed authored or non-fluid state "+k+" "+x+","+y+","+z+" "+before+" -> "+after);
+   changed++;
+  }
+  for(int q=-16;q<=79;q++)for(int z=0;z<4;z++)for(int x=0;x<4;x++)need(e.output().biomes().get(((q+16)*4+z)*4+x).equals(chunk.getNoiseBiome(k.x()*4+x,q,k.z()*4+z).unwrapKey().orElseThrow().location().toString()),"native biome drift");
+  return changed;
+ }
+ static int verifyFluidTicks(NativeCityPlan.Key k,LevelChunk chunk){
+  need(chunk.getFluidTicks() instanceof net.minecraft.world.ticks.LevelChunkTicks<?>,"native fluid queue class");
+  var ticks=(net.minecraft.world.ticks.LevelChunkTicks<?>)chunk.getFluidTicks();
+  var list=ticks.getAll().toList();need(list.size()==ticks.count(),"unclassified pending native fluid queues");
+  for(var t:list){
+   need(t.type() instanceof net.minecraft.world.level.material.Fluid,"native nonfluid scheduled");
+   String id=net.minecraft.core.registries.BuiltInRegistries.FLUID.getKey((net.minecraft.world.level.material.Fluid)t.type()).toString();
+   need(Set.of("minecraft:water","minecraft:flowing_water","minecraft:lava","minecraft:flowing_lava").contains(id)&&(t.pos().getX()>>4)==k.x()&&(t.pos().getZ()>>4)==k.z(),"unqualified native fluid tick");
+  }
+  return list.size();
  }
  @Override public void onDisable(){ready=false;if(registration!=null)try{registration.close();}catch(Exception e){throw new IllegalStateException(e);}}
 }

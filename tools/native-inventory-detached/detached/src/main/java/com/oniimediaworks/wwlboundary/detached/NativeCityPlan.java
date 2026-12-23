@@ -17,15 +17,21 @@ final class NativeCityPlan {
  record Op(int x0,int y0,int z0,int x1,int y1,int z1,String state){}
  record Slice(int[] grade,List<Op> structure,List<Op> ecology,List<Op> bridge){}
  record Support(int x,int z,int bottom,int top,boolean anchored){}
- record Entry(DetachedTerrain.Snapshot terrain,DetachedTerrain.Snapshot structure,DetachedTerrain.Snapshot output,String pin,List<Support> support){}
+ record Entry(DetachedTerrain.Snapshot terrain,DetachedTerrain.Snapshot structure,DetachedTerrain.Snapshot output,String pin,List<Support> support,BitSet protectedCells){}
  final long seed;
  final String digest;
  final Map<Key,Slice> slices;
  final int maxCutFill;
  static String semanticDigest(int x,int z,DetachedTerrain.Snapshot snapshot){
+  return digest(x,z,snapshot,null);
+ }
+ static String protectedDigest(int x,int z,Entry e){return digest(x,z,e.output,e.protectedCells);}
+ private static String digest(int x,int z,DetachedTerrain.Snapshot snapshot,BitSet only){
   try{
    var h=java.security.MessageDigest.getInstance("SHA-256");var d=new java.io.DataOutputStream(new java.security.DigestOutputStream(java.io.OutputStream.nullOutputStream(),h));
-   d.writeInt(x);d.writeInt(z);for(String v:snapshot.blocks())put(d,v);for(String v:snapshot.biomes())put(d,v);d.flush();return HexFormat.of().formatHex(h.digest());
+   d.writeInt(x);d.writeInt(z);
+   for(int i=0;i<snapshot.blocks().size();i++)if(only==null||only.get(i)){if(only!=null)d.writeInt(i);put(d,snapshot.blocks().get(i));}
+   for(String v:snapshot.biomes())put(d,v);d.flush();return HexFormat.of().formatHex(h.digest());
   }catch(Exception ex){throw new IllegalStateException(ex);}
  }
  private static void put(java.io.DataOutputStream d,String s)throws java.io.IOException{byte[] b=s.getBytes(StandardCharsets.UTF_8);d.writeInt(b.length);d.write(b);}
@@ -141,17 +147,38 @@ final class NativeCityPlan {
   for(var op:slice.ecology)apply(op,list,old,marks,mask);
   var finalSlice=blocks(old,list,mask);
   String pin=RegistryFingerprint.sha((digest+":"+e.digest()+":"+k).getBytes(StandardCharsets.UTF_8));
-  return new Entry(terrain,structure,finalSlice,pin,List.copyOf(supports));
+  BitSet protectedCells=new BitSet(98304);
+  for(int i=0;i<list.size();i++)if(!old.blocks().get(i).equals(list.get(i)))protectedCells.set(i);
+  for(var c:supports){
+   int x=Math.floorMod(c.x,16),z=Math.floorMod(c.z,16);
+   for(int y=Math.max(c.bottom,c.top-2);y<=Math.min(319,c.top+2);y++)protectedCells.set(idx(x,y,z));
+  }
+  for(var ops:List.of(slice.structure,slice.ecology,slice.bridge))for(var op:ops)
+   for(int y=op.y0;y<=op.y1;y++)for(int z=op.z0;z<=op.z1;z++)for(int x=op.x0;x<=op.x1;x++)protectedCells.set(idx(x,y,z));
+  return new Entry(terrain,structure,finalSlice,pin,List.copyOf(supports),protectedCells);
  }
  static long columnKey(int x,int z){return ((long)x<<32)|(z&0xffffffffL);}
- static String verifySupport(Collection<Support> support){
+ static String verifySupport(Collection<Support> support,VirtualTerrainSource source){
   Map<Long,Support> by=new HashMap<>();Map<Long,Integer> dist=new HashMap<>();ArrayDeque<Long> queue=new ArrayDeque<>();
   for(var c:support){
    long key=columnKey(c.x,c.z);need(by.putIfAbsent(key,c)==null,"duplicate support proof");
    if(c.anchored){dist.put(key,0);queue.add(key);}
   }
-  int max=0,unanchored=0;
-  for(var c:support)if(!c.anchored)unanchored++;
+  int max=0,unanchored=0,nativeBankAnchors=0;
+  for(var c:support)if(!c.anchored){
+   unanchored++;long k=columnKey(c.x,c.z);
+   boolean connected=false;
+   for(int[] m:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){
+    int x=c.x+m[0],z=c.z+m[1];if(by.containsKey(columnKey(x,z)))continue;
+    var bank=source.sample(x,z);if(bank.isEmpty())continue;
+    var v=bank.get();if(v.groundY()<c.bottom||v.groundY()>=319||fluid(v.state(v.groundY()+1)))continue;
+    for(int y=Math.min(c.top,v.groundY());y>=c.bottom;y--){
+     String top=v.state(y),below=v.state(y-1);if(!fluid(top)&&!fluid(below)&&solid(top)&&solid(below)){connected=true;break;}
+    }
+    if(connected)break;
+   }
+   if(connected){dist.put(k,0);queue.add(k);nativeBankAnchors++;}
+  }
   while(!queue.isEmpty()){
    long k=queue.remove();Support a=by.get(k);int d=dist.get(k);
    for(int[] m:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){
@@ -163,7 +190,7 @@ final class NativeCityPlan {
   }
   List<String> detached=by.entrySet().stream().filter(e->!dist.containsKey(e.getKey())).limit(15).map(e->e.getValue().toString()).toList();
   need(by.size()==dist.size(),"unanchored detached terrain support columns "+(by.size()-dist.size())+" examples="+detached);
-  return "support="+by.size()+" laterally-supported="+unanchored+" max graph span="+max;
+  return "support="+by.size()+" laterally-supported="+unanchored+" untouched-native-bank anchors="+nativeBankAnchors+" max graph span="+max;
  }
  record WorldPos(int x,int y,int z){}
  void verifyIrrigation(VirtualTerrainSource source){

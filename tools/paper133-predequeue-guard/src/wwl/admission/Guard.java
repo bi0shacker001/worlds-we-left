@@ -14,7 +14,8 @@ import java.util.concurrent.atomic.LongAdder;
  */
 public final class Guard {
  @FunctionalInterface public interface Ready { boolean isDurablyAdmitted(int chunkX,int chunkZ); }
- private record Registration(UUID world,Ready ready,Ready drySample,Ready durable,Ready nativePassThrough,DryNative proof){}
+ @FunctionalInterface public interface NativeIntent { boolean qualifies(int chunkX,int chunkZ,Object fullChunk); }
+ private record Registration(UUID world,Ready ready,Ready drySample,Ready durable,Ready nativePassThrough,DryNative proof,NativeIntent nativeIntent){}
  private static volatile Set<String> managed;
  private static volatile boolean hookActive;
  private static final ConcurrentHashMap<String,Registration> registered=new ConcurrentHashMap<>();
@@ -33,7 +34,7 @@ public final class Guard {
  }
  public static AutoCloseable register(String exactWorldName,UUID expectedWorldUuid,Ready readiness){
   if(managed==null||!managed.contains(exactWorldName))throw new IllegalArgumentException("not preconfigured managed world");
-  var binding=new Registration(Objects.requireNonNull(expectedWorldUuid),Objects.requireNonNull(readiness),null,null,null,null);
+  var binding=new Registration(Objects.requireNonNull(expectedWorldUuid),Objects.requireNonNull(readiness),null,null,null,null,null);
   if(registered.putIfAbsent(exactWorldName,binding)!=null)throw new IllegalStateException("admission predicate already registered");
   // Unregistration returns managed world to blocked state, never enables fallback.
   return ()->registered.remove(exactWorldName,binding);
@@ -42,10 +43,22 @@ public final class Guard {
  public static AutoCloseable registerDry(String exactWorldName,UUID expectedWorldUuid,Ready readiness,Ready drySample,Ready durable,Ready nativePassThrough,Class<?> levelChunkClass)throws Exception{
   if(managed==null||!managed.contains(exactWorldName))throw new IllegalArgumentException("not preconfigured managed world");
   var proof=new DryNative(levelChunkClass);
-  var binding=new Registration(Objects.requireNonNull(expectedWorldUuid),Objects.requireNonNull(readiness),Objects.requireNonNull(drySample),Objects.requireNonNull(durable),Objects.requireNonNull(nativePassThrough),proof);
+  var binding=new Registration(Objects.requireNonNull(expectedWorldUuid),Objects.requireNonNull(readiness),Objects.requireNonNull(drySample),Objects.requireNonNull(durable),Objects.requireNonNull(nativePassThrough),proof,null);
   if(registered.putIfAbsent(exactWorldName,binding)!=null)throw new IllegalStateException("admission predicate already registered");
   return ()->registered.remove(exactWorldName,binding);
  }
+ /** Explicit exact native-intent authority, separate from unmanaged passthrough.
+  * The callback must match actual FULL block/biome and ordered mark source pins.
+  * DryNative still rejects pending block entities, upgrade work and fixer queue.
+  */
+ public static AutoCloseable registerNativeIntents(String exactWorldName,UUID expectedWorldUuid,Ready readiness,Ready managed,Ready durable,Ready nativePassThrough,Class<?> levelChunkClass,NativeIntent intent)throws Exception{
+  if(managedWorldAbsent(exactWorldName))throw new IllegalArgumentException("not preconfigured managed world");
+  var proof=new DryNative(levelChunkClass);
+  var binding=new Registration(Objects.requireNonNull(expectedWorldUuid),Objects.requireNonNull(readiness),Objects.requireNonNull(managed),Objects.requireNonNull(durable),Objects.requireNonNull(nativePassThrough),proof,Objects.requireNonNull(intent));
+  if(registered.putIfAbsent(exactWorldName,binding)!=null)throw new IllegalStateException("admission predicate already registered");
+  return ()->registered.remove(exactWorldName,binding);
+ }
+ private static boolean managedWorldAbsent(String name){return managed==null||!managed.contains(name);}
  /** Called only before native postProcessGeneration, not instead of it. */
  public static boolean canPostprocess(String exactWorldName,UUID actualWorldUuid,int cx,int cz,Object chunk){
   Set<String> scope=managed;
@@ -57,7 +70,7 @@ public final class Guard {
    // A durable receipt published before required postprocessing is invalid;
    // do not conceal this ordering error by running postprocess afterwards.
    boolean target=r.drySample.isDurablyAdmitted(cx,cz);
-   boolean allowed=target?!r.durable.isDurablyAdmitted(cx,cz)&&r.proof.empty(chunk,cx,cz):r.nativePassThrough.isDurablyAdmitted(cx,cz);
+   boolean allowed=target?!r.durable.isDurablyAdmitted(cx,cz)&&(r.proof.empty(chunk,cx,cz)||(r.nativeIntent!=null&&r.proof.metadataEmpty(chunk,cx,cz,false)&&r.nativeIntent.qualifies(cx,cz,chunk))):r.nativePassThrough.isDurablyAdmitted(cx,cz);
    if(!allowed)denied.increment();
    return allowed;
   }catch(ReflectiveOperationException|RuntimeException|LinkageError ex){predicateErrors.increment();denied.increment();return false;}
@@ -98,11 +111,12 @@ public final class Guard {
     if(!h.equals(expectedSha))throw new IllegalArgumentException("unqualified native class "+expectedName);
    }
   }
-  boolean empty(Object chunk,int cx,int cz)throws ReflectiveOperationException{
+  boolean empty(Object chunk,int cx,int cz)throws ReflectiveOperationException{return metadataEmpty(chunk,cx,cz,true);}
+  boolean metadataEmpty(Object chunk,int cx,int cz,boolean requireEmptyMarks)throws ReflectiveOperationException{
    if(chunk==null||chunk.getClass()!=chunkClass)return false;
    Object pos=getPos.invoke(chunk);if(posX.getInt(pos)!=cx||posZ.getInt(pos)!=cz)return false;
    Object marks=getMarks.invoke(chunk);if(!(marks instanceof Object[] sections))return false;
-   for(Object section:sections)if(section!=null&&(!(section instanceof Collection<?> c)||!c.isEmpty()))return false;
+   for(Object section:sections)if(section!=null&&(!(section instanceof Collection<?> c)||(requireEmptyMarks&&!c.isEmpty())))return false;
    if(!(pending.get(chunk) instanceof Map<?,?> p)||!p.isEmpty())return false;
    Object upgrade=getUpgrade.invoke(chunk);
    if(upgrade==null||upgrade.getClass()!=upgradeClass||!Boolean.TRUE.equals(isUpgradeEmpty.invoke(upgrade)))return false;
