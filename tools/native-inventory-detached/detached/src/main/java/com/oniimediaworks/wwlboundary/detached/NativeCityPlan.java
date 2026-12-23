@@ -194,12 +194,13 @@ final class NativeCityPlan {
   Set<Integer> removedWaterMarks=new HashSet<>();
   for(var w:writes.entrySet()){
    var c=slice.wetColumns.get(w.getKey());
-   PerimeterWetGuard.validate(c,w.getValue(),y->old.blocks().get(idx(c.x(),y,c.z())),NativeCityPlan::solid);
+   try{PerimeterWetGuard.validate(c,w.getValue(),y->old.blocks().get(idx(c.x(),y,c.z())),NativeCityPlan::solid);}
+   catch(IllegalArgumentException ex){throw new IllegalArgumentException("wet wall "+k+" local "+c.x()+","+c.z()+" bed="+c.bed()+" surface="+c.water()+" pier="+c.pier()+": "+ex.getMessage(),ex);}
    for(var v:w.getValue().entrySet()){
     int y=v.getKey(),i=idx(c.x(),y,c.z());String prior=old.blocks().get(i);
     need(list.get(i).equals(prior),"wet wall overlaps earlier layer");
     if(y<=c.water()){
-     need(c.pier()&&prior.equals("minecraft:water[level=0]"),"native fluid replacement not authorized");
+     need(c.pier()&&PerimeterWetGuard.ordinaryWater(prior),"native fluid replacement not authorized");
      if(marks.remove(i))removedWaterMarks.add(i);
      list.set(i,v.getValue());mask.clear(i);
     }else edit(list,old,marks,mask,i,v.getValue(),false);
