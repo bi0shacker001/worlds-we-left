@@ -1,16 +1,22 @@
-name: WWL actual city engine ordinary request entry compile (unqualified)
+name: WWL full92 ordinary player admission and saved-geometry test
 on:
   push:
-    branches: [ci/native-city-engine-entry]
+    branches: [ci/wwl-native-city-rollout]
 permissions:
   contents: read
+  actions: read
 jobs:
-  compile:
+  actual:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [east, west]
+    timeout-minutes: 100
     env:
       WWL_DESIGNATED_BUILD: '1'
       WWL_NATIVE_PROBE: player
+      WWL_FIRST_VIEW: ${{ matrix.side }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,4 +28,35 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: bash tools/native-inventory-detached/ci-build.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: WWL-public-full92-plan-source-qualified-only
+          path: ${{ runner.temp }}/public-city
+          run-id: 51362648507
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify exact previously source-qualified public plan
+        run: |
+          p="$RUNNER_TEMP/public-city/city-plan.json"
+          printf '%s  %s\n' f6ffbc1714b2ff2b662b2ef71cf0a71c5fcd879979e671a0bce18d9592eaec1c "$p" | sha256sum --check --strict
+          echo "WWL_CITY_PLAN=$p" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          name: WWL-public-full92-native-virtual-qualification-only
+          path: ${{ runner.temp }}/virtual-city
+          run-id: 51365258598
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify detached native qualification pins
+        run: |
+          p="$RUNNER_TEMP/virtual-city/native-city-preflight.json"
+          printf '%s  %s\n' 1c3fdae62dd151afaa6a47890b2c45fda9c2e4bebbdef6a98d80180e0fdfb537 "$p" | sha256sum --check --strict
+          echo "WWL_CITY_ACCEPTANCE=$p" >> "$GITHUB_ENV"
+      - name: Compile pinned exact native runtime
+        run: bash tools/native-inventory-detached/ci-build.sh
+      - name: Exercise player demand, tick release, restart evidence and cold state
+        run: python3 tools/native-inventory-detached/engine-player-ci.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WWL-player-trial-${{ matrix.side }}
+          retention-days: 14
+          if-no-files-found: error
+          path: ${{ env.WWL_NATIVE_OUTPUT }}/city-player-artifact/

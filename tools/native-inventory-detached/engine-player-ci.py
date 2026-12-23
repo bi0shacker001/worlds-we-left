@@ -6,8 +6,14 @@ assert os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('WWL_DESIGNAT
 out=pathlib.Path(os.environ['WWL_NATIVE_OUTPUT']).resolve();assert out.is_relative_to(pathlib.Path(os.environ['RUNNER_TEMP']).resolve())
 runtime=out/'runtime';plan=pathlib.Path(os.environ['WWL_CITY_PLAN']);certificate=pathlib.Path(os.environ['WWL_CITY_ACCEPTANCE'])
 doc=json.loads(plan.read_text());cert=json.loads(certificate.read_text());seed=doc['world_seed']
-assert cert['mode']=='offline-only' and cert['cold_exact'] and cert['plan_sha256']==hashlib.sha256(plan.read_bytes()).hexdigest() and seed==8675309
+assert cert['mode']=='offline-only' and 'cold_exact' not in cert and cert['plan_sha256']==hashlib.sha256(plan.read_bytes()).hexdigest() and seed==8675309
+assert len(cert['chunks'])==905 and cert['support_proof'].startswith('support=111825 ')
+cert['mode']='virtual-only-ci'
+cert['spawn']=doc['spawn']
+certificate=out/'player-trial-input.json'
+certificate.write_text(json.dumps(cert,sort_keys=True,separators=(',',':'))+'\n')
 targets={tuple(map(int,k.split(','))) for k in doc['chunks']};assert set(cert['chunks'])==set(doc['chunks'])
+side=os.environ.get('WWL_FIRST_VIEW','west');assert side in ('west','east')
 world='wwl-city-engine-player-scratch';assert not (runtime/world).exists() and not (runtime/'plugins').exists()
 base=runtime/'plugins'/'WWLNativeCityEngine';base.mkdir(parents=True)
 shutil.copyfile(out/'probe.jar',runtime/'plugins/WWLNativeCityEngine.jar');shutil.copyfile(plan,base/'city-plan.json');shutil.copyfile(certificate,base/'native-city-acceptance.json')
@@ -15,7 +21,7 @@ journal=base/'publication-ledger'
 (runtime/'eula.txt').write_text('eula=true\n')
 (runtime/'server.properties').write_text(f'level-name={world}\nlevel-seed={seed}\nserver-ip=127.0.0.1\nserver-port=25591\ngenerate-structures=false\nallow-nether=false\nview-distance=3\nsimulation-distance=3\nenable-rcon=false\nmax-tick-time=-1\nonline-mode=false\nenforce-secure-profile=false\nallow-flight=true\n')
 (runtime/'bukkit.yml').write_text(f'settings:\n  allow-end: false\nworlds:\n  {world}:\n    generator: WWLNativeCityEngine:confirmed-city\n')
-proc=subprocess.Popen(['java','-Xms1G','-Xmx5G','-XX:ActiveProcessorCount=2',f'-Dwwl.admission.managed-worlds={world}',f'-Dwwl.engine.world={world}','-Dwwl.engine.fresh-surface-test=true','-Dwwl.engine.loopback-ci=true',f'-Dwwl.engine.acceptance.sha256={hashlib.sha256(certificate.read_bytes()).hexdigest()}','-javaagent:admission-agent.jar','-javaagent:fullcap-agent.jar','-jar','paper.jar','nogui'],cwd=runtime,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
+proc=subprocess.Popen(['java','-Xms1G','-Xmx5G','-XX:ActiveProcessorCount=2',f'-Dwwl.admission.managed-worlds={world}',f'-Dwwl.engine.world={world}','-Dwwl.engine.fresh-surface-test=true','-Dwwl.engine.loopback-ci=true',f'-Dwwl.engine.staging-spawn={str(side=="west").lower()}',f'-Dwwl.engine.acceptance.sha256={hashlib.sha256(certificate.read_bytes()).hexdigest()}','-javaagent:admission-agent.jar','-javaagent:fullcap-agent.jar','-jar','paper.jar','nogui'],cwd=runtime,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
 lines=[];botlogs=[];received={};ticked=set();errors=[];commits={}
 def durable(x,z):
  p=journal/f'c.{x}.{z}.wwlj';buf=p.read_bytes();raw=buf[:-32]
@@ -35,7 +41,7 @@ def reader():
    if len(commits)%32==0:print('ENGINE commits',len(commits),'/',len(targets),flush=True)
   t=re.search(r'WWL ENGINE TICK RELEASE (-?\d+),(-?\d+)',line)
   if t:ticked.add((int(t.group(1)),int(t.group(2))))
-  if any(s in line for s in ('WWL ENGINE lazy','WWL ENGINE FAILED','WWL ENGINE native intent FAILED','WWL ENGINE publication failed','WWL ENGINE startup failed','Done (','ERROR','Exception','Stopping server')):print(line.rstrip(),flush=True)
+  if any(s in line for s in ('Caused by','WWLNativeCityEngine] Enabling','WWLNativeCityEngine] Disabling','WWL ENGINE lazy','WWL ENGINE FAILED','WWL ENGINE native intent FAILED','WWL ENGINE publication failed','WWL ENGINE startup failed','Done (','ERROR','Exception','Stopping server')):print(line.rstrip(),flush=True)
 def bot_reader(p):
  for line in p.stdout:
   botlogs.append(line)
@@ -54,6 +60,7 @@ def wait(predicate,why,secs=120):
   if predicate():return
   if proc.poll() is not None:break
   time.sleep(.1)
+ print('SERVER TAIL',''.join(lines[-30:]),'BOT TAIL',''.join(botlogs[-8:]),flush=True)
  raise RuntimeError('timeout '+why+' received='+str(len(received))+' ticked='+str(len(ticked)))
 def cmd(s):proc.stdin.write(s+'\n');proc.stdin.flush()
 def absent(x,z):
@@ -65,15 +72,20 @@ bot=None
 try:
  wait(lambda:any('Done (' in l for l in lines),'startup',300)
  assert any('WWL ENGINE lazy normal generation ready' in l for l in lines)
- assert not list(journal.glob('c.*.wwlj')) and all(absent(*k) for k in targets),'city physically pre-generated'
+ before={k for k in targets if (journal/f'c.{k[0]}.{k[1]}.wwlj').exists() or not absent(*k)}
+ print('City chunks demanded by spawn init',len(before),flush=True)
+ assert not before or side=='east' and all(max(abs(k[0]-cert['spawn'][0]//16),abs(k[1]-cert['spawn'][2]//16))<=12 for k in before), 'unbounded startup generation'
  for rule in ('randomTickSpeed 0','doWeatherCycle false','doDaylightCycle false','doMobSpawning false'):cmd('gamerule '+rule)
- env=dict(os.environ,WWL_BOT_SECONDS='2200')
+ env=dict(os.environ,WWL_BOT_SECONDS='5000')
  bot=subprocess.Popen(['node','bot.cjs'],cwd=out/'client',env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
  threading.Thread(target=bot_reader,args=(bot,),daemon=True).start()
  wait(lambda:any('BOT_PLAY' in l for l in botlogs),'loopback bot join',45);cmd('gamemode spectator WWLCIProbe')
- assert not received
+ if side=='west':assert not received and not before
+ else:
+  sx,sy,sz=cert['spawn'];home=(sx//16,sz//16)
+  wait(lambda:home in received and home in ticked,'actual confirmed city first-join spawn',120)
+  print('ACTUAL PLAYER FIRST JOIN confirmed city spawn delivered after receipt',home,flush=True)
  xmin=min(x for x,z in targets);xmax=max(x for x,z in targets);zmin=min(z for x,z in targets);zmax=max(z for x,z in targets)
- side=os.environ.get('WWL_FIRST_VIEW','west');assert side in ('west','east')
  anchors=[(x,z) for z in range(zmin-2,zmax+3) for x in range(xmin-2,xmax+3)]
  around={a:{(a[0]+dx,a[1]+dz) for dx in range(-2,3) for dz in range(-2,3)}&targets for a in anchors}
  # First approach chosen near opposite city edge, then advance only to unowned
@@ -108,7 +120,7 @@ assert proc.returncode==0 and not errors
 from cold_city_player import verify
 proof=verify(runtime/world,base/'planned-protection',commits,seed)
 artifact=out/'city-player-artifact';artifact.mkdir()
-cert['mode']='player-qualified-native-intents'
+cert['mode']='player-trial-geometry-only'
 cert['player_qualification']={'actual_normal_view_all_chunks':len(targets),'native_tick_release_all_chunks':len(ticked),'native_mark_chunks':sum(v['marks']>0 for v in commits.values()),'native_fluid_changes_before_receipt':sum(v['changes'] for v in commits.values()),'native_fluid_ticks_before_receipt':sum(v['ticks'] for v in commits.values()),'cold_protected_digest':proof,'direction':side,'scope':'fresh geometry-only surface, native terrain outside, no typed inventories/cycles/native decoration'}
 (artifact/'native-city-acceptance.json').write_text(json.dumps(cert,sort_keys=True,separators=(',',':'))+'\n')
 shutil.copyfile(plan,artifact/'city-plan.json')

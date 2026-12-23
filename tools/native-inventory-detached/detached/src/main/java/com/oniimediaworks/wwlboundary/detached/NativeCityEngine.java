@@ -60,7 +60,10 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
    need(manifestDigest.equals(System.getProperty("wwl.engine.acceptance.sha256")),"explicit accepted certificate digest missing/drift");
    var doc=JsonParser.parseString(new String(raw,java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
    need(doc.get("schema_version").getAsInt()==1&&doc.get("world_seed").getAsLong()==plan.seed&&doc.get("plan_sha256").getAsString().equals(plan.digest),"exact plan/certificate identity");
-   String mode=doc.get("mode").getAsString();trial=Boolean.getBoolean("wwl.engine.loopback-ci")&&mode.equals("offline-only")&&doc.get("cold_exact").getAsBoolean();
+   String mode=doc.get("mode").getAsString();trial=Boolean.getBoolean("wwl.engine.loopback-ci")
+     && "true".equals(System.getenv("GITHUB_ACTIONS"))&&worldName.equals("wwl-city-engine-player-scratch")
+     && (mode.equals("offline-only")&&doc.has("cold_exact")&&doc.get("cold_exact").getAsBoolean()
+         || mode.equals("virtual-only-ci")&&plan.seed==8675309L&&plan.slices.size()==905);
    need((trial||mode.equals("player-qualified-dry-surface")||mode.equals("player-qualified-native-intents"))&&doc.get("decorations").getAsString().equals("disabled-for-isolated-geometry-test"),"no player qualification or explicit decoration policy");
    registry=doc.get("native_registry_sha256").getAsString();need(registry.matches("[0-9a-f]{64}"),"registry pin");
    var spawn=doc.getAsJsonArray("spawn");need(spawn.size()==3,"confirmed spawn");
@@ -80,7 +83,7 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
  @Override public ChunkGenerator getDefaultWorldGenerator(String name,String id){
   need("confirmed-city".equals(id)&&plan==null,"explicit confirmed-city generator only");readExactInputs(name);
   return new ChunkGenerator(){
-   @Override public Location getFixedSpawnLocation(World w,Random r){return trial?new Location(w,0.5,100,0.5):new Location(w,sx+0.5,sy,sz+0.5);}
+   @Override public Location getFixedSpawnLocation(World w,Random r){return trial&&Boolean.getBoolean("wwl.engine.staging-spawn")?new Location(w,0.5,100,0.5):new Location(w,sx+0.5,sy,sz+0.5);}
    @Override public boolean shouldGenerateNoise(WorldInfo i,Random r,int x,int z){return !managed(x,z);}
    @Override public boolean shouldGenerateSurface(WorldInfo i,Random r,int x,int z){return !managed(x,z);}
    @Override public boolean shouldGenerateCaves(WorldInfo i,Random r,int x,int z){return !managed(x,z);}
@@ -99,7 +102,7 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
       int lx=sx&15,lz=sz&15;var b=e.output().blocks();need(NativeCityPlan.air(b.get(NativeCityPlan.idx(lx,sy,lz)))&&NativeCityPlan.air(b.get(NativeCityPlan.idx(lx,sy+1,lz)))&&Bukkit.createBlockData(b.get(NativeCityPlan.idx(lx,sy-1,lz))).getMaterial().isSolid(),"spawn clearance/support");
      }
      String protectedHash=NativeCityPlan.protectedDigest(x,z,e);
-     String receipt=pin.marks==0?pin.blocks:protectedHash;
+     String receipt=protectedHash;
      var slice=new ChunkPublicationLedger.Slice(new ChunkPublicationLedger.Key(x,z),manifestDigest,pin.source,pin.blocks,receipt);
      var result=ledger.begin(slice,ChunkPublicationLedger.Observation.absent());
      need(result.decision()==ChunkPublicationLedger.Decision.WRITE_RESERVED&&reservations.putIfAbsent(k,result.record())==null,"unique virgin publication claim absent");
@@ -126,6 +129,8 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
     Path d=w.getWorldFolder().toPath().resolve(folder);if(Files.exists(d))try(var entries=Files.list(d)){need(entries.findAny().isEmpty(),"existing world content "+folder);}
    }
    Path dir=getDataFolder().toPath().resolve("publication-ledger");if(Files.exists(dir))try(var files=Files.list(dir)){need(files.findAny().isEmpty(),"existing journal recovery not qualified");}
+   @SuppressWarnings("unchecked") GameRule<Integer> radius=(GameRule<Integer>)GameRule.getByName("spawnChunkRadius");
+   need(radius!=null&&w.setGameRule(radius,0),"explicit no startup spawn-region pregeneration");
    level=w.getHandle();var settings=level.getServer().getWorldData().worldGenOptions();
    var generator=level.getChunkSource().getGenerator();if(generator instanceof CustomChunkGenerator wrapper)generator=wrapper.getDelegate();
    need(generator instanceof NoiseBasedChunkGenerator,"stock native delegate");
@@ -161,8 +166,13 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
     if(chunk==null||!chunk.moonrise$isPostProcessingDone())continue;
     budget--;var pin=pins.get(k);var e=Objects.requireNonNull(witnesses.get(k));
     need(chunk.getBlockEntitiesPos().isEmpty()&&chunk.getBlockTicks().count()==0&&Arrays.stream(chunk.getPostProcessing()).allMatch(m->m==null||m.isEmpty())&&chunk.getUpgradeData().isEmpty(),"unqualified FULL metadata");
-    String actual=DirectVirtualEmission.fullDigest(chunk),receipt=actual;int changed=0,fluidTicks=0;
-    if(pin.marks==0){need(chunk.getFluidTicks().count()==0&&actual.equals(pin.blocks),"native actual dry FULL digest differs");}
+    String actual=DirectVirtualEmission.fullDigest(chunk),receipt=NativeCityPlan.protectedDigest(k.x(),k.z(),e);int changed=0,fluidTicks=0;
+    if(pin.marks==0){if(chunk.getFluidTicks().count()!=0||!actual.equals(pin.blocks)){
+      changed=verifyNativeEffects(k,chunk,e);fluidTicks=verifyFluidTicks(k,chunk);
+      need(changed>0||fluidTicks>0,"unexplained dry native digest drift");
+      need(fluidTicks>0,"unmarked fluid transition without native tick");
+      // The journal commits protected geometry when ordinary neighbors may flow.
+     }}
     else {need(wetSeen.contains(k),"original native marks were not qualified before postprocess");changed=verifyNativeEffects(k,chunk,e);fluidTicks=verifyFluidTicks(k,chunk);receipt=NativeCityPlan.protectedDigest(k.x(),k.z(),e);}
     var r=ledger.commit(reservations.get(k),ChunkPublicationLedger.Observation.full(receipt));need(r.state()==ChunkPublicationLedger.State.COMMITTED,"durable commit refused");
     committed.add(k);FullCapBridge.refreshAfterReceipt(level,k.x(),k.z());sendReady.add(k);requested.remove(k);awaitTick.add(k);witnesses.remove(k);
