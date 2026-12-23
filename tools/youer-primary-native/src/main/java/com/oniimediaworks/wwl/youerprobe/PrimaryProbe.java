@@ -18,6 +18,11 @@ import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.chunk.status.WorldGenContext;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.level.dimension.LevelStem;
+import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 
 /** Narrow hosted fixture. No Bukkit generator, no post-FULL editor, no production activation. */
 @Mod("wwl_youer_primary_probe")
@@ -28,6 +33,7 @@ public final class PrimaryProbe {
  private record Slice(List<Edit> grade,List<Edit> structure) {}
  private static volatile Map<Long,Slice> slices=Map.of();
  private static final Map<Long,ChunkAccess> entered=new ConcurrentHashMap<>();
+ private static volatile Map<Long,YouerDetachedTerrain.Snapshot> detached=Map.of();
  static void need(boolean b,String message) { if(!b) throw new IllegalStateException("WWL YOUER PRIMARY FAIL "+message); }
  public PrimaryProbe() throws Exception {
   need(Boolean.getBoolean("wwl.youer.primary-scratch") && "true".equals(System.getenv("GITHUB_ACTIONS")) && "1".equals(System.getenv("WWL_DESIGNATED_BUILD")), "disposable hosted fixture only");
@@ -64,7 +70,23 @@ public final class PrimaryProbe {
   }
   need(parsed.size()==2,"fixture target count");
   slices=Map.copyOf(parsed);
+  if(Boolean.getBoolean("wwl.youer.detached-test"))NeoForge.EVENT_BUS.addListener(this::preflight);
   System.out.println("WWL YOUER PRIMARY MOD READY exact plan "+digest);
+ }
+ private void preflight(ServerAboutToStartEvent event) {
+  var s=event.getServer();var reg=s.registryAccess();var options=s.getWorldData().worldGenOptions();
+  need(options.seed()==SEED&&!options.generateStructures()&&!options.generateBonusChest(),"detached world options");
+  var generator=reg.registryOrThrow(Registries.LEVEL_STEM).getOrThrow(LevelStem.OVERWORLD).generator();
+  need(generator instanceof NoiseBasedChunkGenerator,"detached native generator");
+  YouerDetachedTerrain source=new YouerDetachedTerrain((NoiseBasedChunkGenerator)generator,reg,SEED,false,false);
+  Map<Long,YouerDetachedTerrain.Snapshot> evidence=new HashMap<>();
+  for(long key:slices.keySet()){
+   int cx=ChunkPos.getX(key),cz=ChunkPos.getZ(key);var a=source.sample(cx,cz);var b=source.sample(cx,cz);
+   need(YouerDetachedTerrain.compare(a,b).pass(),"detached repeat identity "+cx+","+cz);
+   evidence.put(key,a);
+  }
+  detached=Map.copyOf(evidence);
+  System.out.println("WWL YOUER DETACHED PREFLIGHT two independently repeated native samples before world generation fingerprint="+source.fingerprint());
  }
  static void bounds(int x,int z,int X,int Z,int y,int Y){need(0<=x&&x<=X&&X<16&&0<=z&&z<=Z&&Z<16&&60<=y&&y<=Y&&Y<=90,"volume out of bounds");}
  static long key(ChunkAccess c){return c.getPos().toLong();}
@@ -82,6 +104,13 @@ public final class PrimaryProbe {
   Slice s=selected(ctx,c);if(s==null)return;
   need(c.getPersistedStatus()==ChunkStatus.CARVERS,"not exact CARVERS persisted predecessor: "+c.getPersistedStatus());
   need(entered.putIfAbsent(key(c),c)==null,"duplicate native generation invocation");
+  if(Boolean.getBoolean("wwl.youer.detached-test")){
+   var expected=detached.get(key(c));need(expected!=null,"detached preflight missing");
+   var actual=YouerDetachedTerrain.snapshot((ProtoChunk)c);
+   var compare=YouerDetachedTerrain.compare(expected,actual);
+   need(compare.pass(),"exact detached vs actual predecessor differs "+compare);
+   System.out.println("WWL YOUER DETACHED MATCH "+c.getPos()+" "+compare);
+  }
   // Validate every planned support and structure location before any writes.
   for(Edit e:s.grade){BlockPos p=pos(c,e);BlockState old=c.getBlockState(p);
    need(old.is(Blocks.GRASS_BLOCK)&&old.getFluidState().isEmpty()&&!old.hasBlockEntity(),"non-grass exact donor floor "+p+" "+old);
