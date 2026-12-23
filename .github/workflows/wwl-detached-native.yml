@@ -13,9 +13,11 @@ jobs:
       fail-fast: false
       matrix:
         probe: [player]
+        side: [west, east]
     env:
       WWL_DESIGNATED_BUILD: '1'
       WWL_NATIVE_PROBE: ${{ matrix.probe }}
+      WWL_FIRST_VIEW: ${{ matrix.side }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,3 +33,12 @@ jobs:
         run: bash tools/native-inventory-detached/ci-build.sh
       - name: Test public-seed isolated exact native runtime
         run: python3 tools/native-inventory-detached/player-ci.py
+      - name: Upload exact public cold player-view top visible map
+        uses: actions/upload-artifact@v4
+        with:
+          name: WWL-public-actual-player-native-map-${{ matrix.side }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ${{ env.WWL_NATIVE_OUTPUT }}/player-map-artifact/top-block-map.json
+            ${{ env.WWL_NATIVE_OUTPUT }}/player-map-artifact/SHA256SUMS

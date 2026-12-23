@@ -69,7 +69,8 @@ try:
  cmd('gamemode spectator WWLCIProbe')
  # Teleport only to explicitly unowned fixture guard; normal player view
  # requests generate nearby target chunks. Never invoke wwlvirtualdirect.
- cmd('tp WWLCIProbe -351.5 100 360.5')
+ side=os.environ.get('WWL_FIRST_VIEW','west'); assert side in ('west','east')
+ cmd('tp WWLCIProbe '+('-351.5' if side=='west' else '-303.5')+' 100 360.5')
  wait(lambda:{(-21,22),(-20,22)}.issubset(received),'primary actual integrated player-view pair',90)
  for x,z in ((-21,22),(-20,22)):
   assert any(f'WWL NATIVE GATE FULL ONLY {x},{z}' in l for l in lines)
@@ -95,4 +96,9 @@ assert sum('WWL INTEGRATED PHYSICAL STRUCTURE' in l for l in lines)==2
 assert sum('WWL INTEGRATED PHYSICAL ECOLOGY' in l for l in lines)==2
 assert any('WWL INTEGRATED GRADE' in l and 'changed=0 ' not in l for l in lines)
 assert set(received)==targets
+from cold_player_map import verify_cold
+top=verify_cold(runtime/'wwl-virtual-scratch',received,seed)
+art=out/'player-map-artifact';art.mkdir();raw=(json.dumps(top,sort_keys=True,separators=(',',':'))+'\n').encode()
+(art/'top-block-map.json').write_bytes(raw)
+(art/'SHA256SUMS').write_text(hashlib.sha256(raw).hexdigest()+'  top-block-map.json\n')
 print('Actual seed-native phased player-view generation + durable packet and native ticking admission PASS (closed dry scope; no open-world/wet/native mod feature claim)')
