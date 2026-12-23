@@ -8,19 +8,19 @@ final class TransitionMask {
  private final WorldManifest manifest;
  private final int xmin,zmin,w,h;
  private final BitSet anchors,protectedColumns,external;
- private final int[] squared;
+ private final int[] squared,nearest,anchorGround;
  TransitionMask(WorldManifest m,CityOperations ops){
   manifest=m;
   xmin=m.minX()-m.transitionWidth();zmin=m.minZ()-m.transitionWidth();
   w=Math.toIntExact((long)m.maxX()-m.minX()+1+2L*m.transitionWidth());
   h=Math.toIntExact((long)m.maxZ()-m.minZ()+1+2L*m.transitionWidth());
   if(w<1||h<1||w>8192||h>8192||(long)w*h>4_000_000L)throw new IllegalArgumentException("transition raster exceeds bounded area");
-  anchors=new BitSet(w*h);protectedColumns=new BitSet(w*h);external=new BitSet(w*h);
+  anchors=new BitSet(w*h);protectedColumns=new BitSet(w*h);external=new BitSet(w*h);anchorGround=new int[w*h];
   var wet=new BitSet(w*h);
   for(var c:ops.chunks()){
    var p=ops.chunk(c.x(),c.z());
    for(var mask:p.gradeMask())for(int lx=mask.x0();lx<=mask.x1();lx++)for(int lz=mask.z0();lz<=mask.z1();lz++)
-     anchors.set(index(c.x()*16+lx,c.z()*16+lz));
+     {int i=index(c.x()*16+lx,c.z()*16+lz);anchors.set(i);anchorGround[i]=p.groundY(lx,lz,m.cityGradeY());}
    for(var op:p.operations())for(int lx=op.x0();lx<=op.x1();lx++)for(int lz=op.z0();lz<=op.z1();lz++){
      int i=index(c.x()*16+lx,c.z()*16+lz);protectedColumns.set(i);
      // An explicit water basin at grade or below is not a dry grade anchor; preserve the planned basin.
@@ -40,7 +40,7 @@ final class TransitionMask {
    if(x>0)tail=offer(i-1,queue,tail);if(x+1<w)tail=offer(i+1,queue,tail);
    if(z>0)tail=offer(i-w,queue,tail);if(z+1<h)tail=offer(i+w,queue,tail);
   }
-  squared=distanceField(w,h,anchors);
+  var distances=field(w,h,anchors);squared=distances.squared();nearest=distances.nearest();
  }
  private int offer(int i,int[] q,int tail){
   if(!anchors.get(i)&&!external.get(i)){external.set(i);q[tail++]=i;}
@@ -58,7 +58,10 @@ final class TransitionMask {
   int i=indexOrAbsent(x,z);
   return i>=0&&external.get(i)&&!protectedColumns.get(i)&&squared[i]>0&&squared[i]<(long)manifest.transitionWidth()*manifest.transitionWidth();
  }
- int target(int x,int z,int nativeY){return TransitionBlend.target(manifest.cityGradeY(),manifest.transitionWidth(),distance(x,z),nativeY);}
+ int target(int x,int z,int nativeY){
+  int i=indexOrAbsent(x,z);if(i<0||nearest[i]<0)return nativeY;
+  return TransitionBlend.target(anchorGround[nearest[i]],manifest.transitionWidth(),distance(x,z),nativeY);
+ }
  boolean touchesChunk(int cx,int cz){
   for(int lx=0;lx<16;lx++)for(int lz=0;lz<16;lz++)if(eligible(cx*16+lx,cz*16+lz))return true;
   return false;
@@ -66,14 +69,17 @@ final class TransitionMask {
  int dryAnchorCount(){return anchors.cardinality();}
  int protectedCount(){return protectedColumns.cardinality();}
  long eligibleCount(){return java.util.stream.IntStream.range(0,w*h).filter(i->external.get(i)&&!protectedColumns.get(i)&&squared[i]>0&&squared[i]<(long)manifest.transitionWidth()*manifest.transitionWidth()).count();}
- static int[] distanceField(int w,int h,BitSet mask){
-  int[] horizontal=new int[w*h],result=new int[w*h];
+ record Field(int[] squared,int[] nearest){}
+ static int[] distanceField(int w,int h,BitSet mask){return field(w,h,mask).squared();}
+ static Field field(int w,int h,BitSet mask){
+  int[] horizontal=new int[w*h],horizontalAnchor=new int[w*h],result=new int[w*h],nearest=new int[w*h];
+  Arrays.fill(horizontalAnchor,-1);Arrays.fill(nearest,-1);
   // Per-row squared horizontal distance to nearest anchor, two linear sweeps.
   for(int z=0;z<h;z++){
    int last=-INF;
-   for(int x=0;x<w;x++){int i=z*w+x;if(mask.get(i))last=x;int d=x-last;horizontal[i]=last<0?INF:d*d;}
+   for(int x=0;x<w;x++){int i=z*w+x;if(mask.get(i))last=x;int d=x-last;horizontal[i]=last<0?INF:d*d;if(last>=0)horizontalAnchor[i]=z*w+last;}
    last=INF;
-   for(int x=w-1;x>=0;x--){int i=z*w+x;if(mask.get(i))last=x;int d=last-x;if(last<w)horizontal[i]=Math.min(horizontal[i],d*d);}
+   for(int x=w-1;x>=0;x--){int i=z*w+x;if(mask.get(i))last=x;int d=last-x;if(last<w&&d*d<horizontal[i]){horizontal[i]=d*d;horizontalAnchor[i]=z*w+last;}}
   }
   // Lower envelope of 1D parabolas in vertical direction; exact integer output.
   int[] v=new int[h];double[] breaks=new double[h+1];
@@ -87,8 +93,8 @@ final class TransitionMask {
    }
    if(k<0){for(int z=0;z<h;z++)result[z*w+x]=INF;continue;}
    int p=0;
-   for(int z=0;z<h;z++){while(p<k&&breaks[p+1]<z)p++;int dz=z-v[p];result[z*w+x]=horizontal[v[p]*w+x]+dz*dz;}
+   for(int z=0;z<h;z++){while(p<k&&breaks[p+1]<z)p++;int dz=z-v[p];result[z*w+x]=horizontal[v[p]*w+x]+dz*dz;nearest[z*w+x]=horizontalAnchor[v[p]*w+x];}
   }
-  return result;
+  return new Field(result,nearest);
  }
 }

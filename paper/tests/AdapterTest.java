@@ -44,7 +44,7 @@ public final class AdapterTest {
         }
     }
     static void check(boolean ok){if(!ok)throw new AssertionError();}
-    static SeamPopulator pop(boolean apply,Map<Key,Existing> keys) {return new SeamPopulator(keys,ID,SEED,apply,6,3,Logger.getAnonymousLogger(),new WorldManifest(1,"test",SEED,1000,1100,1000,1100,72,48,true,6,3,"apply","","",new LifecyclePolicy(false,"protective",true,true,null,1),"","preview","minecraft:plains",null),null);}
+    static SeamPopulator pop(boolean apply,Map<Key,Existing> keys) {return new SeamPopulator(keys,ID,SEED,apply,6,3,Logger.getAnonymousLogger(),new WorldManifest(1,"test",SEED,1000,1100,1000,1100,72,48,true,6,3,"apply","","",new LifecyclePolicy(false,"protective",true,true,null,1),"","preview","minecraft:plains",null,"flat-grade-v1",new WorldManifest.Basements(false,-64)),null);}
     public static void main(String[] args){
         var keys=Map.of(new Key(-1,0),new Existing(SEED,ID));
         var r=new Region();

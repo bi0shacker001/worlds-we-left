@@ -64,6 +64,12 @@ build_neo(){
   fi
  done
 }
+# Loader packaging is intended to run on owner-designated build
+# infrastructure, not automatically on the editing workstation.
+case "$MODE" in
+ paper|neoforge|all)
+  [[ "${WWL_DESIGNATED_BUILD:-}" == 1 ]] || { echo 'Loader packaging requires designated build infrastructure; set WWL_DESIGNATED_BUILD=1 there.' >&2;exit 2; };;
+esac
 case "$MODE" in
  core)build_core;;
  paper)build_core;build_paper;;

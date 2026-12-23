@@ -2,7 +2,7 @@ package com.oniimediaworks.firstlightworld;
 import java.util.*;
 public final class TransitionMaskTest {
  static void check(boolean b){if(!b)throw new AssertionError();}
- static WorldManifest m(){return new WorldManifest(1,"test",42,-16,15,-16,15,72,8,false,4,3,"preview","","",new LifecyclePolicy(false,"protective",true,true,null,1),"","fresh-test","minecraft:plains",null);}
+ static WorldManifest m(){return new WorldManifest(1,"test",42,-16,15,-16,15,72,8,false,4,3,"preview","","",new LifecyclePolicy(false,"protective",true,true,null,1),"","fresh-test","minecraft:plains",null,"flat-grade-v1",new WorldManifest.Basements(false,-64));}
  public static void main(String[] args){
   // Check exact EDT against brute-force oracle over many deterministic irregular masks.
   Random r=new Random(42);

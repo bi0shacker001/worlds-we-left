@@ -86,7 +86,7 @@ def audit03(d,r,l,G,W,stairs,by):
  return {'grade_column_count':len(G),'grade_histogram':dict(sorted(collections.Counter(G.values()).items())),'road_columns':len(road),'plaza_columns':len(plaza),'stair_transitions':len(stairs),'tree_block_checks':treecheck,'trees':r['tree_count'],'plants':r['plant_count'],'checked_states':len(expected),'mismatches':mismatch,'out_of_mask_ops':outside,'farm_enclosures':10,'tower_count':len(r['towers'])}
 def main():
  p=argparse.ArgumentParser();p.add_argument('--out',type=pathlib.Path,required=True);p.add_argument('--audit-only',action='store_true');p.add_argument('--donor',type=pathlib.Path,required=True);p.add_argument('--base-layout',type=pathlib.Path);p.add_argument('--base-manifest',type=pathlib.Path,required=True);a=p.parse_args()
- donor=json.loads(a.donor.read_bytes());d,r,l,G,W,stairs,blocked=plan(donor=donor['points']);assert not blocked
+ donor=json.loads(a.donor.read_bytes());d,r,l,G,W,stairs,blocked=plan(donor=donor['points'],layout_path=a.base_layout);assert not blocked
  by=compile03(d,r,l,G,W,stairs);result=audit03(d,r,l,G,W,stairs,by)
  print(json.dumps({k:(len(v) if isinstance(v,list) else v) for k,v in result.items()},indent=2),flush=True);print('sample mismatches',result['mismatches'][:12],flush=True);print('sample outside',result['out_of_mask_ops'][:8],flush=True)
  if result['mismatches'] or result['out_of_mask_ops']:raise ValueError('iteration03 block-level audit failed')

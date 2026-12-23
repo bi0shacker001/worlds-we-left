@@ -4,6 +4,9 @@ import org.bukkit.*;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.Beehive;
 import org.bukkit.block.Biome;
+import org.bukkit.block.Container;
+import org.bukkit.loot.Lootable;
+import org.bukkit.loot.LootTable;
 import org.bukkit.block.BlockState;
 import org.bukkit.generator.*;
 import java.util.*;
@@ -21,17 +24,26 @@ final class PaperCityStage {
  private final boolean apply,fresh,transition;
  private final TransitionMask transitionMask;
  private final Biome cityBiome;
+ private final Map<String,LootTable> lootTables;
  private final Set<CityOperations.Chunk> citySuccess=java.util.concurrent.ConcurrentHashMap.newKeySet(),transitionSuccess=java.util.concurrent.ConcurrentHashMap.newKeySet();
  private final Logger logger;
  PaperCityStage(CityOperations plan,WorldManifest manifest,boolean apply,boolean fresh,boolean transition,Biome cityBiome,Logger logger,Function<String,BlockData> parse) {
   this.plan=plan;this.manifest=manifest;this.apply=apply;this.fresh=fresh;this.transition=transition;this.cityBiome=cityBiome;this.logger=logger;
-  var p=new HashMap<String,BlockData>();
-  for(var c:plan.chunks())for(var op:plan.chunk(c.x(),c.z()).operations())p.computeIfAbsent(op.state(),parse);
+  var p=new HashMap<String,BlockData>();var loot=new HashMap<String,LootTable>();
+  for(var c:plan.chunks()){
+   var cp=plan.chunk(c.x(),c.z());
+   for(var op:cp.operations())p.computeIfAbsent(op.state(),parse);
+   for(var op:cp.belowgroundOperations())p.computeIfAbsent(op.state(),parse);
+   for(var op:cp.surfaceApertureOperations())p.computeIfAbsent(op.state(),parse);
+   for(var be:cp.blockEntities())if(be.lootTable()!=null)loot.computeIfAbsent(be.lootTable(),key->{
+    LootTable table=Bukkit.getLootTable(NamespacedKey.fromString(key));if(table==null)throw new IllegalArgumentException("unknown vanilla loot table "+key);return table;
+   });
+  }
   for(String state:List.of("minecraft:air","minecraft:dirt","minecraft:grass_block","minecraft:stone"))p.computeIfAbsent(state,parse);
   if(apply)for(var entry:p.entrySet())if(!destination(entry.getValue()))throw new IllegalArgumentException("unqualified destination in city stage: "+entry.getKey());
   // Transition-only natural palette is independent of the city block operation palette.
   if(transition) for(String state:List.of("minecraft:sand","minecraft:red_sand","minecraft:gravel","minecraft:clay","minecraft:water[level=0]"))p.computeIfAbsent(state,parse);
-  palette=Map.copyOf(p);
+  palette=Map.copyOf(p);lootTables=Map.copyOf(loot);
   transitionMask=transition?new TransitionMask(manifest,plan):null;
   if(transition)logger.info("Resolved transition mask dry anchors "+transitionMask.dryAnchorCount()+", protected columns "+transitionMask.protectedCount()+", eligible exterior ring columns "+transitionMask.eligibleCount());
  }
@@ -53,7 +65,7 @@ final class PaperCityStage {
   "BIRCH_LEAVES","BIRCH_LOG","BLUE_WOOL","BRICKS","CARROTS","CHERRY_LEAVES","CHERRY_LOG","CHISELED_STONE_BRICKS",
   "DARK_OAK_LEAVES","DARK_OAK_LOG","FARMLAND","GREEN_WOOL","LADDER","OAK_FENCE","OAK_FENCE_GATE","OAK_LEAVES",
   "OAK_LOG","OAK_TRAPDOOR","RED_WOOL","SMOOTH_STONE","SPRUCE_FENCE","SPRUCE_LEAVES","SPRUCE_LOG","SPRUCE_STAIRS",
-  "STRIPPED_OAK_LOG","WATER","WHEAT","WHITE_WOOL","YELLOW_WOOL");
+  "STRIPPED_OAK_LOG","WATER","WHEAT","DEEPSLATE_BRICKS","GLOWSTONE","MOSSY_STONE_BRICKS","CRACKED_STONE_BRICKS","COBBLESTONE","MOSSY_COBBLESTONE","CHEST","BARREL","HOPPER","FURNACE","FLOWERING_AZALEA_LEAVES","AZALEA_LEAVES","LANTERN","POPPY","DANDELION","AZURE_BLUET","OXEYE_DAISY","CORNFLOWER","ALLIUM","SHORT_GRASS","SWEET_BERRY_BUSH","WHITE_WOOL","YELLOW_WOOL");
  private boolean destination(BlockData d){return fresh?FRESH_PALETTE.contains(d.getMaterial().name()):safeDestination(d)||d.getMaterial()==Material.STONE;}
  static final Set<String> NATURAL_GEO=Set.of("STONE","DEEPSLATE","GRANITE","DIORITE","ANDESITE","TUFF","CALCITE","DRIPSTONE_BLOCK",
   "DIRT","GRASS_BLOCK","COARSE_DIRT","ROOTED_DIRT","PODZOL","MYCELIUM","SAND","RED_SAND","SANDSTONE","RED_SANDSTONE","GRAVEL",
@@ -93,31 +105,52 @@ final class PaperCityStage {
    var graded=new HashSet<Long>();
    for(var mask:chunk.gradeMask())for(int lx=mask.x0();lx<=mask.x1();lx++)for(int lz=mask.z0();lz<=mask.z1();lz++){
     if(!graded.add(((long)lx<<32)|lz))continue;
-    int x=x0+lx,z=z0+lz;
-    if(fresh){gradeFresh(info,r,before,finals,hives,x,z,grade);continue;}
+    int x=x0+lx,z=z0+lz,localGrade=chunk.groundY(lx,lz,grade);
+    if(localGrade<info.getMinHeight()+5||localGrade>=info.getMaxHeight()-8)throw new IllegalArgumentException("local grade outside dimension");
+    if(fresh){gradeFresh(info,r,before,finals,hives,x,z,localGrade);continue;}
     int top=surface(info,r,x,z);
-    if(Math.abs(top-grade)>16||r.getType(x,top,z)!=Material.GRASS_BLOCK||top<info.getMinHeight()+5)
+    if(Math.abs(top-localGrade)>16||r.getType(x,top,z)!=Material.GRASS_BLOCK||top<info.getMinHeight()+5)
        throw new IllegalArgumentException("non-simple grade column");
     for(int dy=1;dy<=4;dy++)if(!soil(r.getType(x,top-dy,z)))throw new IllegalArgumentException("unsafe foundation");
-    if(top<grade)for(int y=top;y<grade;y++)stage(info,r,before,finals,hives,new Pos(x,y,z),palette.get("minecraft:dirt"));
-    if(top>grade)for(int y=grade+1;y<=top;y++)stage(info,r,before,finals,hives,new Pos(x,y,z),palette.get("minecraft:air"));
-    stage(info,r,before,finals,hives,new Pos(x,grade,z),palette.get("minecraft:grass_block"));
+    if(top<localGrade)for(int y=top;y<localGrade;y++)stage(info,r,before,finals,hives,new Pos(x,y,z),palette.get("minecraft:dirt"));
+    if(top>localGrade)for(int y=localGrade+1;y<=top;y++)stage(info,r,before,finals,hives,new Pos(x,y,z),palette.get("minecraft:air"));
+    stage(info,r,before,finals,hives,new Pos(x,localGrade,z),palette.get("minecraft:grass_block"));
    }
    // Ordered block state operations; later ops intentionally take precedence.
    for(var op:chunk.operations()){
     BlockData data=palette.get(op.state());
     if(apply&&!destination(data))throw new IllegalArgumentException("destination needs entity/fluid/physics qualification: "+op.state());
-    if(op.y0()<grade-16||op.y1()>grade+96)throw new IllegalArgumentException("operation beyond qualified vertical band");
-    for(int lx=op.x0();lx<=op.x1();lx++)for(int lz=op.z0();lz<=op.z1();lz++)for(int y=op.y0();y<=op.y1();y++)
-      stage(info,r,before,finals,hives,new Pos(x0+lx,y,z0+lz),data);
+    for(int lx=op.x0();lx<=op.x1();lx++)for(int lz=op.z0();lz<=op.z1();lz++){
+     int localGrade=chunk.groundY(lx,lz,grade);
+     if(op.y0()<localGrade-16||op.y1()>localGrade+96)throw new IllegalArgumentException("surface operation beyond local vertical band");
+     for(int y=op.y0();y<=op.y1();y++)stage(info,r,before,finals,hives,new Pos(x0+lx,y,z0+lz),data);
+    }
+   }
+   // Explicit basement volumes are a distinct fresh-only stage; exact ordered belowground overlays win
+   // below resolved local ground but cannot change the approved ground surface itself.
+   if(!chunk.belowgroundOperations().isEmpty()){
+    if(!fresh||!manifest.basements().enabled())throw new IllegalArgumentException("unapproved belowground stage");
+    for(var op:chunk.belowgroundOperations()){
+     BlockData data=palette.get(op.state());
+     if(apply&&!destination(data))throw new IllegalArgumentException("belowground destination not qualified");
+     for(int lx=op.x0();lx<=op.x1();lx++)for(int lz=op.z0();lz<=op.z1();lz++)for(int y=op.y0();y<=op.y1();y++)
+       stage(info,r,before,finals,hives,new Pos(x0+lx,y,z0+lz),data);
+    }
+   }
+   for(var op:chunk.surfaceApertureOperations()){
+    if(!fresh||!manifest.basements().enabled())throw new IllegalArgumentException("unapproved aperture stage");
+    BlockData data=palette.get(op.state());
+    if(apply&&!destination(data))throw new IllegalArgumentException("aperture destination not qualified");
+    for(int lx=op.x0();lx<=op.x1();lx++)for(int lz=op.z0();lz<=op.z1();lz++)
+      stage(info,r,before,finals,hives,new Pos(x0+lx,op.y0(),z0+lz),data);
    }
    var biomes=fresh&&apply?biomeChanges(info,cx,cz,r,chunk):List.<BiomeChange>of();
-   commit(r,cx,cz,before,finals,hives,biomes,p->manifest.zone(p.x(),p.z())==WorldManifest.Zone.CITY,"City");
+   commit(r,cx,cz,before,finals,hives,biomes,chunk.blockEntities(),p->manifest.zone(p.x(),p.z())==WorldManifest.Zone.CITY,"City");
    if(fresh&&apply)citySuccess.add(new CityOperations.Chunk(cx,cz));
   }catch(IllegalArgumentException ex){logger.warning("City chunk skipped "+cx+","+cz+": "+ex.getMessage());}
  }
  private void commit(LimitedRegion r,int cx,int cz,Map<Pos,BlockData> before,Map<Pos,BlockData> finals,
-                     Map<Pos,Beehive> hives,List<BiomeChange> biomes,java.util.function.Predicate<Pos> authorized,String label){
+                     Map<Pos,Beehive> hives,List<BiomeChange> biomes,List<CityOperations.BlockEntitySpec> tiles,java.util.function.Predicate<Pos> authorized,String label){
    var edits=new ArrayList<Change>();
    for(var e:finals.entrySet()){
     var p=e.getKey();BlockData prior=before.get(p),next=e.getValue();
@@ -125,7 +158,7 @@ final class PaperCityStage {
     if(!r.getBlockData(p.x(),p.y(),p.z()).equals(prior))throw new IllegalArgumentException("preimage changed");
     if(!prior.equals(next))edits.add(new Change(p,prior,next));
    }
-   if(edits.isEmpty()&&biomes.isEmpty())return;
+   if(edits.isEmpty()&&biomes.isEmpty()&&tiles.isEmpty())return;
    for(var entry:hives.entrySet()){
     var captured=entry.getValue();var current=nativeNest(r,entry.getKey());
     if(captured.getEntityCount()!=current.getEntityCount()||!captured.getBlockData().equals(current.getBlockData()))
@@ -148,6 +181,7 @@ final class PaperCityStage {
        }
        logger.info("Cleaned "+hives.size()+" newly generated bee nest tiles at "+cx+","+cz+" (no spawned drops/entities)");
       }
+      for(var tile:tiles)initializeTypedTile(r,tile);
       for(var b:biomes){var p=b.pos();biomeDone++;r.setBiome(p.x(),p.y(),p.z(),b.after());}
       if(!biomes.isEmpty())logger.info("City biome "+cityBiome+" set in "+biomes.size()+" changed full-depth quarts at "+cx+","+cz);
    }catch(RuntimeException ex){
@@ -230,7 +264,7 @@ final class PaperCityStage {
     }
     cols++;
    }
-   commit(r,cx,cz,before,finals,hives,List.of(),p->transitionMask.eligible(p.x(),p.z()),"Transition");
+   commit(r,cx,cz,before,finals,hives,List.of(),List.of(),p->transitionMask.eligible(p.x(),p.z()),"Transition");
    transitionSuccess.add(new CityOperations.Chunk(cx,cz));
    if(cols>0)logger.info("Transition graded "+cols+" columns at "+cx+","+cz);
   }catch(IllegalArgumentException ex){logger.warning("Transition chunk skipped "+cx+","+cz+": "+ex.getMessage());}
@@ -261,6 +295,27 @@ final class PaperCityStage {
   } else if(!(fresh?nativeFresh(old.getMaterial()):natural(old.getMaterial())))throw new IllegalArgumentException("native block not qualified: "+old.getMaterial());
   if(before.size()>(fresh?98304:32768))throw new IllegalArgumentException("city delta too large");
   finals.put(p,next);
+ }
+ private void initializeTypedTile(LimitedRegion r,CityOperations.BlockEntitySpec spec){
+  if(!fresh)throw new IllegalArgumentException("typed tile write outside fresh session");
+  var state=r.getBlockState(spec.x(),spec.y(),spec.z());
+  if(!(state instanceof Container c)||!c.isSnapshot()||!state.getBlockData().equals(palette.get(spec.blockState()))
+       ||!c.getPersistentDataContainer().isEmpty())throw new IllegalArgumentException("new typed tile state unavailable or not exact");
+  if(Arrays.stream(c.getSnapshotInventory().getContents()).anyMatch(item->item!=null&&item.getType()!=Material.AIR))
+    throw new IllegalArgumentException("new container not empty");
+  if(spec.lootTable()!=null){
+   if(!(c instanceof Lootable loot)||loot.getLootTable()!=null)throw new IllegalArgumentException("new loot container already has metadata");
+   loot.setLootTable(lootTables.get(spec.lootTable()));loot.setSeed(spec.lootSeed());
+   r.setBlockState(spec.x(),spec.y(),spec.z(),c);
+  }
+  if(!typedTileMatches(r.getBlockState(spec.x(),spec.y(),spec.z()),spec))throw new IllegalArgumentException("typed generated tile verification failed");
+ }
+ static boolean typedTileMatches(BlockState state,CityOperations.BlockEntitySpec spec){
+  if(!(state instanceof Container c)||!c.isSnapshot()||!c.getPersistentDataContainer().isEmpty())return false;
+  if(spec.lootTable()!=null){
+   return c instanceof Lootable loot&&loot.getLootTable()!=null&&loot.getLootTable().getKey().toString().equals(spec.lootTable())&&loot.getSeed()==spec.lootSeed();
+  }
+  return Arrays.stream(c.getSnapshotInventory().getContents()).noneMatch(item->item!=null&&item.getType()!=Material.AIR);
  }
  private static Beehive nativeNest(LimitedRegion r,Pos p) {
   BlockState state=r.getBlockState(p.x(),p.y(),p.z());

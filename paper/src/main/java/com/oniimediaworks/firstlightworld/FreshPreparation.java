@@ -100,17 +100,33 @@ final class FreshPreparation {
   var expected=new LinkedHashMap<Cell,BlockData>();var graded=new BitSet(256);
   for(var mask:plan.gradeMask())for(int lx=mask.x0();lx<=mask.x1();lx++)for(int lz=mask.z0();lz<=mask.z1();lz++){
    graded.set(lz*16+lx);
-   for(int y=grade-3;y<grade;y++)expected.put(new Cell(lx,y,lz),stage.intended("minecraft:dirt"));
-   expected.put(new Cell(lx,grade,lz),stage.intended("minecraft:grass_block"));
+   int g=plan.groundY(lx,lz,grade);
+   for(int y=g-3;y<g;y++)expected.put(new Cell(lx,y,lz),stage.intended("minecraft:dirt")); 
+   expected.put(new Cell(lx,g,lz),stage.intended("minecraft:grass_block"));
   }
   for(var op:plan.operations())for(int lx=op.x0();lx<=op.x1();lx++)for(int lz=op.z0();lz<=op.z1();lz++)for(int y=op.y0();y<=op.y1();y++)
    expected.put(new Cell(lx,y,lz),stage.intended(op.state()));
+  for(var op:plan.belowgroundOperations())for(int lx=op.x0();lx<=op.x1();lx++)for(int lz=op.z0();lz<=op.z1();lz++)for(int y=op.y0();y<=op.y1();y++)
+   expected.put(new Cell(lx,y,lz),stage.intended(op.state()));
+  for(var op:plan.surfaceApertureOperations())for(int lx=op.x0();lx<=op.x1();lx++)for(int lz=op.z0();lz<=op.z1();lz++)for(int y=op.y0();y<=op.y1();y++)
+   expected.put(new Cell(lx,y,lz),stage.intended(op.state()));
+  // Coherent under-pad support from native generation. Never fill an intentional explicit belowground
+  // cavity: its air/structural states already appear in the approved expected volume.
+  for(int i=graded.nextSetBit(0);i>=0;i=graded.nextSetBit(i+1)){
+    int lx=i%16,lz=i/16,g=plan.groundY(lx,lz,grade);
+    for(int y=g-6;y<=g-4;y++){
+      if(y<world.getMinHeight())throw new IllegalArgumentException("grade support outside dimension");
+      Cell cell=new Cell(lx,y,lz);
+      if(!expected.containsKey(cell)&&!PaperCityStage.geo(chunk.getBlock(lx,y,lz).getType()))
+        expected.put(cell,stage.intended("minecraft:stone"));
+    }
+  }
   // Native cross-chunk foliage/logs can intrude above grade in protected road/grass cells.
   // Only grade-mask columns and explicit operations; no broad unplanned terrain sweep.
   for(int i=graded.nextSetBit(0);i>=0;i=graded.nextSetBit(i+1)){
    int lx=i%16,lz=i/16,x=pos.x()*16+lx,z=pos.z()*16+lz;
    int top=Math.min(world.getMaxHeight()-1,world.getHighestBlockYAt(x,z,HeightMap.WORLD_SURFACE));
-   for(int y=grade+1;y<=top;y++)expected.putIfAbsent(new Cell(lx,y,lz),stage.intended("minecraft:air"));
+   for(int y=plan.groundY(lx,lz,grade)+1;y<=top;y++)expected.putIfAbsent(new Cell(lx,y,lz),stage.intended("minecraft:air"));
   }
   if(expected.size()>98304)throw new IllegalArgumentException("repair stage too large");
   var edits=new ArrayList<Edit>();
@@ -129,11 +145,12 @@ final class FreshPreparation {
    }else edits.add(new Edit(b,actual,wanted));
   }
   if(!apply){
-   int biomeDiff=0;
+   int biomeDiff=0,tileDiff=0;
+   for(var tile:plan.blockEntities())if(!PaperCityStage.typedTileMatches(chunk.getBlock(Math.floorMod(tile.x(),16),tile.y(),Math.floorMod(tile.z(),16)).getState(),tile))tileDiff++;
    BitSet quarts=PaperCityStage.biomeQuarts(plan);
    for(int i=quarts.nextSetBit(0);i>=0;i=quarts.nextSetBit(i+1))for(int y=world.getMinHeight();y<world.getMaxHeight();y+=4)
     if(world.getBiome(pos.x()*16+4*(i%4),y,pos.z()*16+4*(i/4))!=stage.selectedBiome())biomeDiff++;
-   return edits.size()+biomeDiff;
+   return edits.size()+biomeDiff+tileDiff;
   }
   for(var e:edits)if(!e.block().getBlockData().equals(e.before()))throw new IllegalArgumentException("late preimage changed");
   int done=0;

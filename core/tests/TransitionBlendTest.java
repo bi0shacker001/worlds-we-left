@@ -2,7 +2,7 @@ package com.oniimediaworks.firstlightworld;
 public final class TransitionBlendTest {
  static void check(boolean b){if(!b)throw new AssertionError();}
  public static void main(String[] args){
-  var m=new WorldManifest(1,"test",42,-362,137,-272,227,72,48,false,6,3,"preview","","",new LifecyclePolicy(false,"protective",true,true,null,1),"","fresh-test","minecraft:plains",null);
+  var m=new WorldManifest(1,"test",42,-362,137,-272,227,72,48,false,6,3,"preview","","",new LifecyclePolicy(false,"protective",true,true,null,1),"","fresh-test","minecraft:plains",null,"flat-grade-v1",new WorldManifest.Basements(false,-64));
   check(!TransitionBlend.apron(m,-362,0,true));
   check(TransitionBlend.apron(m,-362,0,false));
   check(!TransitionBlend.apron(m,-350,0,false));

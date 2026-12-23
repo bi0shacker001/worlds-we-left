@@ -13,9 +13,9 @@ A deterministic Minecraft 1.21.1 world-planning and generation engine with a sha
 - `tools/`: boundary/donor samplers and read-only audit tool sources; some historical donor readers require an external foundation parser.
 - `docs/`: provenance, data contract and test status.
 
-## Local builds
+## Designated build infrastructure
 
-Requires Java 21 plus Python 3.11+ (planners use the standard library). Maven/Gradle are not required for the reproducible local compile path. Supply dependency paths; no application binary, world save, credential, runtime jar or generated plan is committed.
+Run loader packaging on the owner-designated build infrastructure, not the editing workstation. Requires Java 21 plus Python 3.11+ (planners use the standard library). Maven/Gradle are not required for the reproducible local compile path. Supply dependency paths; no application binary, world save, credential, runtime jar or generated plan is committed.
 
 ```sh
 export JAVA_HOME=/path/to/jdk-21
@@ -24,9 +24,9 @@ export GSON_JAR=/path/to/gson-2.10.1.jar
 ./scripts/build.sh planners
 # External exact-version loader API/mapped dependencies (colon-separated classpath):
 export PAPER_API_CP=/path/to/paper-api.jar:/path/to/other-api-dependencies.jar
-./scripts/build.sh paper
+WWL_DESIGNATED_BUILD=1 ./scripts/build.sh paper
 export NEOFORGE_CP=/path/to/mapped-minecraft-1.21.1.jar:/path/to/neoforge-21.1.268.jar:/path/to/dependencies.jar
-./scripts/build.sh neoforge
+WWL_DESIGNATED_BUILD=1 ./scripts/build.sh neoforge
 ```
 
 If only a Java 21 JRE is available, set `JAVA_BIN` and `ECJ_JAR` (Eclipse Compiler 3.38.0) rather than `JAVA_HOME`/javac. Exact tested dependency versions and hashes are in [docs/provenance.md](docs/provenance.md). Core tests regenerate a compact native Python fixture and manifest under ignored `build/`; jars are reproducibly packed without timestamps. Build outputs are in ignored `build/`.
@@ -52,4 +52,4 @@ Village loot verification requires an external vanilla 1.21.1 jar (`WWL_VANILLA_
 
 ## Status and safety
 
-The initial Paper baseline is the previously tested 02e native implementation; current 03 surface/planner work is included as dry-run source and must be independently checked with the tested matching adapter. The NeoForge code currently parses/validates the same manifests and refuses native apply and enabled destructive lifecycle. The Cycles mod is a separate upstream project and not vendored. Do not activate reset hooks, regeneration or city replacement on an established save from this repository without separately qualified adapters, backup/restore and approval. No world contents, player data, credentials or server artifacts belong here. No remote is configured.
+The repository includes the current exact 03 adapter source (previously qualified fixture build), plus prior 02e baseline in Git history. Variable-grade 03 surface-only generation was audited on its fixture; the underground plan remains separate and disabled in this candidate due above-ground stair clearance conflicts. Repository packaging must be run on designated infrastructure; no fresh loader jars are claimed from this assembly. The NeoForge code currently parses/validates the same manifests and refuses native apply and enabled destructive lifecycle. The Cycles mod is a separate upstream project and not vendored. Do not activate reset hooks, regeneration or city replacement on an established save from this repository without separately qualified adapters, backup/restore and approval. No world contents, player data, credentials or server artifacts belong here. No remote is configured.

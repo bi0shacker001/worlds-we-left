@@ -10,7 +10,10 @@ import com.google.gson.*;
 public record WorldManifest(int schemaVersion,String generatorVersion,long worldSeed,
                             int minX,int maxX,int minZ,int maxZ,int cityGradeY,
                             int transitionWidth,boolean seams,int bandBlocks,int maxDelta,
-                            String seamPolicy,String layoutDigest,String manifestDigest,LifecyclePolicy lifecycle,String cityOperationsDigest,String cityGenerationPolicy,String cityBiome,Reserve reserve) {
+                            String seamPolicy,String layoutDigest,String manifestDigest,LifecyclePolicy lifecycle,String cityOperationsDigest,String cityGenerationPolicy,String cityBiome,Reserve reserve,String elevationPolicy,Basements basements) {
+    public record Basements(boolean enabled,int minY) {
+        public Basements{if(minY< -64||minY>319)throw new IllegalArgumentException("invalid belowground min Y");}
+    }
     public record Reserve(int minX,int maxX,int minZ,int maxZ) {
         public Reserve{if(minX>maxX||minZ>maxZ)throw new IllegalArgumentException("invalid natural reserve");}
         boolean intersectsChunk(int cx,int cz){long x=(long)cx*16,z=(long)cz*16;return x<=maxX&&x+15>=minX&&z<=maxZ&&z+15>=minZ;}
@@ -41,6 +44,15 @@ public record WorldManifest(int schemaVersion,String generatorVersion,long world
         if(!cityBiome.matches("minecraft:[a-z0-9_]+"))throw new IllegalArgumentException("invalid vanilla city biome");
         if(!("preview".equals(cityPolicy)||"apply".equals(cityPolicy)||"fresh-test".equals(cityPolicy))||
           !opsDigest.isEmpty()&&!opsDigest.matches("[a-f0-9]{64}")||!"preview".equals(cityPolicy)&&opsDigest.isEmpty())throw new IllegalArgumentException("invalid city generation policy");
+        String elevationPolicy=rules.has("city")&&rules.getAsJsonObject("city").has("elevation_policy")?rules.getAsJsonObject("city").get("elevation_policy").getAsString():"flat-grade-v1";
+        if(!("flat-grade-v1".equals(elevationPolicy)||"shared-graded-field-v1".equals(elevationPolicy)))throw new IllegalArgumentException("unknown city elevation policy");
+        Basements basements=new Basements(false,-64);
+        if(rules.has("city")&&rules.getAsJsonObject("city").has("basements")){
+          var b=rules.getAsJsonObject("city").getAsJsonObject("basements");
+          boolean active=b.get("enabled").getAsBoolean();
+          basements=new Basements(active,active||b.has("min_y")?integer(b,"min_y"):-64);
+        }
+        if(basements.enabled()&&!"fresh-test".equals(cityPolicy))throw new IllegalArgumentException("basements require explicit fresh-test generation");
         Reserve reserve=null;
         if(rules.has("city")&&rules.getAsJsonObject("city").has("natural_reserve_bounds")){
           var r=rules.getAsJsonObject("city").getAsJsonArray("natural_reserve_bounds");
@@ -48,7 +60,7 @@ public record WorldManifest(int schemaVersion,String generatorVersion,long world
           reserve=new Reserve(number(r.get(0)).intValueExact(),number(r.get(1)).intValueExact(),number(r.get(2)).intValueExact(),number(r.get(3)).intValueExact());
         }
         return new WorldManifest(1,version,number(root.get("world_seed")).longValueExact(),
-           x0,x1,z0,z1,grade,transition,enabled,band,delta,policy,digest,sha(bytes),LifecyclePolicy.parse(rules),opsDigest,cityPolicy,cityBiome,reserve);
+           x0,x1,z0,z1,grade,transition,enabled,band,delta,policy,digest,sha(bytes),LifecyclePolicy.parse(rules),opsDigest,cityPolicy,cityBiome,reserve,elevationPolicy,basements);
     }
     private static java.math.BigDecimal number(JsonElement e){
         if(e==null||!e.isJsonPrimitive()||!e.getAsJsonPrimitive().isNumber())throw new IllegalArgumentException("expected JSON numeric field");
