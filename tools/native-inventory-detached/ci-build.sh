@@ -12,6 +12,7 @@ printf '%s  %s\n' 020b6831758cfbaad2890d77eb05d664758319c12a1b190f6abf40323e9612
 export PAPER_RUNTIME="$out/runtime"
 case "${WWL_NATIVE_PROBE:?}" in
  context) (cd context; bash build-ci.sh); cp context/build/WWLContextVirtualProof.jar "$out/probe.jar";;
+ physical) (cd context-physical; bash build-ci.sh); cp context-physical/build/WWLPhysicalContextProof.jar "$out/probe.jar";;
  detached|profile) (cd detached; bash build.sh); cp detached/build/WWLDetachedTerrainProbe.jar "$out/probe.jar";;
  registry) (cd registry; bash build-ci.sh); cp registry/build/WWLNativeRegistryInventory.jar "$out/probe.jar";;
  *) exit 2;;

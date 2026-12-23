@@ -1,0 +1,8 @@
+name: WWLPhysicalContextProof
+version: 0.1
+main: com.oniimediaworks.wwlboundary.detached.PhysicalContextProbe
+api-version: '1.21.1'
+load: STARTUP
+commands:
+  wwlphysical:
+    description: Isolated old and target scratch context probe

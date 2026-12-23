@@ -1,8 +1,8 @@
-name: WWL actual native old-boundary-first detached terrain proof
+name: WWL actual physical public old native context import target proof
 on:
   workflow_dispatch:
   push:
-    branches: [ci/actual-virtual-native-boundary-context]
+    branches: [ci/physical-old-native-context-proof]
 permissions:
   contents: read
 jobs:
@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        probe: [context]
+        probe: [physical]
     env:
       WWL_DESIGNATED_BUILD: '1'
       WWL_NATIVE_PROBE: ${{ matrix.probe }}
@@ -27,4 +27,4 @@ jobs:
       - name: Compile exact pinned Paper native adapter
         run: bash tools/native-inventory-detached/ci-build.sh
       - name: Test public-seed isolated exact native runtime
-        run: python3 tools/native-inventory-detached/run-ci.py
+        run: python3 tools/native-inventory-detached/physical-context-ci.py
