@@ -22,8 +22,9 @@ jobs:
           java -cp /tmp/wwl-protection-tests ProtectionRegistryStoreTest
       - name: Test native wet-column authorization in isolation
         run: |
-          javac -d /tmp/wwl-protection-tests tools/native-inventory-detached/detached/src/main/java/com/oniimediaworks/wwlboundary/detached/PerimeterWetGuard.java tools/native-inventory-detached/detached/tests/PerimeterWetGuardTest.java
+          javac -d /tmp/wwl-protection-tests tools/native-inventory-detached/detached/src/main/java/com/oniimediaworks/wwlboundary/detached/{NativeGround,NativeSurfaceKind,PerimeterWetGuard}.java tools/native-inventory-detached/detached/tests/{PerimeterWetGuardTest,NativeSurfaceKindTest}.java
           java -cp /tmp/wwl-protection-tests com.oniimediaworks.wwlboundary.detached.PerimeterWetGuardTest
+          java -cp /tmp/wwl-protection-tests com.oniimediaworks.wwlboundary.detached.NativeSurfaceKindTest
   native-writer-build:
     runs-on: ubuntu-24.04
     env:

@@ -11,7 +11,7 @@ final class PerimeterWetGuard {
  static void need(boolean c,String why){if(!c)throw new IllegalArgumentException(why);}
  static boolean air(String s){return Set.of("minecraft:air","minecraft:cave_air","minecraft:void_air").contains(s);}
  static boolean ordinaryWater(String s){return s.matches("minecraft:water\\[level=(?:[0-9]|1[0-5])\\]");}
- static boolean wetSurface(String s){return ordinaryWater(s)||s.startsWith("minecraft:kelp")||s.startsWith("minecraft:seagrass")||s.startsWith("minecraft:tall_seagrass")||s.contains("waterlogged=true");}
+ static boolean wetSurface(String s){return NativeSurfaceKind.wet(s);}
  static boolean structural(String s){return s!=null&&(s.equals("minecraft:stone_bricks")||s.equals("minecraft:chiseled_stone_bricks")||s.startsWith("minecraft:stone_brick_stairs["));}
  static boolean material(String s){return structural(s)||s.equals("minecraft:air");}
  static void validate(Column c,Map<Integer,String> writes,IntFunction<String> nativeState,Predicate<String> solid){

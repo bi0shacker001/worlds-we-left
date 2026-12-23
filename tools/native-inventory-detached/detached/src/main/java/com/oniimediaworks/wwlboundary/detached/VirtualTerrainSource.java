@@ -16,15 +16,6 @@ import java.util.*;
 public final class VirtualTerrainSource implements AnalyticalTerrainSampler.Source {
  public static final String VERSION="paper133-detached-surface-carvers/v2";
  public static final int MIN_Y=-64,MAX_Y=319;
- private static final Set<String> GEOLOGY=Set.of("bedrock","stone","deepslate","granite","diorite","andesite",
- "tuff","calcite","dripstone_block","gravel","sand","red_sand","sandstone","red_sandstone","dirt","coarse_dirt",
- "grass_block","podzol","mycelium","mud","clay","rooted_dirt","terracotta","white_terracotta","orange_terracotta",
- "yellow_terracotta","brown_terracotta","red_terracotta","light_gray_terracotta","packed_mud","moss_block",
- "snow_block","packed_ice","blue_ice","ice","basalt","smooth_basalt","blackstone","obsidian",
- "coal_ore","iron_ore","copper_ore","gold_ore","redstone_ore","lapis_ore","diamond_ore","emerald_ore",
- "deepslate_coal_ore","deepslate_iron_ore","deepslate_copper_ore","deepslate_gold_ore","deepslate_redstone_ore",
- "deepslate_lapis_ore","deepslate_diamond_ore","deepslate_emerald_ore","raw_iron_block","raw_copper_block");
- private static final Set<String> NON_GROUND=Set.of("air","cave_air","void_air","water","lava","snow","powder_snow");
  private final DetachedTerrain sampler;
  private final AnalyticalTerrainSampler.Identity identity;
  private final int maxCachedChunks,minChunkX,minChunkZ,maxChunkX,maxChunkZ;
@@ -100,9 +91,9 @@ public final class VirtualTerrainSource implements AnalyticalTerrainSampler.Sour
   // Find first qualified top substrate, not fluid, snow layer or powder snow.
   // Unknown top state is not skipped: this column cannot nominate a ground.
   for(int y=MAX_Y;y>=MIN_Y;y--){
-   String b=base(block(s,lx,y,lz));
-   if(NON_GROUND.contains(b))continue;
-   if(GEOLOGY.contains(b)){ground=y;break;}
+   String state=block(s,lx,y,lz);String b=base(state);
+   if(NativeSurfaceKind.skip(state))continue;
+   if(NativeSurfaceKind.geology(b)){ground=y;break;}
    return Optional.empty();
   }
   if(ground==Integer.MIN_VALUE)return Optional.empty();

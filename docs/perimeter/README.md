@@ -113,3 +113,14 @@ operator override. Paper still lacks the actual provider; source contract is
 ready but no active Paper Cycle runtime is claimed. Wall planning now handles
 small local support deficits via exact retaining foundations or grade-state
 local detours and verifies true enclosure of roads and parcels.
+
+Actual frozen-ocean preflight revealed inconsistent geology definitions between
+survey and writer; both now import the same explicit known stock NativeGround
+classifier (shared with boundary lane). Stable packed/blue ice, snow block and
+obsidian are actual solid substrate; ordinary ice is treated as a frozen wet
+surface, not dry terrain or authorized pier water. Native profile records exact
+wet surface state alongside legacy-compatible column rows. Sparse piers only
+nominate actual ordinary water with direct solid supports, while nonpier spans
+may cross frozen/native water without touching it. Unknown upper states and
+exposed lava are refused, not silently skipped to lower terrain. No max grade
+bound relaxation.
