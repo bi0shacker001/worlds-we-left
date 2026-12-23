@@ -41,6 +41,13 @@ def run(S,main,rural):
    F.append((q,y,dx,dz,tx,tz))
  F.sort(key=lambda v:math.dist(v[0],(cx,cz)))
  best=None
+ anchored=rural.get('origin_plaza')
+ if anchored:
+  box=anchored['bounds'];M=rect(box);C=set(map(tuple,anchored['connector_columns']));y=anchored['ground_y']
+  assert M<=A0 and not M&(P|road.keys()|wet) and C<=R.keys() and all(R[t]==y for t in C)
+  assert any(t in M for q in C for t in adj(q))
+  assert all(abs(H[t]-y)<=site.get('origin_grade_bound',16) for t in M)
+  best=(0,box,M,C,y);F=[]
  for q,y,dx,dz,tx,tz in F[:1800]:
   for dist in (3,6,10):
    # Orient long public square frontage along road direction.
@@ -58,7 +65,7 @@ def run(S,main,rural):
   if best is not None and math.dist(q,(cx,cz))>best[0]+65:break
  plaza=None
  if best:
-  _,box,M,C,y=best;plaza={'bounds':box,'ground_y':y,'connector_columns':sorted(C),'max_native_delta':max(abs(H[t]-y) for t in M),'area':len(M),'status':'reserved public square support only; fountain/portal/market/welcome shaft planning pending'}
+  _,box,M,C,y=best;plaza={'bounds':box,'ground_y':y,'connector_columns':sorted(C),'max_native_delta':max(abs(H[t]-y) for t in M),'area':len(M),'status':'origin-anchored public square and flush connector' if anchored else 'reserved public square support only; fountain/portal/market/welcome shaft planning pending'}
   P|=M;G.update({q:y for q in M});R.update({q:y for q in C});road.update({q:y for q in C|M})
  # Native greenways: choose six connected irregular dry-slope areas abutting
  # road clear of all built reservations, leave their elevations native.

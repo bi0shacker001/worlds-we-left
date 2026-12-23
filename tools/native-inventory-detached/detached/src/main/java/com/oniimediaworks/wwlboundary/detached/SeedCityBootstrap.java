@@ -15,13 +15,14 @@ import org.bukkit.plugin.java.JavaPlugin;
 final class SeedCityBootstrap {
  record Result(NativeCityPlan plan,int x,int y,int z){}
  static void need(boolean c,String m){if(!c)throw new IllegalStateException(m);}
- static Result result(Path file,long seed)throws Exception{
+ static Result result(Path file,long seed,boolean anchored)throws Exception{
   var plan=new NativeCityPlan(file,false);
   need(plan.seed==seed,"generated plan does not match actual world seed");
   var doc=JsonParser.parseString(Files.readString(file)).getAsJsonObject();
   var spawn=doc.getAsJsonArray("spawn");
   need(spawn!=null&&spawn.size()==3,"city planner must reserve valid spawn");
   int x=spawn.get(0).getAsInt(),y=spawn.get(1).getAsInt(),z=spawn.get(2).getAsInt();
+  need(!anchored||x==0&&z==0&&plan.originAnchored,"seed-derived first city must center square and spawn at (0,0); existing non-origin worlds require explicit migration");
   need(y>-63&&y<319&&plan.slices.containsKey(new NativeCityPlan.Key(x>>4,z>>4)),"spawn must be inside generated city");
   return new Result(plan,x,y,z);
  }
@@ -43,8 +44,9 @@ final class SeedCityBootstrap {
   return m;
  }
  static Result prepare(JavaPlugin plugin,CraftWorld world,VirtualTerrainSource source,boolean resume)throws Exception{
+  boolean anchored=plugin.getConfig().getBoolean("server-mode",true);
   Path cache=world.getWorldFolder().toPath().resolve("wwl-generated-city.json");
-  if(resume&&Files.isRegularFile(cache,LinkOption.NOFOLLOW_LINKS))return result(cache,world.getSeed());
+  if(resume&&Files.isRegularFile(cache,LinkOption.NOFOLLOW_LINKS))return result(cache,world.getSeed(),anchored);
   // Cache loss is recoverable by same seed/settings; existing journal identity
   // still prevents changed plan publication across already existing chunks.
   if(resume)plugin.getLogger().warning("World plan cache missing; deriving again from same seed/settings before admission");
@@ -55,10 +57,12 @@ final class SeedCityBootstrap {
   var c=plugin.getConfig();
   Path settings=scratch.resolve("settings.json");
   var section=c.getConfigurationSection("city.planner");
-  Files.writeString(settings,new Gson().toJson(section==null?Map.of():yaml(section)));
-  int cx=c.getInt("city.site-center-x",0),cz=c.getInt("city.site-center-z",0);
-  int width=c.getInt("city.survey-width",1024),depth=c.getInt("city.survey-depth",1024);
-  int attempts=c.getInt("city.site-attempts",4);
+  var plannerSettings=new TreeMap<String,Object>(section==null?Map.of():yaml(section));
+  plannerSettings.put("server_mode",anchored);plannerSettings.put("spawn_gen",true);
+  Files.writeString(settings,new Gson().toJson(plannerSettings));
+  int cx=anchored?0:c.getInt("city.site-center-x",0),cz=anchored?0:c.getInt("city.site-center-z",0);
+  int width=c.getInt("city.survey-width",anchored?1152:1024),depth=c.getInt("city.survey-depth",anchored?1152:1024);
+  int attempts=anchored?1:c.getInt("city.site-attempts",4);
   need(width>=640&&width<=1536&&depth>=640&&depth<=1536&&width%16==0&&depth%16==0&&(long)width*depth<=2_000_000L&&attempts>=1&&attempts<=12,"bounded city survey settings");
   var candidates=new ArrayList<int[]>();candidates.add(new int[]{cx,cz});
   var rng=new SplittableRandom(world.getSeed()^0x57574c5f63697479L);
@@ -70,7 +74,7 @@ final class SeedCityBootstrap {
    int dz=(dir==2?1:dir==3?-1:0)*ring*1536;
    candidates.add(new int[]{cx+dx,cz+dz});
   }
-  boolean patchScout=c.getBoolean("city.site-patch-scout",true);
+  boolean patchScout=!anchored&&c.getBoolean("city.site-patch-scout",true);
   int limit="true".equals(System.getenv("GITHUB_ACTIONS"))?2:4;
   int workers=c.getInt("city.planning-workers",Math.max(1,Math.min(limit,Runtime.getRuntime().availableProcessors()-1)));
   need(workers>=1&&workers<=limit,"bounded preliminary planning worker count");
@@ -100,7 +104,7 @@ final class SeedCityBootstrap {
    for(int i=0;i<candidates.size();i++)if(!seen.contains(i))ordering.add(candidates.get(i));
    candidates=ordering;
   }
-  if(!patchScout&&c.getBoolean("city.sparse-scout",true)){
+  if(!anchored&&!patchScout&&c.getBoolean("city.sparse-scout",true)){
    record Ranked(int[] pt,long score,String tie){}
    var rank=new ArrayList<Ranked>();
    try{
@@ -117,7 +121,7 @@ final class SeedCityBootstrap {
    }catch(RuntimeException ex){plugin.getLogger().warning("WWL seed sparse scout unavailable; using original exact candidate order: "+ex.getMessage());}
   }
   List<String> refusals=new ArrayList<>();
-  boolean preliminary=c.getBoolean("city.preliminary-surface-survey",false);
+  boolean preliminary=!anchored&&c.getBoolean("city.preliminary-surface-survey",false);
   record Survey(int minX,int maxX,int minZ,int maxZ){}
   long totalStart=System.nanoTime();
   for(int i=0;i<candidates.size();i++){
@@ -161,7 +165,18 @@ final class SeedCityBootstrap {
      String details=String.join(" | ",lines.subList(Math.max(0,lines.size()-8),lines.size()));
      throw new IllegalStateException("planner declined native candidate: "+details);
     }
-    Path planFile=output.resolve("city-plan.json");var generated=result(planFile,world.getSeed());planned=true;
+    Path planFile=output.resolve("city-plan.json");var generated=result(planFile,world.getSeed(),anchored);planned=true;
+    if(anchored){
+     var actualDoc=JsonParser.parseString(Files.readString(planFile)).getAsJsonObject();
+     var actualSource=actualDoc.getAsJsonObject("origin_policy").get("actual_source_profile_sha256").getAsString();
+     // Verify origin plan is actually bound to the just-produced native
+     // survey, not merely a correctly formatted digest or transformed donor.
+     try(var input=Files.newInputStream(survey)){
+      var md=java.security.MessageDigest.getInstance("SHA-256");
+      input.transferTo(new java.security.DigestOutputStream(java.io.OutputStream.nullOutputStream(),md));
+      need(actualSource.equals(HexFormat.of().formatHex(md.digest())),"origin plan native survey identity mismatch");
+     }
+    }
     plugin.getLogger().info("WWL seed regional planner seconds="+(System.nanoTime()-start)/1e9);
     start=System.nanoTime();
     // Resolve terrain and structure in memory, including all lateral support.

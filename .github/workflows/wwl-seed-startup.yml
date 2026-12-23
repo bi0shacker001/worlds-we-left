@@ -1,7 +1,7 @@
-name: WWL shared native frozen surface classifier and actual seed123 full traversal
+name: WWL origin-anchored city and ordinary native player demand
 on:
   push:
-    branches: [ci/wwl-native-surface-classifier]
+    branches: [ci/wwl-origin-anchor]
 permissions:
   contents: read
 jobs:
@@ -9,8 +9,9 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
-        seed: [123]
+        seed: [42, 123, 8675309, -987654321]
     timeout-minutes: 120
     env:
       WWL_DESIGNATED_BUILD: '1'
@@ -33,7 +34,7 @@ jobs:
         run: python3 tools/native-inventory-detached/engine-seed-player-ci.py
       - uses: actions/upload-artifact@v4
         with:
-          name: WWL-shared-surface-engine-${{ matrix.seed }}
+          name: WWL-origin-engine-${{ matrix.seed }}
           retention-days: 14
           if-no-files-found: error
           path: ${{ env.WWL_NATIVE_OUTPUT }}/city-player-artifact/

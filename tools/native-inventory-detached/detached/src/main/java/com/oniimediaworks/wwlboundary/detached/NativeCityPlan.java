@@ -15,13 +15,18 @@ import java.nio.charset.StandardCharsets;
 final class NativeCityPlan {
  record Key(int x,int z){}
  record Op(int x0,int y0,int z0,int x1,int y1,int z1,String state){}
- record Slice(int[] grade,List<Op> structure,List<Op> ecology,List<Op> bridge){}
+ record Engineered(int ground,Integer water,int target,String kind){}
+ record Slice(int[] grade,List<Op> structure,List<Op> ecology,List<Op> bridge,Map<Integer,Engineered> engineered){}
  record Support(int x,int z,int bottom,int top,boolean anchored){}
  record Entry(DetachedTerrain.Snapshot terrain,DetachedTerrain.Snapshot structure,DetachedTerrain.Snapshot output,String pin,List<Support> support,BitSet protectedCells){}
  final long seed;
  final String digest;
  final Map<Key,Slice> slices;
  final int maxCutFill;
+ final boolean originAnchored;
+ final int[] plazaBounds;
+ final int plazaGround;
+ final boolean engineeredOrigin;
  static String semanticDigest(int x,int z,DetachedTerrain.Snapshot snapshot){
   return digest(x,z,snapshot,null);
  }
@@ -69,9 +74,25 @@ final class NativeCityPlan {
   digest=RegistryFingerprint.sha(raw);
   var d=JsonParser.parseString(new String(raw,StandardCharsets.UTF_8)).getAsJsonObject();
   need(integer(d.get("schema_version"))==1&&d.get("stage").getAsString().equals("terrain-confirmed"),"confirmed public plan required");
+  originAnchored=d.has("origin_policy");
+  int[] parsedPlaza=null;int parsedGround=0;boolean parsedEngineered=false;
+  if(originAnchored){
+   var origin=d.getAsJsonObject("origin_policy");var anchor=origin.getAsJsonArray("anchor");
+   need(anchor.size()==2&&integer(anchor.get(0))==0&&integer(anchor.get(1))==0,"first city anchor must be world origin");
+   var plaza=origin.getAsJsonArray("plaza_bounds");
+   need(plaza.size()==4&&integer(plaza.get(0))<0&&integer(plaza.get(2))<0&&integer(plaza.get(0))+integer(plaza.get(1))==0&&integer(plaza.get(2))+integer(plaza.get(3))==0,"first square must be centered at world origin");
+   var spawn=d.getAsJsonArray("spawn");need(spawn.size()==3&&integer(spawn.get(0))==0&&integer(spawn.get(2))==0,"first spawn must be world origin");
+   parsedPlaza=new int[]{integer(plaza.get(0)),integer(plaza.get(1)),integer(plaza.get(2)),integer(plaza.get(3))};
+   parsedGround=integer(spawn.get(1))-1;
+   need(parsedPlaza[1]<=64&&parsedPlaza[3]<=64&&parsedGround>=-32&&parsedGround<200,"bounded origin square");
+   need(origin.get("actual_source_profile_sha256").getAsString().matches("[0-9a-f]{64}"),"actual origin terrain survey identity");
+   need(Set.of("native-fit","engineered-core-v1").contains(origin.get("terrain_mode").getAsString()),"unqualified origin terrain policy");
+   parsedEngineered=origin.get("terrain_mode").getAsString().equals("engineered-core-v1");
+  }
+  plazaBounds=parsedPlaza;plazaGround=parsedGround;engineeredOrigin=parsedEngineered;
   maxCutFill=d.has("max_cut_fill")?integer(d.get("max_cut_fill")):12;need(maxCutFill>=0&&maxCutFill<=32,"explicit bounded cut/fill");
-  seed=d.get("world_seed").getAsLong();need(!publicOnly||Set.of(42L,123L,20261223L,8675309L).contains(seed),"public test seed only");
-  var chunks=d.getAsJsonObject("chunks");need(chunks.size()>0&&chunks.size()<=1600,"bounded city");
+  seed=d.get("world_seed").getAsLong();need(!publicOnly||Set.of(42L,123L,20261223L,8675309L,-987654321L).contains(seed),"public test seed only");
+  var chunks=d.getAsJsonObject("chunks");need(chunks.size()>0&&chunks.size()<=(originAnchored?4096:1600),"bounded city");
   Map<Key,Slice> result=new LinkedHashMap<>();
   for(var e:chunks.entrySet()){
    String[] xy=e.getKey().split(",",-1);need(xy.length==2,"key");
@@ -86,12 +107,40 @@ final class NativeCityPlan {
     for(int iz=z;iz<=zz;iz++)for(int ix=x;ix<=xx;ix++){int i=ix+16*iz;need(grades[i]==Integer.MIN_VALUE,"duplicate grade");grades[i]=y;}
    }
    var bridge=ops(c,"bridge_operations",grades);
-   need(Arrays.stream(grades).anyMatch(v->v!=Integer.MIN_VALUE)||!bridge.isEmpty(),"empty slice");
-   result.put(k,new Slice(grades,ops(c,"operations",grades),ops(c,"ecology_operations",grades),bridge));
+
+   Map<Integer,Engineered> engineering=new HashMap<>();
+   if(c.has("engineered_terrain_columns")){
+    need(engineeredOrigin,"engineered origin terrain requires explicit policy");
+    for(var rawColumn:c.getAsJsonArray("engineered_terrain_columns")){
+     var a=rawColumn.getAsJsonArray();need(a.size()==7,"engineered column record");
+     int x=integer(a.get(0)),z=integer(a.get(1)),bed=integer(a.get(2)),target=integer(a.get(4)),fill=integer(a.get(5));
+     Integer wet=a.get(3).isJsonNull()?null:integer(a.get(3));String kind=a.get(6).getAsString();
+     need(x>=0&&x<16&&z>=0&&z<16&&bed>=-63&&bed<320&&target==fill&&Math.abs(target-bed)<=64,"engineered column bounds or grade disagreement");
+     boolean submerged=kind.equals("submerged-bank");
+     need(submerged?grades[x+16*z]==Integer.MIN_VALUE:grades[x+16*z]==target,"engineered column dry ownership disagreement");
+     need(Set.of("dry-core","retaining-grade","reclaimed-bank","submerged-bank").contains(kind),"unknown engineered terrain kind");
+     need(submerged?wet!=null&&bed<target&&target<wet:wet==null&&!kind.equals("reclaimed-bank")||wet!=null&&kind.equals("reclaimed-bank")&&wet>bed&&wet<target,"reclaimed land or submerged bank must preserve qualified wet extent");
+     need(engineering.putIfAbsent(x+16*z,new Engineered(bed,wet,target,kind))==null,"duplicate engineered column");
+    }
+   }
+   need(Arrays.stream(grades).anyMatch(v->v!=Integer.MIN_VALUE)||!bridge.isEmpty()||!engineering.isEmpty(),"empty slice");
+   result.put(k,new Slice(grades,ops(c,"operations",grades),ops(c,"ecology_operations",grades),bridge,Map.copyOf(engineering)));
   }
   slices=Map.copyOf(result);
+  if(originAnchored)for(int z=plazaBounds[2];z<=plazaBounds[3];z++)for(int x=plazaBounds[0];x<=plazaBounds[1];x++){
+   var slice=slices.get(new Key(x>>4,z>>4));
+   need(slice!=null&&slice.grade[(x&15)+16*(z&15)]==plazaGround,"origin square has unowned or nonlevel grade at "+x+","+z);
+  }
  }
- static DetachedTerrain.Snapshot blocks(DetachedTerrain.Snapshot s,List<String> b,BitSet mask){return new DetachedTerrain.Snapshot(List.copyOf(b),s.biomes(),s.postprocess(),Arrays.stream(mask.toLongArray()).boxed().toList(),0,0,0,0);}
+ static DetachedTerrain.Snapshot blocks(DetachedTerrain.Snapshot s,List<String> b,BitSet mask){return blocks(s,b,mask,Set.of());}
+ static int markIndex(int section,int p){return section*4096+(p&15)+16*((p>>>8)&15)+256*((p>>>4)&15);}
+ static DetachedTerrain.Snapshot blocks(DetachedTerrain.Snapshot s,List<String> b,BitSet mask,Set<Integer> obsolete){
+  var marks=new ArrayList<List<Integer>>();
+  for(int section=0;section<s.postprocess().size();section++){
+   var row=new ArrayList<Integer>();for(int p:s.postprocess().get(section))if(!obsolete.contains(markIndex(section,p)))row.add(p);marks.add(List.copyOf(row));
+  }
+  return new DetachedTerrain.Snapshot(List.copyOf(b),s.biomes(),List.copyOf(marks),Arrays.stream(mask.toLongArray()).boxed().toList(),0,0,0,0);
+ }
  static boolean carver(DetachedTerrain.Snapshot s,int i){return i/64<s.airCarvingMask().size()&&(s.airCarvingMask().get(i/64)&(1L<<(i%64)))!=0;}
  static void edit(List<String> b,DetachedTerrain.Snapshot s,Set<Integer> marks,BitSet mask,int i,String next,boolean terrain){
   if(b.get(i).equals(next))return;
@@ -104,12 +153,44 @@ final class NativeCityPlan {
  Entry resolve(VirtualTerrainSource source,Key k){
   Slice slice=Objects.requireNonNull(slices.get(k),"unowned city slice");
   var e=source.chunk(k.x,k.z);var old=e.snapshot();var list=new ArrayList<>(old.blocks());
-  List<Support> supports=new ArrayList<>();Set<Integer> marks=new HashSet<>();var mask=BitSet.valueOf(old.airCarvingMask().stream().mapToLong(Long::longValue).toArray());
+  List<Support> supports=new ArrayList<>();Set<Integer> marks=new HashSet<>(),obsolete=new HashSet<>();var mask=BitSet.valueOf(old.airCarvingMask().stream().mapToLong(Long::longValue).toArray());
   for(int section=0;section<24;section++)for(int p:old.postprocess().get(section))marks.add(section*4096+(p&15)+16*((p>>>8)&15)+256*((p>>>4)&15));
   for(int z=0;z<16;z++)for(int x=0;x<16;x++){
-   int grade=slice.grade[x+16*z];if(grade==Integer.MIN_VALUE)continue;
+   int grade=slice.grade[x+16*z];
+   var design=slice.engineered.get(x+16*z);
+   if(grade==Integer.MIN_VALUE&&design==null)continue;
    int ground=VirtualTerrainSource.groundY(e,x,z).orElseThrow(()->new IllegalArgumentException("unknown terrain substrate"));
-   need(Math.abs(grade-ground)<=maxCutFill,"grade exceeds explicit city cut/fill bound at "+k+" "+x+","+z+" actual="+ground+" planned="+grade);
+   if(design!=null&&design.kind.equals("submerged-bank")){
+    need(design.ground==ground&&grade==Integer.MIN_VALUE,"submerged bank native bed disagreement");
+    need(solid(old.blocks().get(idx(x,ground,z)))&&ground>-64&&solid(old.blocks().get(idx(x,ground-1,z))),"submerged bank requires exact solid bed support");
+    for(int y=ground+1;y<320;y++){
+     String actual=old.blocks().get(idx(x,y,z));
+     need(y<=design.water?actual.equals("minecraft:water[level=0]"):air(actual),"submerged bank requires exact ordinary surface water at "+k+" "+x+","+y+","+z);
+     if(y<=design.target){
+      int i=idx(x,y,z);if(marks.remove(i))obsolete.add(i);
+      list.set(i,"minecraft:stone");mask.clear(i);
+     }
+    }
+    continue;
+   }
+   need(Math.abs(grade-ground)<=(design==null?maxCutFill:64),"grade exceeds explicit city cut/fill bound at "+k+" "+x+","+z+" actual="+ground+" planned="+grade);
+   if(design!=null){
+    need(design.ground==ground&&design.target==grade,"engineered native ground/target drift at "+k+" "+x+","+z);
+    for(int y=ground+1;y<320;y++){
+     String actual=old.blocks().get(idx(x,y,z));
+     if(design.water!=null&&y<=design.water)need(actual.equals("minecraft:water[level=0]"),"reclamation needs contiguous actual ordinary source water at "+k+" "+x+","+y+","+z+" found "+actual);
+     else need(air(actual)||actual.startsWith("minecraft:snow["),"engineered surface obstruction "+actual+" at "+k+" "+x+","+y+","+z);
+    }
+    if(design.water!=null){
+     // Only exact obsolete *surface water* intents at explicitly reclaimed
+     // voxels are superseded. Cave/fluid marks anywhere else remain native.
+     for(int y=ground+1;y<=design.water;y++){
+      int i=idx(x,y,z);
+      if(marks.remove(i))obsolete.add(i);
+      list.set(i,y<grade-2?"minecraft:stone":"minecraft:dirt");mask.clear(i);
+     }
+    }
+   }
    int sy=Math.min(grade,ground)-1,base=sy;
    int bottom=Math.max(-64,sy-32);
    while(base>=bottom&&air(list.get(idx(x,base,z))))base--;
@@ -120,7 +201,7 @@ final class NativeCityPlan {
    // connected lateral support against the entire resolved grade domain.
    int start=anchored?base+1:Math.max(base+1,sy-1);
    for(int y=start;y<=sy;y++)if(air(list.get(idx(x,y,z))))edit(list,old,marks,mask,idx(x,y,z),"minecraft:stone",true);
-   for(int y=Math.min(grade,ground);y<grade;y++)edit(list,old,marks,mask,idx(x,y,z),"minecraft:dirt",true);
+   for(int y=Math.min(grade,ground);y<grade;y++)edit(list,old,marks,mask,idx(x,y,z),design!=null&&y<grade-2?"minecraft:stone":"minecraft:dirt",true);
    edit(list,old,marks,mask,idx(x,grade,z),"minecraft:grass_block[snowy=false]",true);
    for(int y=grade+1;y<320;y++){
     String a=list.get(idx(x,y,z));if(air(a))continue;
@@ -133,7 +214,7 @@ final class NativeCityPlan {
    }
    supports.add(new Support(k.x*16+x,k.z*16+z,low,grade,anchored));
   }
-  var terrain=blocks(old,list,mask);
+  var terrain=blocks(old,list,mask,obsolete);
   for(var op:slice.structure)apply(op,list,old,marks,mask);
   for(var op:slice.bridge){
    for(int z=op.z0;z<=op.z1;z++)for(int x=op.x0;x<=op.x1;x++)if(slice.grade[x+16*z]==Integer.MIN_VALUE){
@@ -142,9 +223,14 @@ final class NativeCityPlan {
    }
    apply(op,list,old,marks,mask);
   }
-  var structure=blocks(old,list,mask);
+  var structure=blocks(old,list,mask,obsolete);
   for(var op:slice.ecology)apply(op,list,old,marks,mask);
-  var finalSlice=blocks(old,list,mask);
+  var finalSlice=blocks(old,list,mask,obsolete);
+  if(originAnchored)for(int z=0;z<16;z++)for(int x=0;x<16;x++){
+   int wx=k.x*16+x,wz=k.z*16+z;
+   if(wx<plazaBounds[0]||wx>plazaBounds[1]||wz<plazaBounds[2]||wz>plazaBounds[3])continue;
+   need(list.get(idx(x,plazaGround,z)).equals("minecraft:polished_andesite")&&air(list.get(idx(x,plazaGround+1,z)))&&air(list.get(idx(x,plazaGround+2,z))),"origin square floor/clearance mismatch at "+wx+","+wz);
+  }
   String pin=RegistryFingerprint.sha((digest+":"+e.digest()+":"+k).getBytes(StandardCharsets.UTF_8));
   BitSet protectedCells=new BitSet(98304);
   for(int i=0;i<list.size();i++)if(!old.blocks().get(i).equals(list.get(i)))protectedCells.set(i);

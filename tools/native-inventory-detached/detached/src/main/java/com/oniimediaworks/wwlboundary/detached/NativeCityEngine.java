@@ -38,6 +38,7 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
  private final ConcurrentMap<NativeCityPlan.Key,NativeCityPlan.Entry> witnesses=new ConcurrentHashMap<>();
  private final Set<NativeCityPlan.Key> wetSeen=ConcurrentHashMap.newKeySet(),awaitTick=ConcurrentHashMap.newKeySet();
  private boolean trial;
+ private boolean spawnGeneration=true;
  private final Set<NativeCityPlan.Key> recorded=ConcurrentHashMap.newKeySet();
  private final Set<NativeCityPlan.Key> restoredPrepared=ConcurrentHashMap.newKeySet();
  private Map<NativeCityPlan.Key,Integer> featureDistance=Map.of();
@@ -100,6 +101,13 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
  boolean managed(int x,int z){return plan!=null&&plan.slices.containsKey(new NativeCityPlan.Key(x,z));}
  @Override public ChunkGenerator getDefaultWorldGenerator(String name,String id){
   need("confirmed-city".equals(id)&&worldName==null,"explicit confirmed-city generator only");
+  spawnGeneration=getConfig().getBoolean("spawn-gen",true);
+  if(!spawnGeneration){
+   worldName=name;
+   // No city generator means normal native terrain/structures/spawn. The
+   // admission bridge still needs an explicit native-only identity binding.
+   return null;
+  }
   if(Boolean.getBoolean("wwl.engine.loopback-ci")&&System.getProperty("wwl.engine.acceptance.sha256")!=null)readExactInputs(name);
   else {worldName=name;trial=Boolean.getBoolean("wwl.engine.loopback-ci")&&"true".equals(System.getenv("GITHUB_ACTIONS"));}
   return new ChunkGenerator(){
@@ -145,7 +153,18 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
  @EventHandler public void init(WorldInitEvent event){
   if(!Objects.equals(event.getWorld().getName(),worldName))return;
   try{
-   var w=(CraftWorld)event.getWorld();need((plan==null||w.getSeed()==plan.seed)&&Guard.hookActive()&&FullCapBridge.hookActive()&&w.getPlayers().isEmpty()&&w.getLoadedChunks().length==0,"fresh pinned world with native admission hooks");
+   var w=(CraftWorld)event.getWorld();
+   if(!spawnGeneration){
+    need(Guard.hookActive()&&FullCapBridge.hookActive(),"explicit native-only admission hooks");
+    Path journal=getDataFolder().toPath().resolve("publication-ledger/world.uuid");
+    need(!Files.exists(journal)&&!Files.exists(w.getWorldFolder().toPath().resolve("wwl-generated-city.json")),"spawn-gen cannot disable an existing managed city ledger");
+    level=w.getHandle();
+    registration=Guard.registerNativeIntents(worldName,w.getUID(),(x,z)->true,(x,z)->false,(x,z)->false,(x,z)->true,LevelChunk.class,(x,z,o)->false);
+    FullCapBridge.arm(level,k->false,k->true);
+    initialized=true;ready=true;
+    getLogger().info("WWL spawn-gen disabled; native-only world, no city planning or physical pregen");return;
+   }
+   need((plan==null||w.getSeed()==plan.seed)&&Guard.hookActive()&&FullCapBridge.hookActive()&&w.getPlayers().isEmpty()&&w.getLoadedChunks().length==0,"fresh pinned world with native admission hooks");
    Path dir=getDataFolder().toPath().resolve("publication-ledger");
    Path owner=dir.resolve("world.uuid");
    boolean resume=Files.isRegularFile(owner,LinkOption.NOFOLLOW_LINKS);

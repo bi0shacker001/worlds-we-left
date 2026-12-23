@@ -5,7 +5,7 @@ import hashlib,json,os,pathlib,shutil,struct,subprocess,threading,time,re
 assert os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('WWL_DESIGNATED_BUILD')=='1'
 out=pathlib.Path(os.environ['WWL_NATIVE_OUTPUT']).resolve();assert out.is_relative_to(pathlib.Path(os.environ['RUNNER_TEMP']).resolve())
 runtime=out/'runtime';seed=int(os.environ['WWL_SEED'])
-assert seed in (42,123,8675309)
+assert seed in (42,123,8675309,-987654321)
 targets=set();doc={};side='east';started=time.monotonic();startup_elapsed=None
 world='wwl-city-engine-player-scratch';assert not (runtime/world).exists() and not (runtime/'plugins').exists()
 base=runtime/'plugins'/'WWLNativeCityEngine';base.mkdir(parents=True)
@@ -94,6 +94,8 @@ try:
  assert any('WWL ENGINE lazy normal generation ready' in l for l in lines)
  plan=runtime/world/'wwl-generated-city.json';doc=json.loads(plan.read_text())
  assert doc['world_seed']==seed and doc['stage']=='terrain-confirmed'
+ assert doc['spawn'][0]==doc['spawn'][2]==0, 'first square and spawn must be origin'
+ assert doc['origin_policy']['anchor']==[0,0]
  targets.update(tuple(map(int,k.split(','))) for k in doc['chunks'])
  assert targets and not (base/'native-city-acceptance.json').exists() and not (base/'city-plan.json').exists()
  cert={'spawn':doc['spawn']}

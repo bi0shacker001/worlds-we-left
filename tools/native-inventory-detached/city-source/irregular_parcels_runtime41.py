@@ -12,7 +12,7 @@ def pack(S,proof):
   a,b=q;a-=x;b-=z
   return (a,b) if o==0 else (b,h-1-a) if o==1 else (w-1-a,h-1-b) if o==2 else (w-1-b,a)
  road={inv((x,z)):y for x,z,y in proof['road_columns']};initial=set(road);stair={inv((p['position'][0],p['position'][2])) for p in proof['stair_reservations']}
- A=set().union(*(c for c in mc if len(c)>=3000));occupied={inv(q) for q in rect(proof['reserved_plaza']['bounds'])} if proof.get('reserved_plaza') else set();parcels=[];rng=random.Random(stable(S['world_seed'],'irregular-frontages',site['origin']))
+ A=set().union(*(c for c in mc if len(c)>=3000));occupied={inv(q) for q in rect(proof['reserved_plaza']['bounds'])} if proof.get('reserved_plaza') else set();occupied|={inv(q) for q in proof.get('bridge',{}).get('deck_columns',[]) if inv(q) not in wet};parcels=[];rng=random.Random(stable(S['world_seed'],'irregular-frontages',site['origin']))
  frontage=[]
  for q,y in sorted(road.items()):
   if q[1]>=main_depth or q in stair:continue

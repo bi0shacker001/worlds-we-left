@@ -57,7 +57,7 @@ def main():
   part_rails={q for q in part if (q[1] in (z0,z1) if along_x else q[0] in (x0,x1))}
   rails|=part_rails;ends=set()
   for q in sorted(part):
-   n=N(q);depth=S['depth'][n];kind=S.get('wet_kind');assert not depth or kind is None or kind[n]==1,('frozen/nonordinary wet bridge cell',q);assert (depth and H[n]+depth-1<by) or (q in F and F[q]<=by)
+   n=N(q);depth=S['depth'][n];assert (depth and H[n]+depth-1<by) or (q in F and F[q]<=by)
    c,x,z=cell(q);ops=c.setdefault('bridge_operations',[]);ops.append([x,by,z,x,by,z,'minecraft:spruce_planks'])
    if q in part_rails:
     offset=(q[0]-x0 if along_x else q[1]-z0)
