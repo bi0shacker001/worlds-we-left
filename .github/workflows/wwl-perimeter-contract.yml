@@ -41,6 +41,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Pure bounded native bank contact regression
+        run: |
+          mkdir -p /tmp/wwl-bank-test
+          javac -d /tmp/wwl-bank-test tools/native-inventory-detached/detached/src/main/java/com/oniimediaworks/wwlboundary/detached/NativeBankSupport.java tools/native-inventory-detached/detached/tests/NativeBankSupportTest.java
+          java -cp /tmp/wwl-bank-test com.oniimediaworks.wwlboundary.detached.NativeBankSupportTest
       - name: Compile changed exact Paper native writer and bundled runtime planner
         run: bash tools/native-inventory-detached/ci-build.sh
       - uses: actions/upload-artifact@v4

@@ -232,6 +232,18 @@ final class NativeCityPlan {
   return new Entry(terrain,structure,finalSlice,pin,List.copyOf(supports),protectedCells);
  }
  static long columnKey(int x,int z){return ((long)x<<32)|(z&0xffffffffL);}
+ static boolean nativeBankPath(Support c,Map<Long,Support> by,VirtualTerrainSource source){
+  java.util.function.Predicate<NativeBankSupport.Voxel> anchoredVoxel=p->{
+   if(p.y()<=-64||p.y()>=319||by.containsKey(columnKey(p.x(),p.z())))return false;
+   var bank=source.sample(p.x(),p.z());
+   if(bank.isEmpty())return false;
+   var v=bank.get();
+   if(p.y()>v.groundY()||v.groundY()>=319||fluid(v.state(v.groundY()+1)))return false;
+   String q=v.state(p.y());
+   return !fluid(q)&&!air(q)&&solid(q);
+  };
+  return NativeBankSupport.hasAnchor(c.x,c.z,c.bottom,c.top,anchoredVoxel);
+ }
  static String verifySupport(Collection<Support> support,VirtualTerrainSource source){
   Map<Long,Support> by=new HashMap<>();Map<Long,Integer> dist=new HashMap<>();ArrayDeque<Long> queue=new ArrayDeque<>();
   for(var c:support){
@@ -241,16 +253,7 @@ final class NativeCityPlan {
   int max=0,unanchored=0,nativeBankAnchors=0;
   for(var c:support)if(!c.anchored){
    unanchored++;long k=columnKey(c.x,c.z);
-   boolean connected=false;
-   for(int[] m:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){
-    int x=c.x+m[0],z=c.z+m[1];if(by.containsKey(columnKey(x,z)))continue;
-    var bank=source.sample(x,z);if(bank.isEmpty())continue;
-    var v=bank.get();if(v.groundY()<c.bottom||v.groundY()>=319||fluid(v.state(v.groundY()+1)))continue;
-    for(int y=Math.min(c.top,v.groundY());y>=c.bottom;y--){
-     String top=v.state(y),below=v.state(y-1);if(!fluid(top)&&!fluid(below)&&solid(top)&&solid(below)){connected=true;break;}
-    }
-    if(connected)break;
-   }
+   boolean connected=nativeBankPath(c,by,source);
    if(connected){dist.put(k,0);queue.add(k);nativeBankAnchors++;}
   }
   while(!queue.isEmpty()){
