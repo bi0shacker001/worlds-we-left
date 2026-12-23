@@ -5,6 +5,8 @@ cd "$(dirname "$0")"
 : "${PAPER_RUNTIME:?Set extracted exact Paper 1.21.1 build133 runtime directory}"
 CP="$(find "$PAPER_RUNTIME/libraries" "$PAPER_RUNTIME/versions" -name '*.jar' -printf '%p:')"
 mkdir -p build/classes
+sha256sum src/main/java/com/oniimediaworks/wwlboundary/detached/VirtualTerrainSource.java
+grep -n 'Identity' src/main/java/com/oniimediaworks/wwlboundary/detached/VirtualTerrainSource.java
 javac --release 21 -proc:none -cp "$CP" -d build/classes $(find src/main/java core-snapshot -name '*.java')
 python3 - <<'PY'
 import pathlib,zipfile,hashlib
