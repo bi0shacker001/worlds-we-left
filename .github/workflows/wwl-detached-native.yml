@@ -1,8 +1,8 @@
-name: WWL detached vanilla terrain and registry proof
+name: WWL actual virtual native terrain direct emission
 on:
   workflow_dispatch:
   push:
-    branches: [ci/detached-native-terrain]
+    branches: [ci/actual-virtual-direct-terrain]
 permissions:
   contents: read
 jobs:
@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        probe: [detached, registry]
+        probe: [direct]
     env:
       WWL_DESIGNATED_BUILD: '1'
       WWL_NATIVE_PROBE: ${{ matrix.probe }}

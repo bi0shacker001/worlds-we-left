@@ -24,26 +24,79 @@ public final class NativeReferenceProbe extends JavaPlugin {
  private final Map<Target,DetachedTerrain.Comparison> results=new ConcurrentHashMap<>();
  private volatile DetachedTerrain sampler;
  private volatile VirtualTerrainSource virtualSource;
+ private volatile boolean directMode;
+ private Set<Target> directTargets=Set.of();
+ private final Map<Target,VirtualTerrainSource.ChunkEvidence> directEmitted=new ConcurrentHashMap<>();
+ private final Set<Target> directValidated=ConcurrentHashMap.newKeySet();
+ private final Map<Target,String> fullInitial=new ConcurrentHashMap<>();
+ private final java.util.concurrent.atomic.AtomicBoolean directBusy=new java.util.concurrent.atomic.AtomicBoolean();
+ private boolean allowExactMarks;
+ private boolean isDirect(int x,int z){return directMode&&directTargets.contains(new Target(x,z));}
+ private static Set<Target> parseTargets(String spec){
+  String[] pairs=spec.split(";",-1);if(pairs.length!=2)throw new IllegalArgumentException("exactly two direct targets");
+  Set<Target> result=new HashSet<>();
+  for(String pair:pairs){String[] xy=pair.split(",",-1);if(xy.length!=2)throw new IllegalArgumentException("target coordinate");
+   int x=Integer.parseInt(xy[0]),z=Integer.parseInt(xy[1]);
+   if(x< -128||x>128||z< -128||z>128||!result.add(new Target(x,z)))throw new IllegalArgumentException("bounded distinct target");
+  }
+  var list=new ArrayList<>(result);
+  int d=Math.abs(list.get(0).x-list.get(1).x)+Math.abs(list.get(0).z-list.get(1).z);
+  if(d!=1)throw new IllegalArgumentException("adjacent direct targets required");
+  return Set.copyOf(result);
+ }
  private final java.util.concurrent.ExecutorService profileWorker=java.util.concurrent.Executors.newSingleThreadExecutor(r->{
   Thread t=new Thread(r,"wwl-detached-profile");t.setDaemon(true);return t;
  });
  private final java.util.concurrent.atomic.AtomicBoolean profileBusy=new java.util.concurrent.atomic.AtomicBoolean();
- @Override public void onDisable(){profileWorker.shutdownNow();}
+ @Override public void onDisable(){
+  profileWorker.shutdownNow();
+  if(directMode){World w=getServer().getWorld(NAME);if(w!=null)w.removePluginChunkTickets(this);}
+ }
  private synchronized VirtualTerrainSource getOrCreateVirtualSource(CraftWorld w){
   if(virtualSource==null)virtualSource=new VirtualTerrainSource(getOrCreateSampler(w),4,-128,-128,128,128);
   return virtualSource;
  }
  @Override public ChunkGenerator getDefaultWorldGenerator(String name,String id){
-  if(!NAME.equals(name)||!"detached-reference".equals(id)||!Boolean.getBoolean("wwl.virtual.scratch"))throw new IllegalArgumentException("explicit isolated native reference only");
+  if(!NAME.equals(name)||!Set.of("detached-reference","detached-direct").contains(id)||!Boolean.getBoolean("wwl.virtual.scratch"))throw new IllegalArgumentException("explicit isolated native reference only");
+  directMode=id.equals("detached-direct");
+  if(directMode){
+   directTargets=parseTargets(System.getProperty("wwl.virtual.direct.targets","-32,31;-31,31"));
+   allowExactMarks=Boolean.getBoolean("wwl.virtual.direct.allow-exact-marks");
+  }
   return new ChunkGenerator(){
    @Override public Location getFixedSpawnLocation(World w,Random ignored){return new Location(w,0.5,90,0.5);}
-   @Override public boolean shouldGenerateNoise(WorldInfo i,Random r,int x,int z){return true;}
-   @Override public boolean shouldGenerateSurface(WorldInfo i,Random r,int x,int z){return true;}
-   @Override public boolean shouldGenerateCaves(WorldInfo i,Random r,int x,int z){return true;}
+   @Override public boolean shouldGenerateNoise(WorldInfo i,Random r,int x,int z){return !isDirect(x,z);}
+   @Override public boolean shouldGenerateSurface(WorldInfo i,Random r,int x,int z){return !isDirect(x,z);}
+   @Override public boolean shouldGenerateCaves(WorldInfo i,Random r,int x,int z){return !isDirect(x,z);}
    @Override public boolean shouldGenerateDecorations(WorldInfo i,Random r,int x,int z){return false;}
    @Override public boolean shouldGenerateStructures(WorldInfo i,Random r,int x,int z){return false;}
    @Override public boolean shouldGenerateMobs(WorldInfo i,Random r,int x,int z){return false;}
+   @Override public void generateNoise(WorldInfo info,Random ignored,int cx,int cz,ChunkData data){
+    if(!isDirect(cx,cz))return;
+    Target target=new Target(cx,cz);
+    try{
+     if(!(info instanceof CraftWorld w)||!(data instanceof CraftChunkData cd)||!(cd.getHandle() instanceof ProtoChunk p)||
+        !w.getName().equals(NAME)||w.getSeed()!=SEED)throw new IllegalStateException("direct scratch identity");
+     var evidence=getOrCreateVirtualSource(w).chunk(cx,cz);
+     if(!allowExactMarks&&!evidence.dryReplayEligible())throw new IllegalStateException("non-dry direct source; explicit exact-mark scratch trial required");
+     DirectVirtualEmission.emit(p,evidence.snapshot());
+     if(directEmitted.putIfAbsent(target,evidence)!=null)throw new IllegalStateException("duplicate direct noise callback");
+     getLogger().info("WWL VIRTUAL DIRECT NOISE "+cx+","+cz+" digest="+evidence.digest()+" marks="+evidence.markCount()+" fluids="+evidence.nonAirFluidCells());
+    }catch(RuntimeException|Error ex){getLogger().log(java.util.logging.Level.SEVERE,"WWL VIRTUAL DIRECT NOISE FAILED "+target,ex);throw ex;}
+   }
    @Override public void generateCaves(WorldInfo info,Random ignored,int cx,int cz,ChunkData data){
+    if(isDirect(cx,cz)){
+     Target target=new Target(cx,cz);
+     try{
+      if(!(data instanceof CraftChunkData cd)||!(cd.getHandle() instanceof ProtoChunk p))throw new IllegalStateException("expected direct ProtoChunk");
+      var source=Objects.requireNonNull(directEmitted.get(target),"missing analytical direct source");
+      DirectVirtualEmission.transferCarverIntents(p,source.snapshot());
+      if(!directValidated.add(target))throw new IllegalStateException("duplicate direct cave callback");
+      getLogger().info("WWL VIRTUAL DIRECT PREFEATURE PASS "+cx+","+cz+" states=98304 quarts=1536 exact marks="+source.markCount()+" source="+source.digest());
+     }catch(RuntimeException|Error ex){getLogger().log(java.util.logging.Level.SEVERE,"WWL VIRTUAL DIRECT CARVERS FAILED "+target,ex);throw ex;}
+     return;
+    }
+    if(directMode)return;
     Target target=new Target(cx,cz);if(!TARGETS.contains(target))return;
     try{
     if(!(info instanceof CraftWorld w)||!(data instanceof CraftChunkData cd)||!w.getName().equals(NAME)||w.getSeed()!=SEED)throw new IllegalStateException("scratch identity");
@@ -73,6 +126,8 @@ public final class NativeReferenceProbe extends JavaPlugin {
  @Override public boolean onCommand(CommandSender sender,Command c,String l,String[] args){
   if(!(sender instanceof ConsoleCommandSender))return true;
   if(c.getName().equalsIgnoreCase("wwlvirtualprofile"))return profile(args);
+  if(c.getName().equalsIgnoreCase("wwlvirtualdirect"))return directCommand(args);
+  if(directMode)throw new IllegalStateException("reference command not available in direct mode");
   if(args.length==1&&args[0].equals("fingerprint")){
    World world=getServer().getWorld(NAME);
    if(!(world instanceof CraftWorld w)||!Boolean.getBoolean("wwl.virtual.scratch")||w.getSeed()!=SEED||!w.getPlayers().isEmpty())throw new IllegalStateException("scratch identity");
@@ -121,6 +176,41 @@ public final class NativeReferenceProbe extends JavaPlugin {
     finally{profileBusy.set(false);}
    });
   }catch(RuntimeException|Error ex){profileBusy.set(false);throw ex;}
+  return true;
+ }
+
+ private boolean directCommand(String[] args){
+  if(!directMode||args.length!=2)throw new IllegalArgumentException("direct fixture only: wwlvirtualdirect <chunk x> <chunk z>");
+  int x=Integer.parseInt(args[0]),z=Integer.parseInt(args[1]);Target t=new Target(x,z);
+  World world=getServer().getWorld(NAME);
+  if(!(world instanceof CraftWorld w)||!directTargets.contains(t)||!w.getPlayers().isEmpty())throw new IllegalStateException("direct scratch domain");
+  if(!directBusy.compareAndSet(false,true))throw new IllegalStateException("one direct request at a time");
+  if(!Objects.equals(w.getGameRuleValue(GameRule.RANDOM_TICK_SPEED),0)){directBusy.set(false);throw new IllegalStateException("set randomTickSpeed 0 before trial");}
+  try{
+   w.getChunkAtAsync(x,z,true).whenComplete((chunk,error)->{
+    // Bukkit main thread owns full chunk digest and ticket lifecycle.
+    getServer().getScheduler().runTask(this,()->{
+     try{
+      if(error!=null||chunk==null||!directValidated.contains(t))throw new IllegalStateException("direct full callback without prefeature proof",error);
+      // Keep only requested (already FULL) target chunks loaded for temporal check.
+      if(!w.addPluginChunkTicket(x,z,this)&&!fullInitial.containsKey(t))throw new IllegalStateException("could not retain full target");
+      var level=w.getHandle();
+      var nms=level.getChunkSource().moonrise$getFullChunkIfLoaded(x,z);
+      if(nms==null)throw new IllegalStateException("requested FULL target unavailable");
+      String digest=DirectVirtualEmission.fullDigest(nms);
+      String prior=fullInitial.putIfAbsent(t,digest);
+      if(prior!=null&&!prior.equals(digest))throw new IllegalStateException("previous FULL target changed "+t);
+      for(var e:fullInitial.entrySet()){
+       var old=level.getChunkSource().moonrise$getFullChunkIfLoaded(e.getKey().x,e.getKey().z);
+       if(old==null||!DirectVirtualEmission.fullDigest(old).equals(e.getValue()))throw new IllegalStateException("earlier FULL target changed or unloaded "+e.getKey());
+       getLogger().info("WWL VIRTUAL DIRECT FULL STABLE "+e.getKey().x+","+e.getKey().z+" semantic="+e.getValue());
+      }
+      getLogger().info("WWL VIRTUAL DIRECT REQUEST DONE "+x+","+z+" full="+digest+" priorCount="+fullInitial.size());
+     }catch(RuntimeException|Error ex){getLogger().log(java.util.logging.Level.SEVERE,"WWL VIRTUAL DIRECT FULL FAILED",ex);}
+     finally{directBusy.set(false);}
+    });
+   });
+  }catch(RuntimeException|Error ex){directBusy.set(false);throw ex;}
   return true;
  }
 
