@@ -26,7 +26,9 @@ printf '%s  %s\n' 8cadd43ac5eb6d09de05faecca38b917a040bb9139c7edeb4cc81c740b7132
 printf '%s  %s\n' 9929881f59eb6b840e86d54570c77b59ce721d104e6dfd7a40978991c2d3b41f "$ASM_TREE_JAR" | sha256sum --check --strict
 bash ../paper133-predequeue-guard/build-and-check.sh
 cp ../paper133-predequeue-guard/build/admission-{agent,bridge}.jar "$runtime/"
-cp_native="$runtime/admission-bridge.jar:$out/gson.jar:$cp_native"
+PAPER_RUNTIME="$runtime" bash ../paper133-fullcap/build-ci.sh
+cp ../paper133-fullcap/build/fullcap-{agent,bridge}.jar "$runtime/"
+cp_native="$runtime/fullcap-bridge.jar:$runtime/admission-bridge.jar:$out/gson.jar:$cp_native"
 python3 make-synthetic.py "$out/synthetic" "${WWL_SYNTHETIC_CASE:?}"
 mapfile -t pins < "$out/synthetic/reader-args"
 mkdir -p "$out/classes" "$out/tests"

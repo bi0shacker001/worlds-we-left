@@ -1,0 +1,9 @@
+name: WWLFullCapSmoke
+version: 0.1.0
+main: wwl.fullcap.smoke.FullCapSmokePlugin
+api-version: '1.21.1'
+load: STARTUP
+commands:
+  wwlcaptest:
+    description: Synthetic native FULL-cap smoke
+    usage: /wwlcaptest status|release

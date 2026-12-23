@@ -26,6 +26,7 @@ import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.world.WorldInitEvent;
 import wwl.admission.Guard;
+import wwl.fullcap.FullCapBridge;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import com.oniimediaworks.wwlboundary.RegionalFeaturePlanner.*;
 import com.oniimediaworks.wwlboundary.SeededVanillaFeatureCandidates;
@@ -40,11 +41,14 @@ public final class DirectRC6 extends JavaPlugin implements Listener {
  private final Set<Chunk> committed=ConcurrentHashMap.newKeySet();
  private final Set<Chunk> failed=ConcurrentHashMap.newKeySet();
  private boolean verifying;
+ private Object nativeWorld;
+ private final Set<Chunk> tickingAttested=ConcurrentHashMap.newKeySet();
  @Override public void onEnable(){
   getServer().getPluginManager().registerEvents(this,this);
   try{
    Class.forName("ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader$PlayerChunkLoaderData",true,getServer().getClass().getClassLoader());
-   gateAttested=Guard.hookActive();if(!gateAttested)throw new IllegalStateException("admission agent absent");
+   Class.forName("ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder",true,getServer().getClass().getClassLoader());
+   gateAttested=Guard.hookActive()&&FullCapBridge.hookActive();if(!gateAttested)throw new IllegalStateException("admission agent absent");
   }catch(Exception|LinkageError e){getLogger().severe("DIRECT RC6 packet gate unavailable: "+e);}
   getServer().getScheduler().runTaskTimer(this,this::drain,1,1);
  }
@@ -52,7 +56,9 @@ public final class DirectRC6 extends JavaPlugin implements Listener {
   World w=event.getWorld();
   if(!gateAttested||!(w.getGenerator() instanceof Writer p)||!w.getName().equals("seamtest"))return;
   active=p;managed=w;
-  guardRegistration=Guard.register(w.getName(),w.getUID(),(x,z)->{
+  try{nativeWorld=w.getClass().getMethod("getHandle").invoke(w);}catch(ReflectiveOperationException ex){throw new IllegalStateException(ex);}
+  FullCapBridge.arm(nativeWorld,k->p.targets.containsKey(new Chunk((int)k,(int)(k>>>32))),k->committed.contains(new Chunk((int)k,(int)(k>>>32))));
+  try{guardRegistration=Guard.registerDry(w.getName(),w.getUID(),(x,z)->{
    Chunk c=new Chunk(x,z);
    if(p.targets.containsKey(c)){
     if(committed.contains(c))return true;
@@ -62,7 +68,10 @@ public final class DirectRC6 extends JavaPlugin implements Listener {
    }
    // Synthetic fixture only: explicit frozen guard or separate safe native spawn.
    return p.chunks.containsKey(c)||(Math.abs(x)<=8&&Math.abs(z)<=8);
-  });
+  },(x,z)->p.targets.containsKey(new Chunk(x,z)),(x,z)->committed.contains(new Chunk(x,z)),
+   (x,z)->p.chunks.containsKey(new Chunk(x,z))||(Math.abs(x)<=8&&Math.abs(z)<=8),
+   Class.forName("net.minecraft.world.level.chunk.LevelChunk",false,getServer().getClass().getClassLoader()));
+  }catch(Exception ex){throw new IllegalStateException("dry postprocess qualification unavailable",ex);}
   getLogger().info("DIRECT RC6 PACKET GATE bound exact disposable world");
  }
  @EventHandler(priority=EventPriority.HIGHEST) public void rejectUnqualifiedLogins(PlayerLoginEvent e){
@@ -78,7 +87,9 @@ public final class DirectRC6 extends JavaPlugin implements Listener {
  @EventHandler(priority=EventPriority.HIGHEST) public void teleport(PlayerTeleportEvent e){if(!safeDestination(e.getTo()))e.setCancelled(true);}
  private boolean testPlayersOnly(World w){return w.getPlayers().stream().allMatch(p->p.getName().equals("WWLCIProbe"));}
  private void drain(){
-  if(verifying||managed==null||active==null)return;
+  if(managed==null||active==null)return;
+  for(Chunk released:committed){if(!tickingAttested.contains(released)&&FullCapBridge.nativeReadiness(nativeWorld,released.x,released.z).equals("full=true block=true entity=true")){tickingAttested.add(released);getLogger().info("DIRECT RC6 TICKING RELEASE "+released.x+","+released.z);}}
+  if(verifying)return;
   Chunk c=pending.poll();if(c==null)return;
   if(committed.contains(c)||failed.contains(c))return;
   verifying=true;Writer p=active;
@@ -87,8 +98,11 @@ public final class DirectRC6 extends JavaPlugin implements Listener {
   managed.getChunkAtAsync(c.x,c.z,false).whenComplete((chunk,error)->Bukkit.getScheduler().runTask(this,()->{
    try{
     if(error!=null||chunk==null||!testPlayersOnly(managed))throw new IllegalStateException("unqualified native pending FULL",error);
+    String readiness=FullCapBridge.nativeReadiness(nativeWorld,c.x,c.z);
+    if(!readiness.equals("full=true block=false entity=false"))throw new IllegalStateException("FULL cap failed "+readiness);
+    getLogger().info("DIRECT RC6 FULL ONLY "+c.x+","+c.z);
     p.verify(chunk);
-    committed.add(c);getLogger().info("DIRECT RC6 PACKET RELEASE "+c.x+","+c.z);
+    committed.add(c);FullCapBridge.refreshAfterReceipt(nativeWorld,c.x,c.z);getLogger().info("DIRECT RC6 PACKET RELEASE "+c.x+","+c.z);
    }catch(Exception e){
     failed.add(c);getLogger().severe("DIRECT RC6 FAILED "+e);
     for(var player:managed.getPlayers())player.kickPlayer("CI chunk publication failed");

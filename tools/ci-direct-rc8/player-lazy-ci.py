@@ -12,7 +12,7 @@ targets={(32,0),(33,0),(34,0),(31,0),(96,0)}
 (runtime/'server.properties').write_text(f'level-name=seamtest\nlevel-seed={seed}\nserver-ip=127.0.0.1\nserver-port=25591\n'
  'generate-structures=false\nallow-nether=false\nview-distance=3\nsimulation-distance=3\nenable-rcon=false\nmax-tick-time=-1\nonline-mode=false\nenforce-secure-profile=false\nallow-flight=true\n')
 (runtime/'bukkit.yml').write_text('settings:\n  allow-end: false\nworlds:\n  seamtest:\n    generator: WWLDirectRC8LedgerProbe:disposable-direct-rc8-ledger\n')
-proc=subprocess.Popen(['java','-Xms512M','-Xmx3G','-XX:ActiveProcessorCount=2','-Dwwl.admission.managed-worlds=seamtest','-javaagent:admission-agent.jar','-jar','paper.jar','nogui'],cwd=runtime,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
+proc=subprocess.Popen(['java','-Xms512M','-Xmx3G','-XX:ActiveProcessorCount=2','-Dwwl.admission.managed-worlds=seamtest','-javaagent:admission-agent.jar','-javaagent:fullcap-agent.jar','-jar','paper.jar','nogui'],cwd=runtime,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
 lines=[];botlogs=[];received={};errors=[]
 def durable(x,z):
  p=journal/f'c.{x}.{z}.wwlj';buf=p.read_bytes();raw=buf[:-32]
@@ -72,11 +72,15 @@ try:
  # requests generate nearby target chunks. Never invoke wwldirectrc6.
  cmd('tp WWLCIProbe 480.5 90 0.5')
  wait(lambda:(32,0) in received,'primary player-view target',90)
+ assert any('FULL ONLY 32,0' in l for l in lines)
+ wait(lambda:any('TICKING RELEASE 32,0' in l for l in lines),'native ticking after receipt',45)
  start=len(lines);cmd('save-all flush');wait(lambda:any('Saved the game' in l for l in lines[start:]),'flush')
  assert absent(96,0) and not (journal/'c.96.0.wwlj').exists() and (96,0) not in received
  print('PLAYER PRIMARY target received after durable commit; distant target still physically absent and unclaimed')
  cmd('tp WWLCIProbe 1504.5 90 0.5')
  wait(lambda:(96,0) in received,'distant player-view target',90)
+ assert any('FULL ONLY 96,0' in l for l in lines)
+ wait(lambda:any('TICKING RELEASE 96,0' in l for l in lines),'distant native ticking after receipt',45)
  assert not errors
  print('PLAYER DISTANT target requested later and received only after durable COMMITTED')
 finally:
