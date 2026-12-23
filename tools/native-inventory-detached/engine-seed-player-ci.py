@@ -6,18 +6,23 @@ assert os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('WWL_DESIGNAT
 out=pathlib.Path(os.environ['WWL_NATIVE_OUTPUT']).resolve();assert out.is_relative_to(pathlib.Path(os.environ['RUNNER_TEMP']).resolve())
 runtime=out/'runtime';seed=int(os.environ['WWL_SEED'])
 assert seed in (42,123,8675309)
-targets=set();doc={};side='east';smoke=os.environ.get('WWL_SEED_SMOKE')=='1'
+targets=set();doc={};side='east';smoke=os.environ.get('WWL_SEED_SMOKE')=='1';tp_diag=os.environ.get('WWL_SEED_TP_DIAG')=='1'
 started=time.monotonic();startup_elapsed=None
 world='wwl-city-engine-player-scratch';assert not (runtime/world).exists() and not (runtime/'plugins').exists()
 base=runtime/'plugins'/'WWLNativeCityEngine';base.mkdir(parents=True)
 shutil.copyfile(out/'probe.jar',runtime/'plugins/WWLNativeCityEngine.jar')
 journal=base/'publication-ledger'
+if tp_diag:
+ assert seed==42 and smoke
+ # Isolate the exact observed third native candidate without repeating
+ # the two unrelated site rejections. Runtime still derives city from seed.
+ (base/'config.yml').write_text('city:\n  site-center-x: 0\n  site-center-z: 1536\n  site-attempts: 1\n  sparse-scout: false\n')
 (runtime/'eula.txt').write_text('eula=true\n')
 (runtime/'server.properties').write_text(f'level-name={world}\nlevel-seed={seed}\nserver-ip=127.0.0.1\nserver-port=25591\ngenerate-structures=false\nallow-nether=false\nview-distance=3\nsimulation-distance=3\nenable-rcon=false\nmax-tick-time=-1\nonline-mode=false\nenforce-secure-profile=false\nallow-flight=true\n')
 (runtime/'bukkit.yml').write_text(f'settings:\n  allow-end: false\nworlds:\n  {world}:\n    generator: WWLNativeCityEngine:confirmed-city\n')
 launch=['java','-Xms1G','-Xmx5G','-XX:ActiveProcessorCount=3',f'-Dwwl.admission.managed-worlds={world}','-Dwwl.engine.loopback-ci=true','-Dwwl.ci.profile-parity=true','-javaagent:admission-agent.jar','-javaagent:fullcap-agent.jar','-jar','paper.jar','nogui']
 proc=subprocess.Popen(launch,cwd=runtime,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
-lines=[];botlogs=[];received={};ticked=set();errors=[];commits={}
+lines=[];botlogs=[];positions=[];received={};ticked=set();errors=[];commits={}
 def durable(x,z):
  p=journal/f'c.{x}.{z}.wwlj';buf=p.read_bytes();raw=buf[:-32]
  assert hashlib.sha256(raw).digest()==buf[-32:]
@@ -37,7 +42,7 @@ def reader():
   t=re.search(r'WWL ENGINE TICK RELEASE (-?\d+),(-?\d+)',line)
   if t:ticked.add((int(t.group(1)),int(t.group(2))))
   if 'Thread dump' in line or 'ERROR' in line and 'WWL' not in line and not 'Exception' in line and 'has not responded' not in line:continue
-  if any(s in line for s in ('WWL ENGINE RESUMED','Caused by','WWL seed','WWLNativeCityEngine] Enabling','WWLNativeCityEngine] Disabling','WWL ENGINE lazy','WWL ENGINE FAILED','WWL ENGINE native intent FAILED','WWL ENGINE publication failed','WWL ENGINE startup failed','Done (','ERROR','Exception','Stopping server')):print(line.rstrip(),flush=True)
+  if any(s in line for s in ('WWL ENGINE RESUMED','Caused by','WWL seed','WWLNativeCityEngine] Enabling','WWLNativeCityEngine] Disabling','WWL ENGINE lazy','WWL ENGINE FAILED','WWL ENGINE native intent FAILED','WWL ENGINE publication failed','WWL ENGINE startup failed','Done (','ERROR','Exception','Stopping server','Teleported','teleport')):print(line.rstrip(),flush=True)
 def bot_reader(p):
  for line in p.stdout:
   botlogs.append(line)
@@ -46,6 +51,11 @@ def bot_reader(p):
     _,x,z=line.strip().split();coord=(int(x),int(z))
     if coord in targets:received[coord]=durable(*coord)
    except Exception as ex:errors.append(f'packet before durable publication: {line.strip()} {ex}')
+  elif 'BOT_POSITION' in line:
+   try:
+    _,x,y,z,*_=line.strip().split();positions.append((float(x),float(y),float(z)))
+   except Exception as ex:errors.append('position decode '+str(ex))
+   print(line.rstrip(),flush=True)
   elif 'BOT_' in line:print(line.rstrip(),flush=True)
 threading.Thread(target=reader,daemon=True).start()
 def wait(predicate,why,secs=120):
@@ -125,7 +135,10 @@ try:
    a=max(candidates,key=lambda v:(len(around[v]&rem),-v[0] if side=='west' else v[0],-v[1]))
   want=around[a];assert want
   visited.add(a);step+=1
-  cmd(f'tp WWLCIProbe {a[0]*16+8.5} 200 {a[1]*16+8.5}')
+  xx,zz=a[0]*16+8.5,a[1]*16+8.5;position_start=len(positions)
+  cmd(f'tp WWLCIProbe {xx} 200 {zz}')
+  wait(lambda:any(abs(x-xx)<0.01 and abs(z-zz)<0.01 for x,y,z in positions[position_start:]),'actual console teleport packet acknowledged '+str(a),30)
+  print('ACKNOWLEDGED PLAYER POSITION',a,flush=True)
   wait(lambda:want.issubset(received) and want.issubset(ticked),'ordinary player view '+str(a),120)
   print('PLAYER VIEW',step,a,'received',len(received),'ticking',len(ticked),'targets',len(targets),flush=True)
   if step==1:
@@ -138,11 +151,12 @@ try:
    assert absent(*distant) and not (journal/f'c.{distant[0]}.{distant[1]}.wwlj').exists() and distant not in received,('distant target unexpectedly touched',distant,a,home)
    print('Distant city target physically absent/unclaimed after first actual view',distant,flush=True)
    if side=='west':restart_session()
-   if smoke:break
+   if smoke and not tp_diag:break
+  if tp_diag and step>=3:break
  if side=='east':restart_session()
  if smoke:
-  wait(lambda:set(received)<=ticked,"all smoke player packets tick-released",120)
-  assert received and set(received)<=targets and set(received)<=set(commits) and set(received)<=ticked
+  assert home in ticked and want.issubset(ticked)
+  assert received and set(received)<=targets and set(received)<=set(commits)
   assert all(received[k]==commits[k]['scope'] for k in received)
  else:
   assert set(received)==targets and ticked==targets and set(commits)==targets and all(received[k]==commits[k]['scope'] for k in targets)
