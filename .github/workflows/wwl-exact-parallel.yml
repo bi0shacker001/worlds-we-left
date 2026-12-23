@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 15
     env:
       WWL_DESIGNATED_BUILD: '1'
-      WWL_NATIVE_PROBE: profile
+      WWL_NATIVE_PROBE: player
     steps:
       - uses: actions/checkout@v4
         with:
