@@ -52,7 +52,12 @@ def solve(S,proof,width=48,max_delta=20):
  domain=set(dist);outer={q for q,d in dist.items() if d==width};root={q:U.root(q) if q in U.p else q for q in domain}
  members=collections.defaultdict(list)
  for q,r in root.items():members[r].append(q)
- fixed={q:H(q) for q in outer|under}
+ # Pin ambiguous low shoreline in unoccupied transition zones before
+ # any grade solve. Every original slope constraint remains in the graph.
+ # Parcel and road columns are separately verified against the exact
+ # detached predecessor, including all carver and post-processing marks.
+ bank={q for q in domain if q not in U.p and S.get('uncertain_bank') and S['uncertain_bank'][idx(q)]}
+ fixed={q:H(q) for q in outer|under|bank}
  for q in bankanchors:fixed[q]=deck_y
  lo={};hi={};desired={}
  errors=[]
@@ -88,7 +93,7 @@ def solve(S,proof,width=48,max_delta=20):
   return dist
  upper=envelope(hi);lower={q:-v for q,v in envelope({q:-y for q,y in lo.items()}).items()}
  conflict=[r for r in members if lower[r]>upper[r]]
- report={'stage':'bounded exact support regrade feasibility, no structure emission','source_profile_sha256':S['digest'],'planned_max_cut_fill':max_delta,'transition_width':width,'support_columns':len(support),'grade_groups':len(members),'largest_support_equality_groups':sorted((len(v) for v in members.values()),reverse=True)[:8],'native_cliff_guard_reservations':cliff_guards,'impossible_local_group_count':len(errors),'impossible_local_group_examples':sorted(errors,key=lambda e:e['upper']-e['lower'])[:12],'global_incompatible_group_count':len(conflict),'global_incompatible_column_count':sum(len(members[r]) for r in conflict),'max_interval_gap':max((lower[r]-upper[r] for r in conflict),default=0),'globally_impossible_group_examples':[{'root':r,'columns':len(members[r]),'lower':lower[r],'upper':upper[r],'native_min':min(H(q) for q in members[r]),'native_max':max(H(q) for q in members[r])} for r in sorted(conflict,key=lambda q:upper[q]-lower[q])[:12]],'qualification':False}
+ report={'fixed_transition_banks':len(bank),'stage':'bounded exact support regrade feasibility, no structure emission','source_profile_sha256':S['digest'],'planned_max_cut_fill':max_delta,'transition_width':width,'support_columns':len(support),'grade_groups':len(members),'largest_support_equality_groups':sorted((len(v) for v in members.values()),reverse=True)[:8],'native_cliff_guard_reservations':cliff_guards,'impossible_local_group_count':len(errors),'impossible_local_group_examples':sorted(errors,key=lambda e:e['upper']-e['lower'])[:12],'global_incompatible_group_count':len(conflict),'global_incompatible_column_count':sum(len(members[r]) for r in conflict),'max_interval_gap':max((lower[r]-upper[r] for r in conflict),default=0),'globally_impossible_group_examples':[{'root':r,'columns':len(members[r]),'lower':lower[r],'upper':upper[r],'native_min':min(H(q) for q in members[r]),'native_max':max(H(q) for q in members[r])} for r in sorted(conflict,key=lambda q:upper[q]-lower[q])[:12]],'qualification':False}
  if conflict:return None,report
  # Midpoint is feasible because lower/upper envelopes individually satisfy
  # edge Lipschitz. Deterministic coordinate descent stays feasible and shifts

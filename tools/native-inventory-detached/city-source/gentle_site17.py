@@ -13,18 +13,21 @@ def read_profile(path):
  raw=path.read_bytes();d=json.loads(raw)
  assert d['schema_version']==1 and d['generator_type']=='minecraft:noise' and not d['generate_structures'] and d['generator_identity'] and d['native_worldgen_nbt_sha256']
  x,X,z,Z=d['profile_bounds'];w=X-x+1;h=Z-z+1;N=w*h
- H=array('h',[0])*N;D=array('h',[0])*N;seen=bytearray(N);biomes=collections.Counter()
+ H=array('h',[0])*N;D=array('h',[0])*N;seen=bytearray(N);uncertain=bytearray(N);biomes=collections.Counter()
  for k,c in d['chunks'].items():
   cx,cz=map(int,k.split(','))
   for idx,row in enumerate(c['columns']):
    lx,lz,y,state,top,water,support=row[:7];xx=cx*16+lx;zz=cz*16+lz
    if not x<=xx<=X or not z<=zz<=Z:raise ValueError('profile contains out-of-bounds data')
    i=(zz-z)*w+xx-x;assert not seen[i];seen[i]=1;H[i]=y
+   # A frozen surface or a waterlogged plant can conceal pre-feature
+   # water in a final-world survey. Do not infer air from a null free-water height.
+   uncertain[i]=int(y<62 and top>=62 and water is None)
    D[i]=max(0,water+1-y) if water is not None and water>y else 0
   if 'surface_biomes' in c:
    assert len(c['surface_biomes'])==len(c['columns']);biomes.update(c['surface_biomes'])
  assert all(seen) and len(seen)==d['sampled_columns']
- return {'world_seed':d['world_seed'],'digest':sha(raw),'bounds':d['profile_bounds'],'width':w,'height':h,'H':H,'depth':D,'native_biome_counts':dict(biomes)}
+ return {'world_seed':d['world_seed'],'digest':sha(raw),'bounds':d['profile_bounds'],'width':w,'height':h,'H':H,'depth':D,'uncertain_bank':uncertain,'native_biome_counts':dict(biomes)}
 class Integral:
  def __init__(self,S,fn):
   w,h=S['width'],S['height'];stride=w+1;self.w=w;self.h=h;self.stride=stride;I=array('q',[0])*((w+1)*(h+1))
