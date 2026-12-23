@@ -28,6 +28,6 @@ final class ParallelExactParity {
    if(candidate.constructions()!=coordinates.size())throw new IllegalStateException("duplicate native witness construction");
    log.accept("WWL PARALLEL EXACT PASS "+tasks.size()+" demands "+coordinates.size()+" unique serial seconds="+serial+" parallel seconds="+(System.nanoTime()-start)/1e9);
   }catch(Exception ex){throw new IllegalStateException("parallel exact qualification",ex);}
-  finally{workers.shutdownNow();}
+  finally{workers.shutdownNow();candidate.closeExactWorkers();}
  }
 }

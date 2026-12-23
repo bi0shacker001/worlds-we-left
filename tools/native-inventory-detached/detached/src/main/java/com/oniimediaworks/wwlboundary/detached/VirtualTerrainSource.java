@@ -21,7 +21,8 @@ public final class VirtualTerrainSource implements AnalyticalTerrainSampler.Sour
  private final int maxCachedChunks,minChunkX,minChunkZ,maxChunkX,maxChunkZ;
  private final LinkedHashMap<Long,ChunkEvidence> cache=new LinkedHashMap<>(16,0.75f,true);
  private long constructions;
- private final java.util.concurrent.ArrayBlockingQueue<DetachedTerrain.PreliminaryWorker> exactWorkers;
+ private final java.util.concurrent.ExecutorService exactWorkers;
+ private final ThreadLocal<DetachedTerrain.PreliminaryWorker> exactWorker;
  private final Map<Long,java.util.concurrent.CompletableFuture<ChunkEvidence>> exactInflight=new HashMap<>();
  public VirtualTerrainSource(DetachedTerrain sampler,int maxCachedChunks,int minChunkX,int minChunkZ,int maxChunkX,int maxChunkZ){
   this(sampler,maxCachedChunks,minChunkX,minChunkZ,maxChunkX,maxChunkZ,0);
@@ -29,8 +30,8 @@ public final class VirtualTerrainSource implements AnalyticalTerrainSampler.Sour
  public VirtualTerrainSource(DetachedTerrain sampler,int maxCachedChunks,int minChunkX,int minChunkZ,int maxChunkX,int maxChunkZ,int parallelExact){
   this.sampler=Objects.requireNonNull(sampler);
   if(parallelExact<0||parallelExact>4)throw new IllegalArgumentException("bounded exact worker pool");
-  exactWorkers=parallelExact==0?null:new java.util.concurrent.ArrayBlockingQueue<>(parallelExact);
-  if(exactWorkers!=null)for(int i=0;i<parallelExact;i++)exactWorkers.add(sampler.newPreliminaryWorker());
+  exactWorkers=parallelExact==0?null:java.util.concurrent.Executors.newFixedThreadPool(parallelExact,r->{Thread t=new Thread(r,"wwl-exact-native");t.setDaemon(true);return t;});
+  exactWorker=parallelExact==0?null:ThreadLocal.withInitial(sampler::newPreliminaryWorker);
   if(maxCachedChunks<1||maxCachedChunks>16||minChunkX>maxChunkX||minChunkZ>maxChunkZ||
      minChunkX< -1874999||maxChunkX>1874999||minChunkZ< -1874999||maxChunkZ>1874999)throw new IllegalArgumentException("invalid cache/coordinate policy");
   this.maxCachedChunks=maxCachedChunks;this.minChunkX=minChunkX;this.minChunkZ=minChunkZ;this.maxChunkX=maxChunkX;this.maxChunkZ=maxChunkZ;
@@ -62,19 +63,24 @@ public final class VirtualTerrainSource implements AnalyticalTerrainSampler.Sour
    if(owner){pending=new java.util.concurrent.CompletableFuture<>();exactInflight.put(key,pending);}
   }
   if(!owner)return pending.join();
-  DetachedTerrain.PreliminaryWorker worker=null;
+  final var promise=pending;
   try{
-   worker=exactWorkers.take();
-   var snapshot=worker.exact(cx,cz);ChunkEvidence result;
-   synchronized(this){result=remember(key,cx,cz,snapshot);}
-   pending.complete(result);return result;
-  }catch(InterruptedException ex){Thread.currentThread().interrupt();pending.completeExceptionally(ex);throw new IllegalStateException("exact native worker interrupted",ex);}
-  catch(RuntimeException|Error ex){pending.completeExceptionally(ex);throw ex;}
-  finally{
-   if(worker!=null)exactWorkers.add(worker);
-   synchronized(this){exactInflight.remove(key,pending);}
+   exactWorkers.execute(()->{
+    try{
+     // The clone is allocated and used on the same dedicated native worker.
+     // Merely lending a clone to a pool thread violates its climate guard.
+     var snapshot=exactWorker.get().exact(cx,cz);ChunkEvidence result;
+     synchronized(this){result=remember(key,cx,cz,snapshot);}
+     promise.complete(result);
+    }catch(RuntimeException|Error ex){promise.completeExceptionally(ex);}
+    finally{synchronized(this){exactInflight.remove(key,promise);}}
+   });
+  }catch(RuntimeException ex){
+   promise.completeExceptionally(ex);synchronized(this){exactInflight.remove(key,promise);}throw ex;
   }
+  return promise.join();
  }
+ void closeExactWorkers(){if(exactWorkers!=null){exactWorkers.shutdownNow();synchronized(this){for(var p:exactInflight.values())p.completeExceptionally(new IllegalStateException("native worker shutdown"));exactInflight.clear();}}}
  /** Caller owns the small cache lock. Native clone sampling never runs under
   * that lock in parallel mode; sharing mutable climate/index state is forbidden. */
  private ChunkEvidence remember(long key,int cx,int cz,DetachedTerrain.Snapshot s){
