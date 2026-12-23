@@ -1,0 +1,8 @@
+name: WWLNativeRegistryInventory
+version: 0.1.0
+main: com.oniimediaworks.wwlboundary.registry.RegistryInventoryPlugin
+api-version: '1.21.1'
+commands:
+  wwlregistry:
+    description: Read-only native generation registry snapshot
+    usage: /wwlregistry <already-loaded world>

@@ -1,0 +1,81 @@
+package com.oniimediaworks.wwlboundary.detached;
+import org.bukkit.*;
+import org.bukkit.command.*;
+import org.bukkit.generator.*;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.craftbukkit.CraftWorld;
+import org.bukkit.craftbukkit.generator.CraftChunkData;
+import org.bukkit.craftbukkit.generator.CustomChunkGenerator;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.ProtoChunk;
+import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+
+/** Controlled CI scratch harness only: physical reference world generates vanilla
+ * terrain, disables decoration/mobs/structures, compares at native generateCaves
+ * callback immediately AFTER vanilla delegate AIR carvers, before FEATURES.
+ */
+public final class NativeReferenceProbe extends JavaPlugin {
+ static final String NAME="wwl-virtual-scratch";
+ static final long SEED=20261223L;
+ record Target(int x,int z){}
+ private static final Set<Target> TARGETS=Set.of(new Target(-32,31),new Target(37,-29));
+ private final Map<Target,DetachedTerrain.Comparison> results=new ConcurrentHashMap<>();
+ private volatile DetachedTerrain sampler;
+ @Override public ChunkGenerator getDefaultWorldGenerator(String name,String id){
+  if(!NAME.equals(name)||!"detached-reference".equals(id)||!Boolean.getBoolean("wwl.virtual.scratch"))throw new IllegalArgumentException("explicit isolated native reference only");
+  return new ChunkGenerator(){
+   @Override public boolean shouldGenerateNoise(WorldInfo i,Random r,int x,int z){return true;}
+   @Override public boolean shouldGenerateSurface(WorldInfo i,Random r,int x,int z){return true;}
+   @Override public boolean shouldGenerateCaves(WorldInfo i,Random r,int x,int z){return true;}
+   @Override public boolean shouldGenerateDecorations(WorldInfo i,Random r,int x,int z){return false;}
+   @Override public boolean shouldGenerateStructures(WorldInfo i,Random r,int x,int z){return false;}
+   @Override public boolean shouldGenerateMobs(WorldInfo i,Random r,int x,int z){return false;}
+   @Override public void generateCaves(WorldInfo info,Random ignored,int cx,int cz,ChunkData data){
+    Target target=new Target(cx,cz);if(!TARGETS.contains(target))return;
+    if(!(info instanceof CraftWorld w)||!(data instanceof CraftChunkData cd)||!w.getName().equals(NAME)||w.getSeed()!=SEED)throw new IllegalStateException("scratch identity");
+    ChunkAccess handle=cd.getHandle();if(!(handle instanceof ProtoChunk p))throw new IllegalStateException("expected native reference ProtoChunk");
+    var nativeSnapshot=DetachedTerrain.snapshot(p); // exact native after CARVERS; never retain live ProtoChunk beyond callback
+    DetachedTerrain local=getOrCreateSampler(w);
+    var detached=local.sample(cx,cz);
+    var verdict=DetachedTerrain.compare(nativeSnapshot,detached);
+    // Repeat exact sample once to exercise deterministic second construction.
+    var repeat=DetachedTerrain.compare(detached,local.sample(cx,cz));
+    if(!verdict.pass()||!repeat.pass())throw new IllegalStateException("native detached mismatch "+target+" native="+verdict+" repeat="+repeat);
+    results.put(target,verdict);
+    getLogger().info("WWL DETACHED PASS "+cx+","+cz+" "+verdict+" repeat="+repeat+" registry="+local.fingerprint());
+   }
+  };
+ }
+ synchronized DetachedTerrain getOrCreateSampler(CraftWorld w){
+  if(sampler!=null)return sampler;
+  var level=w.getHandle();var gen=level.getChunkSource().getGenerator();
+  if(gen instanceof CustomChunkGenerator wrapper)gen=wrapper.getDelegate();
+  if(!(gen instanceof NoiseBasedChunkGenerator vanilla))throw new IllegalStateException("not native noise delegate");
+  var options=level.getServer().getWorldData().worldGenOptions();
+  sampler=new DetachedTerrain(vanilla,level.registryAccess(),level.getSeed(),options.generateStructures(),options.generateBonusChest(),System.getProperty("wwl.virtual.registry.sha256"));
+  return sampler;
+ }
+ @Override public boolean onCommand(CommandSender sender,Command c,String l,String[] args){
+  if(!(sender instanceof ConsoleCommandSender))return true;
+  if(args.length==1&&args[0].equals("fingerprint")){
+   World world=getServer().getWorld(NAME);
+   if(!(world instanceof CraftWorld w)||!Boolean.getBoolean("wwl.virtual.scratch")||w.getSeed()!=SEED||!w.getPlayers().isEmpty())throw new IllegalStateException("scratch identity");
+   var level=w.getHandle();var options=level.getServer().getWorldData().worldGenOptions();
+   if(options.generateStructures()||options.generateBonusChest())throw new IllegalStateException("structure/bonus unsupported");
+   var nativeGen=level.getChunkSource().getGenerator();
+   if(nativeGen instanceof CustomChunkGenerator wrapper)nativeGen=wrapper.getDelegate();
+   if(!(nativeGen instanceof NoiseBasedChunkGenerator n))throw new IllegalStateException("not native delegate");
+   DetachedTerrain.verifyExactClasses();
+   getLogger().info("WWL DETACHED REGISTRY FINGERPRINT "+RegistryFingerprint.of(level.registryAccess(),n));return true;
+  }
+  if(args.length!=2)return true;
+  int x=Integer.parseInt(args[0]),z=Integer.parseInt(args[1]);Target t=new Target(x,z);World w=getServer().getWorld(NAME);
+  if(w==null||!TARGETS.contains(t)||!w.getPlayers().isEmpty())throw new IllegalStateException("scratch native reference only");
+  w.getChunkAtAsync(x,z,true).whenComplete((chunk,error)->{
+   if(error!=null||chunk==null||!results.containsKey(t))getLogger().severe("WWL DETACHED FAILED "+x+","+z+" "+error);
+   else getLogger().info("WWL DETACHED FULL "+x+","+z+" native prefeature proof passed");
+  });return true;
+ }
+}
