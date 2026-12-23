@@ -18,7 +18,10 @@ public final class WetMarkIntentsTest{
   map.remove(p.add(-2,0,0));eq(one(m,map),WetMarkIntents.Kind.WATER_SOURCE_OPEN_OR_UNKNOWN_REACH);
   map.put(p.add(-2,0,0),STONE);
   map.put(p.add(1,0,0),new WetMarkIntents.Cell("minecraft:air","net.minecraft.world.level.block.AirBlock","minecraft:empty",true,false,0,false,false,NEW));eq(one(m,map),WetMarkIntents.Kind.WATER_SOURCE_OPEN_OR_UNKNOWN_REACH);
-  map.put(p.add(1,0,0),STONE);
+  map.put(p.add(1,0,0),WATER);eq(one(m,map),WetMarkIntents.Kind.STATIONARY_SOURCE_WATER_NOOP_CANDIDATE);
+  map.put(p.add(0,1,0),new WetMarkIntents.Cell("minecraft:air","net.minecraft.world.level.block.AirBlock","minecraft:empty",true,false,0,false,false,NEW));eq(one(m,map),WetMarkIntents.Kind.STATIONARY_SOURCE_WATER_NOOP_CANDIDATE);
+  map.put(p.add(0,-1,0),new WetMarkIntents.Cell("minecraft:air","net.minecraft.world.level.block.AirBlock","minecraft:empty",true,false,0,false,false,NEW));eq(one(m,map),WetMarkIntents.Kind.WATER_SOURCE_OPEN_OR_UNKNOWN_REACH);
+  map.put(p.add(0,-1,0),STONE);
   map.put(p,new WetMarkIntents.Cell("minecraft:water[level=1]","net.minecraft.world.level.block.LiquidBlock","minecraft:flowing_water",false,false,7,true,false,NEW));eq(one(m,map),WetMarkIntents.Kind.WATER_FLOWING);
   map.put(p,new WetMarkIntents.Cell("minecraft:lava[level=0]","net.minecraft.world.level.block.LiquidBlock","minecraft:lava",false,true,8,true,false,NEW));eq(one(m,map),WetMarkIntents.Kind.LAVA);
   map.put(p,new WetMarkIntents.Cell("minecraft:oak_fence[waterlogged=true]","net.minecraft.world.level.block.FenceBlock","minecraft:water",false,true,8,false,false,NEW));eq(one(m,map),WetMarkIntents.Kind.WATERLOGGED_OR_COMBINED_SHAPE);
