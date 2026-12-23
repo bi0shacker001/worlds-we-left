@@ -105,12 +105,19 @@ public final class DetachedTerrain {
   };
  }
  /** Full exact publication evidence remains unchanged. */
- public Snapshot sample(int cx,int cz){return snapshot(generateDetachedProto(cx,cz));}
+ public Snapshot sample(int cx,int cz){return snapshot(generateDetachedProto(cx,cz,true));}
  /** Only the bounded internal profile projector obtains this newly allocated
   * virtual proto; no physical Level/chunk map and no retention outside call. */
  NativeSeedProfile.SurfaceChunk surfaceProfile(int cx,int cz,com.oniimediaworks.wwlboundary.AnalyticalTerrainSampler.Identity identity){
-  return NativeSeedProfile.project(generateDetachedProto(cx,cz),identity);
+  return NativeSeedProfile.project(generateDetachedProto(cx,cz,true),identity,NativeSeedProfile.CARVERS_STAGE);
  }
+ /** Preliminary site/layout evidence ONLY, before native carvers. Never used
+  * by full snapshot/actual publication resolve path. */
+ NativeSeedProfile.SurfaceChunk preliminarySurfaceProfile(int cx,int cz,com.oniimediaworks.wwlboundary.AnalyticalTerrainSampler.Identity identity){
+  return NativeSeedProfile.project(generateDetachedProto(cx,cz,false),identity,NativeSeedProfile.SURFACE_STAGE);
+ }
+ /** Exhaustive pre-carver comparison for hosted qualification only. */
+ Snapshot preliminarySurfaceSnapshot(int cx,int cz){return snapshot(generateDetachedProto(cx,cz,false));}
  /** Native noise-only height scout with one local RandomState for the
   * bounded scouting call, no native chunk or storage. */
  NativeSeedScout.HeightSource scoutHeightSource(){
@@ -119,7 +126,7 @@ public final class DetachedTerrain {
     generator.getBaseHeight(x,z,Heightmap.Types.WORLD_SURFACE_WG,height,state)-1,
     generator.getBaseHeight(x,z,Heightmap.Types.OCEAN_FLOOR_WG,height,state)-1);
  }
- private ProtoChunk generateDetachedProto(int cx,int cz){
+ private ProtoChunk generateDetachedProto(int cx,int cz,boolean includeCarvers){
   // Caller must use bounded worker outside server tick. Paper133 futures use inline
   // Runnable.run executor. Fresh independent RandomState avoids mutable per-sample coupling.
   RandomState random=RandomState.create(generator.generatorSettings().value(),registries.lookupOrThrow(Registries.NOISE),seed);
@@ -144,6 +151,7 @@ public final class DetachedTerrain {
   random.surfaceSystem().buildSurface(random,biomeManager,biomes,generator.generatorSettings().value().useLegacyRandomSource(),
     new WorldGenerationContext(generator,height),proto,noise,detachedSurfaceRule);
   proto.setPersistedStatus(ChunkStatus.SURFACE);
+  if(!includeCarvers)return proto; // Explicit PRE-CARVERS site-only survey.
   CarvingContext context=new CarvingContext(generator,registries,proto.getHeightAccessorForGeneration(),noise,random,detachedSurfaceRule,null);
   CarvingMask mask=proto.getOrCreateCarvingMask(Carving.AIR);
   WorldgenRandom rng=new WorldgenRandom(new LegacyRandomSource(0L));

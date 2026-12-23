@@ -166,6 +166,7 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
    source=new VirtualTerrainSource(new DetachedTerrain((NoiseBasedChunkGenerator)generator,level.registryAccess(),w.getSeed(),settings.generateStructures(),settings.generateBonusChest(),level.paperConfig().environment.generateFlatBedrock,registry==null?"063653af24cad54635f980cd3c3584626d7d0d41728363dd33f6a4683a41915d":registry),4,-1024,-1024,1024,1024);
    if(!resume&&Boolean.getBoolean("wwl.ci.profile-parity")&&"true".equals(System.getenv("GITHUB_ACTIONS"))){
     NativeSeedProfileParity.run(source,NativeSeedProfileParity.publicTargets(),getLogger()::info);
+    NativeSeedProfileParity.runPreCarvers(source,NativeSeedProfileParity.publicTargets(),getLogger()::info);
     NativeSeedProfileParity.scoutRepeat(source,-1024,1023,-1024,1023,getLogger()::info);
    }
    if(plan==null){
