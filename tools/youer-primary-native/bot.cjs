@@ -13,7 +13,7 @@ client.on('packet',(data,meta)=>{
   }
  }
  if(meta.name==='map_chunk')console.log('BOT_CHUNK '+data.x+' '+data.z);
- if(meta.name==='position'&&data.teleportId!==undefined)client.write('teleport_confirm',{teleportId:data.teleportId});
+ if(meta.name==='position'&&data.teleportId!==undefined){console.log('BOT_POSITION '+data.x+' '+data.y+' '+data.z);client.write('teleport_confirm',{teleportId:data.teleportId});}
  if(meta.name==='chunk_batch_finished')client.write('chunk_batch_received',{chunksPerTick:20.0});
 });
 client.on('error',e=>{console.error('BOT_ERROR '+e.message);process.exit(1)});
