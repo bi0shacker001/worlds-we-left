@@ -24,6 +24,7 @@ import java.util.concurrent.*;
 import java.security.MessageDigest;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
+import wwl.fullcap.FullCapBridge;
 
 /** Fresh isolated scratch native dry-run of one exact FluidState.tick only. */
 public final class WetWaterProbe extends JavaPlugin implements Listener{
@@ -34,8 +35,11 @@ public final class WetWaterProbe extends JavaPlugin implements Listener{
  private int events;
  @Override public void onEnable(){
   if(!Boolean.getBoolean("wwl.wetprobe.disposable")||!Bukkit.getMinecraftVersion().equals("1.21.1"))throw new IllegalStateException("exact isolated opt-in required");
+  try{Class.forName("ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder",true,getServer().getClass().getClassLoader());}catch(ClassNotFoundException ex){throw new IllegalStateException(ex);}
+  if(!FullCapBridge.hookActive())throw new IllegalStateException("native FULL cap inactive");
   Bukkit.getPluginManager().registerEvents(this,this);
  }
+ @Override public void onDisable(){World w=Bukkit.getWorld("seamtest");if(w!=null)w.removePluginChunkTickets(this);}
  @Override public ChunkGenerator getDefaultWorldGenerator(String name,String id){
   if(!"seamtest".equals(name)||!"wet-water-scratch".equals(id))throw new IllegalArgumentException("new exact scratch fixture only");
   return new Fixture();
@@ -46,6 +50,7 @@ public final class WetWaterProbe extends JavaPlugin implements Listener{
   try{for(String f:List.of("region","entities","poi","playerdata","advancements","stats")){
    Path p=w.getWorldFolder().toPath().resolve(f);if(Files.exists(p))try(var entries=Files.list(p)){if(entries.findAny().isPresent())throw new IllegalStateException("existing world data");}
   }}catch(java.io.IOException ex){throw new IllegalStateException("fresh proof missing",ex);}
+  FullCapBridge.arm(((CraftWorld)w).getHandle(),k->Math.abs((int)k-CX)<=1&&Math.abs((int)(k>>>32)-CZ)<=1,k->false);
   freshArmed=true;
  }
  private static final class Fixture extends ChunkGenerator{
@@ -81,7 +86,13 @@ public final class WetWaterProbe extends JavaPlugin implements Listener{
   if(world==null||!world.getPlayers().isEmpty()||!Bukkit.isPrimaryThread())throw new IllegalStateException("fresh isolated world required");
   ran=true;
   var futures=new ArrayList<CompletableFuture<org.bukkit.Chunk>>();
-  for(int dz=-1;dz<=1;dz++)for(int dx=-1;dx<=1;dx++)futures.add(world.getChunkAtAsync(CX+dx,CZ+dz,true));
+  for(int dz=-1;dz<=1;dz++)for(int dx=-1;dx<=1;dx++){
+   int x=CX+dx,z=CZ+dz;var retained=new CompletableFuture<org.bukkit.Chunk>();futures.add(retained);
+   world.getChunkAtAsync(x,z,true).whenComplete((chunk,error)->{
+    if(error!=null){retained.completeExceptionally(error);return;}
+    Bukkit.getScheduler().runTask(this,()->{try{if(chunk==null||!world.addPluginChunkTicket(x,z,this))throw new IllegalStateException("could not retain halo");retained.complete(chunk);}catch(Exception ex){retained.completeExceptionally(ex);}});
+   });
+  }
   CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).whenComplete((v,error)->{
    if(error!=null){getLogger().severe("WWL_WET_FAIL chunk load");return;}
    Bukkit.getScheduler().runTask(this,()->{try{probe((CraftWorld)world);}catch(Exception e){getLogger().severe("WWL_WET_FAIL "+e);throw new IllegalStateException(e);}});
@@ -100,7 +111,8 @@ public final class WetWaterProbe extends JavaPlugin implements Listener{
  @SuppressWarnings({"rawtypes","unchecked"}) private static String property(net.minecraft.world.level.block.state.properties.Property p,Comparable v){return p.getName(v);}
  private static LevelChunk chunk(ServerLevel w,int x,int z){
   LevelChunk c=w.getChunkSource().moonrise$getFullChunkIfLoaded(x,z);
-  if(c==null||c.getFullStatus()!=FullChunkStatus.FULL)throw new IllegalStateException("halo not retained FULL-only "+x+","+z);
+  var holder=w.moonrise$getChunkTaskScheduler().chunkHolderManager.getChunkHolder(x,z);
+  if(c==null||holder==null||!holder.isFullChunkReady()||holder.isTickingReady()||holder.isEntityTickingReady())throw new IllegalStateException("halo not retained FULL-only "+x+","+z);
   return c;
  }
  private static WetMarkIntents.Cell cell(ServerLevel w,WetMarkIntents.Pos p){

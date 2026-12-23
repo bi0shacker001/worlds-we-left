@@ -10,5 +10,7 @@ printf '%s  %s\n' "$paper_hash" "$out/runtime/paper.jar" | sha256sum --check --s
 (cd "$out/runtime"; java -Dpaperclip.patchonly=true -jar paper.jar)
 printf '%s  %s\n' 020b6831758cfbaad2890d77eb05d664758319c12a1b190f6abf40323e96120e "$out/runtime/versions/1.21.1/paper-1.21.1.jar" | sha256sum --check --strict
 export PAPER_RUNTIME="$out/runtime"
+bash ../paper133-fullcap/build-ci.sh
+cp ../paper133-fullcap/build/fullcap-{agent,bridge}.jar "$PAPER_RUNTIME/"
 bash build-ci.sh
 cp build/WWLWetWaterProbe.jar "$out/probe.jar"

@@ -7,7 +7,7 @@ r=out/'runtime';assert not (r/'seamtest').exists()
 (r/'eula.txt').write_text('eula=true\n')
 (r/'server.properties').write_text('level-name=seamtest\nlevel-seed=20261223\nserver-ip=127.0.0.1\ngenerate-structures=false\nallow-nether=false\nview-distance=3\nsimulation-distance=3\nonline-mode=true\nmax-tick-time=-1\n')
 (r/'bukkit.yml').write_text('settings:\n  allow-end: false\nworlds:\n  seamtest:\n    generator: WWLWetWaterProbe:wet-water-scratch\n')
-p=subprocess.Popen(['java','-Xms512M','-Xmx3G','-XX:ActiveProcessorCount=2','-Dwwl.wetprobe.disposable=true','-jar','paper.jar','nogui'],cwd=r,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
+p=subprocess.Popen(['java','-Xms512M','-Xmx3G','-XX:ActiveProcessorCount=2','-Dwwl.wetprobe.disposable=true','-javaagent:fullcap-agent.jar','-jar','paper.jar','nogui'],cwd=r,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
 lines=[]
 def reader():
  for line in p.stdout:
