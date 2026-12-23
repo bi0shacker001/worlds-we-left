@@ -3,6 +3,15 @@ import hashlib,json,os,pathlib,re,shutil,subprocess,threading,time
 assert os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('WWL_DESIGNATED_BUILD')=='1'
 out=pathlib.Path(os.environ['WWL_NATIVE_OUTPUT']).resolve();assert out.is_relative_to(pathlib.Path(os.environ['RUNNER_TEMP']).resolve())
 mode=os.environ['WWL_NATIVE_PROBE'];seed=20261223
+profile_targets=[]
+def cold_slot(runtime,name,x,z):
+ region=runtime/name/'region'/f'r.{x//32}.{z//32}.mca'
+ if not region.exists():return None
+ with region.open('rb') as f:
+  f.seek(4*((x%32)+32*(z%32)));loc=int.from_bytes(f.read(4),'big')
+  if not loc:return None
+  f.seek((loc>>8)*4096);length=int.from_bytes(f.read(4),'big');assert 0<length<=(loc&255)*4096-4
+  return hashlib.sha256(f.read(length)).hexdigest()
 def run(label,fingerprint=None,commands=()):
  runtime=out/('runtime-'+label);shutil.copytree(out/'runtime',runtime)
  name='wwl-virtual-scratch' if mode in ('detached','profile') else 'registry-scratch'
@@ -19,7 +28,7 @@ def run(label,fingerprint=None,commands=()):
  def reader():
   for line in proc.stdout:
    lines.append(line)
-   if any(v in line for v in ('WWL DETACHED','WWL native registry','Read-only WWL','Done (','ERROR','Exception','Stopping server','Inventory failed','\tat ','Caused by:','declined')):print(line.rstrip(),flush=True)
+   if any(v in line for v in ('WWL DETACHED','WWL VIRTUAL PROFILE','WWL native registry','Read-only WWL','Done (','ERROR','Exception','Stopping server','Inventory failed','\tat ','Caused by:','declined')):print(line.rstrip(),flush=True)
  th=threading.Thread(target=reader,daemon=True);th.start()
  def wait(sub,start=0,secs=180):
   deadline=time.monotonic()+secs
@@ -32,6 +41,11 @@ def run(label,fingerprint=None,commands=()):
  def cmd(s):proc.stdin.write(s+'\n');proc.stdin.flush()
  try:
   wait('Done (',secs=300)
+  if mode=='profile':
+   for rule in ('randomTickSpeed 0','doWeatherCycle false','doDaylightCycle false','doMobSpawning false'):cmd('gamerule '+rule)
+   start=len(lines);cmd('save-all flush');wait('Saved the game',start,240)
+   baseline={p:cold_slot(runtime,name,*p) for p in profile_targets}
+   print('PROFILE baseline absent',sum(v is None for v in baseline.values()),'of',len(baseline),flush=True)
   for command,expected in commands:
    start=len(lines);cmd(command);wait(expected,start,180)
  finally:
@@ -41,6 +55,11 @@ def run(label,fingerprint=None,commands=()):
    except subprocess.TimeoutExpired:proc.kill();proc.wait();raise
   th.join(timeout=5)
  assert proc.returncode==0
+ if mode=='profile':
+  after={p:cold_slot(runtime,name,*p) for p in profile_targets}
+  assert baseline==after, 'physical target changed: '+str([p for p in baseline if baseline[p]!=after[p]])
+  assert any(v is None for v in baseline.values()),'all targets unexpectedly existed'
+  print('PROFILE exact cold target slots unchanged; absent',sum(v is None for v in after.values()))
  return runtime,lines
 if mode=='detached':
  _,logs=run('fingerprint',commands=[('wwlvirtual fingerprint','WWL DETACHED REGISTRY FINGERPRINT')])
@@ -58,6 +77,7 @@ elif mode=='profile':
  fp='063653af24cad54635f980cd3c3584626d7d0d41728363dd33f6a4683a41915d'
  groups=[ [(-22,22),(-21,22),(-20,22),(-19,22)],[(9,-8),(10,-8),(11,-8),(12,-8)],
           [(14,-6),(14,-5),(-19,9),(-32,31)],[(37,-29)] ]
+ profile_targets=[p for group in groups for p in group]
  commands=[('wwlvirtual fingerprint','WWL DETACHED REGISTRY FINGERPRINT '+fp)]
  for group in groups:
   commands.append(('wwlvirtualprofile '+' '.join(f'{cx*16+8} {cz*16+8}' for cx,cz in group),f'WWL VIRTUAL PROFILE DONE pairs={len(group)}'))
@@ -65,12 +85,7 @@ elif mode=='profile':
  if any('WWL VIRTUAL PROFILE FAILED' in l for l in logs):raise RuntimeError('virtual profile failed')
  profiles=[l for l in logs if 'WWL VIRTUAL PROFILE x=' in l]
  assert len(profiles)==sum(map(len,groups))
- for group in groups:
-  for x,z in group:
-   region=runtime/'wwl-virtual-scratch'/'region'/f'r.{x//32}.{z//32}.mca'
-   if region.exists():
-    header=region.read_bytes()[:4096];i=4*((x%32)+32*(z%32));assert header[i:i+4]==bytes(4),'virtual sampler generated physical target'
- print('Actual detached profile PASS, all 13 queried target columns absent from real region files; dry eligibility per chunk reported separately')
+ print('Actual detached profile PASS, exact target cold-region equality across analytic sampling; dry eligibility separately reported')
 else:
  runtime,logs=run('inventory',commands=[('wwlregistry registry-scratch','Read-only WWL native registry inventory'),
                                        ('wwlregistry registry-scratch','Read-only WWL native registry inventory')])

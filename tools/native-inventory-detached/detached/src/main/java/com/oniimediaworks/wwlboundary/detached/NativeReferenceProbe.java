@@ -36,6 +36,7 @@ public final class NativeReferenceProbe extends JavaPlugin {
  @Override public ChunkGenerator getDefaultWorldGenerator(String name,String id){
   if(!NAME.equals(name)||!"detached-reference".equals(id)||!Boolean.getBoolean("wwl.virtual.scratch"))throw new IllegalArgumentException("explicit isolated native reference only");
   return new ChunkGenerator(){
+   @Override public Location getFixedSpawnLocation(World w,Random ignored){return new Location(w,0.5,90,0.5);}
    @Override public boolean shouldGenerateNoise(WorldInfo i,Random r,int x,int z){return true;}
    @Override public boolean shouldGenerateSurface(WorldInfo i,Random r,int x,int z){return true;}
    @Override public boolean shouldGenerateCaves(WorldInfo i,Random r,int x,int z){return true;}
