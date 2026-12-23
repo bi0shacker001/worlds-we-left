@@ -70,7 +70,20 @@ def local_pad_suitability(S,radius=16,max_relief=16,max_wet=.01):
    n=(2*radius+1)**2;wet_fraction=wet.total([x-radius,x+radius,z-radius,z+radius])/n
    ok[z*W+x]=d<=max_relief and wet_fraction<=max_wet
  return ok,relief
-def search(S,w,h,rural,ring,budgets,limit):
+def owned_box_checker(S,owned):
+ """Integral over actual Cycle owned chunks, O(1) per candidate box."""
+ if owned is None:return lambda b:True
+ x,X,z,Z=S['bounds'];cx,CX,cz,CZ=x//16,X//16,z//16,Z//16
+ width=CX-cx+1;depth=CZ-cz+1
+ sample={'width':width,'height':depth}
+ integral=Integral(sample,lambda a,b:int((cx+a,cz+b) in owned))
+ def contains(b):
+  x,X,z,Z=b;a,A,c,C=x//16-cx,X//16-cx,z//16-cz,Z//16-cz
+  if not (0<=a<=A<width and 0<=c<=C<depth):return False
+  return integral.total([a,A,c,C])==(A-a+1)*(C-c+1)
+ return contains
+
+def search(S,w,h,rural,ring,budgets,limit,owned_chunks=None):
  H,D=S['H'],S['depth'];W,L=S['width'],S['height'];sx,_,sz,_=S['bounds']
  wet=Integral(S,lambda x,z:int(D[z*W+x]>0))
  volume=Integral(S,lambda x,z:D[z*W+x])
@@ -79,13 +92,15 @@ def search(S,w,h,rural,ring,budgets,limit):
  pad_ok,pad_relief=local_pad_suitability(S)
  developable=Integral(S,lambda x,z:pad_ok[z*W+x])
  rough=Integral(S,lambda x,z:sum(abs(H[z*W+x]-H[zz*W+xx]) for xx,zz in ((x+1,z),(x,z+1)) if xx<W and zz<L))
- N=w*h;M=w*(h-rural);U=w*rural;count=0;passes=0;best=None;best_main=None;best_total=None;rank=[]
+ N=w*h;M=w*(h-rural);U=w*rural;count=0;passes=0;best=None;best_main=None;best_total=None;selected={};owned_box=owned_box_checker(S,owned_chunks)
  for o in range(4):
   width,height=(w,h) if o%2==0 else (h,w)
   if width+2*ring>W or height+2*ring>L:continue
   for x in range(ring,W-width-ring+1):
    for z in range(ring,L-height-ring+1):
-    count+=1;full=world_box([0,w-1,0,h-1],x,z,w,h,o);main=world_box([0,w-1,0,h-rural-1],x,z,w,h,o)
+    full=world_box([0,w-1,0,h-1],x,z,w,h,o)
+    if not owned_box([full[0]+sx,full[1]+sx,full[2]+sz,full[3]+sz]):continue
+    count+=1;main=world_box([0,w-1,0,h-rural-1],x,z,w,h,o)
     wfull=wet.total(full);wmain=wet.total(main);wrural=wfull-wmain
     ffull=wfull/N;fmain=wmain/M;frural=wrural/U;dm=developable.total(main);dr=developable.total(full)-dm;mp=dm/M;rp=dr/U;vol=volume.total(full);mean=elev.total(main)/M;std=math.sqrt(max(0,elev2.total(main)/M-mean**2));edge=rough.total(main)/(2*M)
     # Water reclamation proxy is minimum fill to local standing water+1,
@@ -106,10 +121,7 @@ def search(S,w,h,rural,ring,budgets,limit):
     # Preserve spatially distinct candidates in 32x32 origin cells, even when
     # thousands of adjacent translations share almost identical score.
     bucket=(o,x//64,z//64)
-    rank.append((bucket,key,item))
- selected={}
- for bucket,key,item in rank:
-  if bucket not in selected or key<selected[bucket][0]:selected[bucket]=(key,item)
+    if bucket not in selected or key<selected[bucket][0]:selected[bucket]=(key,item)
  shortlist=[q[1] for q in sorted(selected.values(),key=lambda q:q[0])[:limit]]
  return {'candidate_count':count,'budget_pass_count':passes,'candidate_resolution_blocks':1,'best_score_site':best[1] if best else None,'minimum_main_wet_site':best_main[1] if best_main else None,'minimum_whole_wet_site':best_total[1] if best_total else None,'shortlist':shortlist}
 def layout(S,site,w,h,rural,budgets):

@@ -83,12 +83,17 @@ def main():
  p=argparse.ArgumentParser();p.add_argument('--profile',type=pathlib.Path,required=True);p.add_argument('--settings',type=pathlib.Path);p.add_argument('--out',type=pathlib.Path,required=True);p.add_argument('--active-cycle-snapshot',type=pathlib.Path);a=p.parse_args()
  requested=settings(a.settings);S=read_profile(a.profile);a.out.mkdir(exist_ok=False,parents=True)
  authority=json.loads(a.active_cycle_snapshot.read_text()) if a.active_cycle_snapshot else None
+ owned=None
+ if authority is not None:
+  from cycle_authority16 import validate
+  owned=validate(authority)
+  if authority['world_seed']!=S['world_seed']:raise ValueError('Cycle authority seed mismatch')
  variants=[requested]
  for f in requested['fallbacks']:
   variants.append(validate({**requested,**f,'program':{**requested['program'],**f.get('program',{})},'fallbacks':[]}))
  all_attempts=[]
  for variant,C in enumerate(variants):
-  report=search(S,C['width'],C['length'],C['rural_depth'],C['transition_width'],DEFAULT,C['site_attempts']*2)
+  report=search(S,C['width'],C['length'],C['rural_depth'],C['transition_width'],DEFAULT,C['site_attempts']*2,owned_chunks=owned)
   report.update(world_seed=S['world_seed'],source_profile_sha256=S['digest'],settings=C,attempts=[]);write(a.out/f'site-search-{variant}.json',report)
   for i,site in enumerate(report['shortlist'][:C['site_attempts']]):
    O=a.out/f'variant-{variant}-attempt-{i+1:02d}'

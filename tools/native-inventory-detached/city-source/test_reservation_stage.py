@@ -55,4 +55,12 @@ class MergeContract(unittest.TestCase):
         self.assertEqual(len(c['perimeter_wet_operations']),1)
         self.assertEqual(len(c['perimeter_operations']),1)
 
+
+from runtime_site41 import owned_box_checker
+class OwnershipSite(unittest.TestCase):
+    def test_no_guessing_partial_or_negative_mask(self):
+        check=owned_box_checker({'bounds':[-32,31,-16,31]}, {(-1,0),(0,0)})
+        self.assertTrue(check([-16,15,0,15]))
+        self.assertFalse(check([-17,15,0,15]))
+        self.assertFalse(check([-16,15,0,16]))
 if __name__=='__main__':unittest.main()
