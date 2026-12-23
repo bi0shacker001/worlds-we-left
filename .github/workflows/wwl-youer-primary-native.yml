@@ -1,7 +1,7 @@
-name: WWL exact stable Youer primary native phases 1055
+name: WWL exact stable Youer detached source vs native predecessor 1055
 on:
   push:
-    branches: [ci/youer-primary-native-1055]
+    branches: [ci/youer-detached-1055]
 permissions:
   contents: read
 jobs:

@@ -19,7 +19,7 @@ fx=r/'public-plan.json';fx.write_text(json.dumps(plan(),sort_keys=True,separator
 def boot(label,probe=False,restart=False):
  evidence=r.parent/'evidence';evidence.mkdir(exist_ok=True)
  opts=['java','-Xms512M','-Xmx4G','-XX:ActiveProcessorCount=2','-Dterminal.jline=false','-Dterminal.ansi=false']
- if probe:opts+=['-Dwwl.youer.primary-scratch=true',f'-Dwwl.youer.plan={fx}',f'-Dwwl.youer.plan-sha={sha}',f'-Dwwl.youer.world-root={r/world}']
+ if probe:opts+=['-Dwwl.youer.primary-scratch=true','-Dwwl.youer.detached-test=true',f'-Dwwl.youer.plan={fx}',f'-Dwwl.youer.plan-sha={sha}',f'-Dwwl.youer.world-root={r/world}']
  p=subprocess.Popen(opts+['-jar','youer.jar','nogui'],cwd=r,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
  lines=[]
  def read():
