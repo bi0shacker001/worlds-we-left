@@ -17,7 +17,7 @@ journal=base/'publication-ledger'
 (runtime/'bukkit.yml').write_text(f'settings:\n  allow-end: false\nworlds:\n  {world}:\n    generator: WWLNativeCityEngine:confirmed-city\n')
 launch=['java','-Xms1G','-Xmx5G','-XX:ActiveProcessorCount=3',f'-Dwwl.admission.managed-worlds={world}','-Dwwl.engine.loopback-ci=true','-Dwwl.ci.profile-parity=true','-javaagent:admission-agent.jar','-javaagent:fullcap-agent.jar','-jar','paper.jar','nogui']
 proc=subprocess.Popen(launch,cwd=runtime,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
-lines=[];botlogs=[];received={};ticked=set();errors=[];commits={}
+lines=[];botlogs=[];positions=[];received={};ticked=set();errors=[];commits={}
 def durable(x,z):
  p=journal/f'c.{x}.{z}.wwlj';buf=p.read_bytes();raw=buf[:-32]
  assert hashlib.sha256(raw).digest()==buf[-32:]
@@ -46,6 +46,11 @@ def bot_reader(p):
     _,x,z=line.strip().split();coord=(int(x),int(z))
     if coord in targets:received[coord]=durable(*coord)
    except Exception as ex:errors.append(f'packet before durable publication: {line.strip()} {ex}')
+  elif 'BOT_POSITION' in line:
+   try:
+    _,x,y,z,*_=line.strip().split();positions.append((float(x),float(y),float(z)))
+   except Exception as ex:errors.append('position decode '+str(ex))
+   print(line.rstrip(),flush=True)
   elif 'BOT_' in line:print(line.rstrip(),flush=True)
 threading.Thread(target=reader,daemon=True).start()
 def wait(predicate,why,secs=120):
@@ -125,7 +130,10 @@ try:
    a=max(candidates,key=lambda v:(len(around[v]&rem),-v[0] if side=='west' else v[0],-v[1]))
   want=around[a];assert want
   visited.add(a);step+=1
-  cmd(f'tp WWLCIProbe {a[0]*16+8.5} 200 {a[1]*16+8.5}')
+  xx,zz=a[0]*16+8.5,a[1]*16+8.5;position_start=len(positions)
+  cmd(f'tp WWLCIProbe {xx} 200 {zz}')
+  wait(lambda:any(abs(x-xx)<0.01 and abs(z-zz)<0.01 for x,y,z in positions[position_start:]),'actual console teleport packet acknowledged '+str(a),30)
+  print('ACKNOWLEDGED PLAYER POSITION',a,flush=True)
   wait(lambda:want.issubset(received) and want.issubset(ticked),'ordinary player view '+str(a),120)
   print('PLAYER VIEW',step,a,'received',len(received),'ticking',len(ticked),'targets',len(targets),flush=True)
   if step==1:

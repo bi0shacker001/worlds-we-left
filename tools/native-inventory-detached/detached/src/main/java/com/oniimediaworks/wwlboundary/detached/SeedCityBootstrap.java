@@ -70,7 +70,38 @@ final class SeedCityBootstrap {
    int dz=(dir==2?1:dir==3?-1:0)*ring*1536;
    candidates.add(new int[]{cx+dx,cz+dz});
   }
-  if(c.getBoolean("city.sparse-scout",true)){
+  boolean patchScout=c.getBoolean("city.site-patch-scout",true);
+  int limit="true".equals(System.getenv("GITHUB_ACTIONS"))?2:4;
+  int workers=c.getInt("city.planning-workers",Math.max(1,Math.min(limit,Runtime.getRuntime().availableProcessors()-1)));
+  need(workers>=1&&workers<=limit,"bounded preliminary planning worker count");
+  int cityWidth=section==null?500:section.getInt("width",500),cityLength=section==null?750:section.getInt("length",750),ring=section==null?48:section.getInt("transition_width",48);
+  int ruralDepth=section==null?250:section.getInt("rural_depth",250);
+  var hints=new IdentityHashMap<int[],NativeSitePatchScout.Focus>();
+  if(patchScout){
+   var surveyWindows=new ArrayList<NativeSitePatchScout.SurveyWindow>();
+   for(int i=0;i<candidates.size();i++){
+    int[] pt=candidates.get(i);
+    int x0=Math.floorDiv(pt[0]-width/2,16)*16,z0=Math.floorDiv(pt[1]-depth/2,16)*16;
+    surveyWindows.add(new NativeSitePatchScout.SurveyWindow(i,x0,x0+width-1,z0,z0+depth-1));
+   }
+   var ranked=NativeSitePatchScout.rank(source,surveyWindows,cityWidth,cityLength,ruralDepth,ring,8,64,
+       workers,c.getLong("city.site-patch-budget-ms",180000L));
+   plugin.getLogger().info("WWL seed actual patch scout stage="+ranked.stage()+" patches="+ranked.sampledPatches()+" elapsedMs="+ranked.elapsedMillis()+" budgetExpired="+ranked.timeBudgetExpired());
+   // Time must not silently influence city selection across machines:
+   // a truncated scout cannot change candidate priority. Fail explicitly
+   // before any physical world generation and let admin increase its budget.
+   need(!ranked.timeBudgetExpired(),"actual patch scout exceeded configured time budget; no world published");
+   var ordering=new ArrayList<int[]>();var seen=new HashSet<Integer>();
+   for(var hit:ranked.ranked()){
+    int id=hit.window().id();int[] pt=candidates.get(id);
+    plugin.getLogger().info("WWL seed patch candidate "+id+" center="+pt[0]+","+pt[1]+" focus="+hit.focus()+" evidence="+hit.patchDigest());
+    ordering.add(pt);seen.add(id);hints.put(pt,hit.focus());
+   }
+   for(var unknown:ranked.unscouted())plugin.getLogger().warning("WWL seed patch candidate unknown "+unknown.window().id()+": "+unknown.reason());
+   for(int i=0;i<candidates.size();i++)if(!seen.contains(i))ordering.add(candidates.get(i));
+   candidates=ordering;
+  }
+  if(!patchScout&&c.getBoolean("city.sparse-scout",true)){
    record Ranked(int[] pt,long score,String tie){}
    var rank=new ArrayList<Ranked>();
    try{
@@ -88,17 +119,21 @@ final class SeedCityBootstrap {
   }
   List<String> refusals=new ArrayList<>();
   boolean preliminary=c.getBoolean("city.preliminary-surface-survey",true);
-  int limit="true".equals(System.getenv("GITHUB_ACTIONS"))?2:4;
-  int workers=c.getInt("city.planning-workers",Math.max(1,Math.min(limit,Runtime.getRuntime().availableProcessors()-1)));
-  need(workers>=1&&workers<=limit,"bounded preliminary planning worker count");
-  int cityWidth=section==null?500:section.getInt("width",500),cityLength=section==null?750:section.getInt("length",750),ring=section==null?48:section.getInt("transition_width",48);
   record Survey(int minX,int maxX,int minZ,int maxZ){}
   long totalStart=System.nanoTime();
   for(int i=0;i<candidates.size();i++){
    int[] pt=candidates.get(i);int x0=Math.floorDiv(pt[0]-width/2,16)*16,z0=Math.floorDiv(pt[1]-depth/2,16)*16;
    var full=new Survey(x0,x0+width-1,z0,z0+depth-1);
    var windows=new ArrayList<Survey>();
-   if(preliminary)try{
+   var hint=hints.get(pt);
+   if(preliminary&&hint!=null){
+    int ww=hint.orientation()%180==0?cityWidth:cityLength,hh=hint.orientation()%180==0?cityLength:cityWidth;
+    int pad=ring+64;
+    int fx=Math.max(full.minX,Math.floorDiv(hint.x()-pad,16)*16),fz=Math.max(full.minZ,Math.floorDiv(hint.z()-pad,16)*16);
+    int fX=Math.min(full.maxX,Math.floorDiv(hint.x()+ww+pad+15,16)*16-1),fZ=Math.min(full.maxZ,Math.floorDiv(hint.z()+hh+pad+15,16)*16-1);
+    var focus=new Survey(fx,fX,fz,fZ);if(!focus.equals(full))windows.add(focus);
+   }
+   else if(preliminary)try{
     var ranked=NativeSeedScout.rank(source,full.minX,full.maxX,full.minZ,full.maxZ,cityWidth+128,cityLength+128,ring,64,128,1).ranked();
     for(var r:ranked){var focus=new Survey(r.minX(),r.maxX(),r.minZ(),r.maxZ());if(!focus.equals(full)&&!windows.contains(focus))windows.add(focus);}
    }catch(RuntimeException ex){plugin.getLogger().warning("WWL seed focus scout unavailable: "+ex.getMessage());}

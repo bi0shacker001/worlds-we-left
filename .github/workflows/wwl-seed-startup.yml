@@ -1,7 +1,7 @@
-name: WWL bounded parallel surface planning and actual ordinary player smoke
+name: WWL native patch-ranked seed startup with actual player smoke
 on:
   push:
-    branches: [ci/wwl-seed-startup-parallel-smoke]
+    branches: [ci/wwl-seed-startup-patch-smoke]
 permissions:
   contents: read
 jobs:
@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        seed: [123]
+        seed: [42]
     timeout-minutes: 120
     env:
       WWL_DESIGNATED_BUILD: '1'
@@ -34,7 +34,7 @@ jobs:
         run: python3 tools/native-inventory-detached/engine-seed-player-ci.py
       - uses: actions/upload-artifact@v4
         with:
-          name: WWL-parallel-seed-smoke-engine-${{ matrix.seed }}
+          name: WWL-patch-seed-smoke-engine-${{ matrix.seed }}
           retention-days: 14
           if-no-files-found: error
           path: ${{ env.WWL_NATIVE_OUTPUT }}/city-player-artifact/
