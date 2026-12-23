@@ -94,7 +94,17 @@ final class YouerSeedBootstrap {
      var lines=Files.readAllLines(scratch.resolve("planner-"+attempt+".log"));
      throw new IllegalStateException("planner declined: "+String.join(" | ",lines.subList(Math.max(0,lines.size()-8),lines.size())));
     }
-    Path planFile=output.resolve("city-plan.json");var generated=result(planFile,seed);planned=true;
+    Path planFile=output.resolve("city-plan.json");
+    if(pre){
+     int extra=Integer.getInteger("wwl.youer.native-refinement-extra",1);
+     int cap=Integer.getInteger("wwl.youer.native-refinement-max-columns",64);
+     need(extra>=0&&extra<=2&&cap>=1&&cap<=64,"bounded local refinement config");
+     JsonObject doc=JsonParser.parseString(Files.readString(planFile)).getAsJsonObject();
+     JsonObject policy=new JsonObject();policy.addProperty("source_stage","SURFACE_COMPLETE_PRE_CARVERS");
+     policy.addProperty("extra_blocks",extra);policy.addProperty("max_columns",cap);
+     doc.add("native_refinement",policy);Files.writeString(planFile,doc.toString());
+    }
+    var generated=result(planFile,seed);planned=true;
     System.out.println("WWL seed regional planner seconds="+(System.nanoTime()-start)/1e9);
     start=System.nanoTime();validator.validate(generated);
     Path temp=Files.createTempFile(cache.getParent(),"wwl-city-", ".json");

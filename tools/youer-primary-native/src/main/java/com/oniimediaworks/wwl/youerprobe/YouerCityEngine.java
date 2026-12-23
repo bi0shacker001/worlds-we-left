@@ -113,12 +113,12 @@ public final class YouerCityEngine {
   }catch(Exception ex){throw new IllegalStateException("WWL seed planning declined",ex);}
  }
  private void qualify(YouerTerrainSource src,String fingerprint,JsonObject accepted)throws Exception{
-  var support=new ArrayList<YouerCityPlan.Support>();
+  var support=new ArrayList<YouerCityPlan.Support>();var refinements=new ArrayList<YouerCityPlan.Refinement>();
   Map<Long,Slice> work=new HashMap<>();Map<Long,Integer> dist=new HashMap<>();JsonObject pins=new JsonObject();
   var order=new ArrayList<>(plan.slices.keySet());order.sort(Comparator.comparingInt(Key::z).thenComparingInt(Key::x));
   for(var k:order){
    int x=k.x(),z=k.z();long key=ChunkPos.asLong(x,z);
-   var e=plan.resolve(src,k);support.addAll(e.support());
+   var e=plan.resolve(src,k);support.addAll(e.support());refinements.addAll(e.refinements());
    var slice=new Slice(YouerTerrainSource.digest(e.nativePreimage()),Delta.of(e.nativePreimage(),e.terrain()),
                        Delta.of(e.terrain(),e.structure()),Delta.of(e.structure(),e.output()));
    need(work.putIfAbsent(key,slice)==null,"duplicate owner");
@@ -137,15 +137,17 @@ public final class YouerCityEngine {
     dist.merge(ChunkPos.asLong(x+a,z+b),Math.max(Math.abs(a),Math.abs(b)),Math::min);
    if(work.size()%64==0)System.out.println("WWL YOUER CITY detached "+work.size()+"/"+order.size());
   }
+  need(refinements.size()<=YouerCityPlan.refinementColumnBudget(support.size(),plan.refinementMaxColumns),"too many local native refinements; exact terrain replan required count="+refinements.size());
   var proof=YouerCityPlan.verifySupport(support,src);plan.verifyIrrigation(src);
   need(!support.isEmpty(),"empty native ground support");
   JsonObject doc=new JsonObject();doc.addProperty("world_seed",SEED);doc.addProperty("plan_sha256",plan.digest);
   doc.addProperty("registry",fingerprint);doc.addProperty("support_proof",proof);doc.add("chunks",pins);
   doc.add("native_schedules",OverworldPolicy.rules);
+  if(plan.refinementMaxColumns>0)doc.add("native_refinements",new Gson().toJsonTree(refinements));
   if(accepted!=null)need(accepted.equals(doc),"changed native admission proof");
   else Files.writeString(ROOT.resolve("wwl-generated-city-proof.json"),doc.toString());
   distance=Map.copyOf(dist);slices=Map.copyOf(work);
-  System.out.println("WWL YOUER CITY QUALIFIED "+slices.size()+" "+proof);
+  System.out.println("WWL YOUER CITY QUALIFIED "+slices.size()+" "+proof+" local native refinements="+refinements.size());
  }
  public static void identity(ServerLevel level){
   need(ready&&level.getSeed()==SEED&&level.getServer().getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().equals(ROOT),"world identity");

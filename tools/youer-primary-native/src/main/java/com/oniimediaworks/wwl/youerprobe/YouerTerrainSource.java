@@ -27,6 +27,16 @@ final class YouerTerrainSource {
   var snap=source.sample(cx,cz);YouerCityPlan.need(snap.blockTicks()==0&&snap.fluidTicks()==0&&snap.nativeBlockEntities()==0&&snap.nativeEntities()==0,"unqualified native side effects");
   var e=new ChunkEvidence(snap,digest(snap));cache.put(key,e);while(cache.size()>8)cache.remove(cache.keySet().iterator().next());return e;
  }
+ static OptionalInt groundY(YouerDetachedTerrain.Snapshot snapshot,int lx,int lz){
+  for(int y=MAX_Y;y>=MIN_Y;y--){
+   String v=snapshot.blocks().get((y-MIN_Y)*256+lz*16+lx);YouerCityPlan.need(v.startsWith("minecraft:"),"foreign state");
+   int i=v.indexOf('[');String b=v.substring(10,i<0?v.length():i);
+   if(NON_GROUND.contains(b))continue;
+   if(GEOLOGY.contains(b))return OptionalInt.of(y);
+   return OptionalInt.empty();
+  }
+  return OptionalInt.empty();
+ }
  synchronized Optional<Column> sample(int x,int z){
   var s=chunk(Math.floorDiv(x,16),Math.floorDiv(z,16)).snapshot();int lx=Math.floorMod(x,16),lz=Math.floorMod(z,16);int ground=Integer.MIN_VALUE;
   List<String> blocks=new ArrayList<>(384);

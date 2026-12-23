@@ -1,7 +1,7 @@
 name: WWL exact Youer 1055 modpack metadata repair package
 on:
   push:
-    branches: [ci/youer-modpack-metadata-guard]
+    branches: [ci/youer-local-native-refinement]
 permissions:
   contents: read
   actions: read
@@ -32,6 +32,6 @@ jobs:
           sha256sum WWLYouerNativeCity.jar > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: WWL-Youer-1055-dimension-metadata-repair
+          name: WWL-Youer-1055-local-native-refinement
           path: ${{ env.WWL_YOUER_VERIFIED }}/
           if-no-files-found: error

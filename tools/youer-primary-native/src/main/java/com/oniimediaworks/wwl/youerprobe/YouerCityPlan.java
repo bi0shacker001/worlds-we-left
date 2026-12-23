@@ -18,11 +18,14 @@ final class YouerCityPlan {
  record Op(int x0,int y0,int z0,int x1,int y1,int z1,String state){}
  record Slice(int[] grade,List<Op> structure,List<Op> ecology,List<Op> bridge){}
  record Support(int x,int z,int bottom,int top,boolean anchored){}
- record Entry(YouerDetachedTerrain.Snapshot nativePreimage,YouerDetachedTerrain.Snapshot terrain,YouerDetachedTerrain.Snapshot structure,YouerDetachedTerrain.Snapshot output,String pin,List<Support> support,BitSet protectedCells){}
+ record Refinement(int x,int z,int actualY,int plannedY,int excess){}
+ record Entry(YouerDetachedTerrain.Snapshot nativePreimage,YouerDetachedTerrain.Snapshot terrain,YouerDetachedTerrain.Snapshot structure,YouerDetachedTerrain.Snapshot output,String pin,List<Support> support,List<Refinement> refinements,BitSet protectedCells){}
  final long seed;
  final String digest;
  final Map<Key,Slice> slices;
- final int maxCutFill;
+ final int maxCutFill,refinementExtra,refinementMaxColumns;
+ static boolean refinementAllowed(int nominal,int extra,int actualDelta){return nominal>=0&&nominal<=32&&extra>=0&&extra<=2&&actualDelta>=0&&actualDelta<=Math.min(32,nominal+extra);}
+ static int refinementColumnBudget(int support,int cap){return Math.min(cap,Math.max(1,support/1000));}
  static String semanticDigest(int x,int z,YouerDetachedTerrain.Snapshot snapshot){
   return digest(x,z,snapshot,null);
  }
@@ -76,6 +79,12 @@ final class YouerCityPlan {
   var d=JsonParser.parseString(new String(raw,StandardCharsets.UTF_8)).getAsJsonObject();
   need(integer(d.get("schema_version"))==1&&d.get("stage").getAsString().equals("terrain-confirmed"),"confirmed world-local plan required");
   maxCutFill=d.has("max_cut_fill")?integer(d.get("max_cut_fill")):12;need(maxCutFill>=0&&maxCutFill<=32,"explicit bounded cut/fill");
+  if(d.has("native_refinement")){
+   var policy=d.getAsJsonObject("native_refinement");
+   need(policy.get("source_stage").getAsString().equals("SURFACE_COMPLETE_PRE_CARVERS"),"local refinement only for preliminary surface source");
+   refinementExtra=integer(policy.get("extra_blocks"));refinementMaxColumns=integer(policy.get("max_columns"));
+   need(refinementExtra>=0&&refinementExtra<=2&&refinementMaxColumns>=1&&refinementMaxColumns<=64,"bounded native refinement policy");
+  }else{refinementExtra=0;refinementMaxColumns=0;}
   seed=d.get("world_seed").getAsLong();
   var chunks=d.getAsJsonObject("chunks");need(chunks.size()>0&&chunks.size()<=1600,"bounded city");
   Map<Key,Slice> result=new LinkedHashMap<>();
@@ -110,13 +119,14 @@ final class YouerCityPlan {
  Entry resolve(YouerTerrainSource source,Key k){
   Slice slice=Objects.requireNonNull(slices.get(k),"unowned city slice");
   var e=source.chunk(k.x,k.z);var old=e.snapshot();var list=new ArrayList<>(old.blocks());
-  List<Support> supports=new ArrayList<>();Set<Integer> marks=new HashSet<>();var mask=BitSet.valueOf(old.airCarvingMask().stream().mapToLong(Long::longValue).toArray());
+  List<Support> supports=new ArrayList<>();List<Refinement> refinements=new ArrayList<>();Set<Integer> marks=new HashSet<>();var mask=BitSet.valueOf(old.airCarvingMask().stream().mapToLong(Long::longValue).toArray());
   for(int section=0;section<24;section++)for(int p:old.postprocess().get(section))marks.add(section*4096+(p&15)+16*((p>>>8)&15)+256*((p>>>4)&15));
   for(int z=0;z<16;z++)for(int x=0;x<16;x++){
    int grade=slice.grade[x+16*z];if(grade==Integer.MIN_VALUE)continue;
-   var column=source.sample(k.x*16+x,k.z*16+z).orElseThrow(()->new IllegalArgumentException("unknown terrain substrate"));
-   int ground=column.groundY();
-   need(Math.abs(grade-ground)<=maxCutFill,"grade exceeds explicit city cut/fill bound at "+k+" "+x+","+z+" actual="+ground+" planned="+grade);
+   int ground=YouerTerrainSource.groundY(old,x,z).orElseThrow(()->new IllegalArgumentException("unknown terrain substrate"));
+   int delta=Math.abs(grade-ground);
+   need(refinementAllowed(maxCutFill,refinementExtra,delta),"grade exceeds explicit city cut/fill bound at "+k+" "+x+","+z+" actual="+ground+" planned="+grade);
+   if(delta>maxCutFill)refinements.add(new Refinement(k.x*16+x,k.z*16+z,ground,grade,delta-maxCutFill));
    int sy=Math.min(grade,ground)-1,base=sy;
    int bottom=Math.max(-64,sy-32);
    while(base>=bottom&&air(list.get(idx(x,base,z))))base--;
@@ -172,7 +182,7 @@ final class YouerCityPlan {
   }
   for(var ops:List.of(slice.structure,slice.ecology,slice.bridge))for(var op:ops)
    for(int y=op.y0;y<=op.y1;y++)for(int z=op.z0;z<=op.z1;z++)for(int x=op.x0;x<=op.x1;x++)protectedCells.set(idx(x,y,z));
-  return new Entry(old,terrain,structure,finalSlice,pin,List.copyOf(supports),protectedCells);
+  return new Entry(old,terrain,structure,finalSlice,pin,List.copyOf(supports),List.copyOf(refinements),protectedCells);
  }
  static long columnKey(int x,int z){return ((long)x<<32)|(z&0xffffffffL);}
  static String verifySupport(Collection<Support> support,YouerTerrainSource source){

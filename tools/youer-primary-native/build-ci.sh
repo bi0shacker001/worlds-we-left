@@ -37,5 +37,6 @@ javap -classpath "$cp" -p net.minecraft.world.level.chunk.status.ChunkStatusTask
 javap -classpath "$cp" -p net.minecraft.world.level.GameRules | grep "SPAWN" ; javap -classpath "$cp" -p "net.neoforged.neoforge.event.level.LevelEvent\$CreateSpawnPosition" || true
 mapfile -t src < <(find src/main/java -name '*.java' | sort)
 javac --release 21 -proc:none -cp "$cp" -d "$out/classes" "${src[@]}"
+java -cp "$out/classes:$cp" com.oniimediaworks.wwl.youerprobe.NativeRefinementTest
 cp -r src/main/resources/. "$out/classes/"
 jar --create --file "$out/runtime/mods/WWLYouerNativeCity.jar" -C "$out/classes" .
