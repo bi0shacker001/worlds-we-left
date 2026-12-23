@@ -1,0 +1,52 @@
+name: WWL actual Youer protected perimeter and native player
+on:
+  push:
+    branches: [feature/wwl-youer-perimeter]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  actual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      WWL_DESIGNATED_BUILD: '1'
+      WWL_CITY_SEED: '123'
+      WWL_PERIMETER_TEST: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Shared pure authority/perimeter contracts
+        run: python3 -B -m unittest test_reservation_stage test_perimeter_wall15 test_cycle_authority16
+        working-directory: tools/youer-primary-native/src/main/resources/seed-planner
+      - name: Build exact changed native Youer writer
+        run: bash tools/youer-primary-native/build-ci.sh
+      - name: Download exact tested Cycle authority mod
+        uses: actions/download-artifact@v4
+        with:
+          repository: bi0shacker001/the-cycle-of-existence
+          run-id: 51387469731
+          name: cycle-of-existence-49dfdb8640f4028b57714fd09a16dd6a08ebf119
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/wwl-exact-cycle
+      - name: Verify exact tested companion before disposable native server
+        run: |
+          cd "${RUNNER_TEMP}/wwl-exact-cycle"
+          test "$(cat tested-revision.txt)" = 49dfdb8640f4028b57714fd09a16dd6a08ebf119
+          sha256sum --check --strict SHA256SUMS
+          cp the-cycle-of-existence-*.jar "$WWL_YOUER_PRIMARY_RUNTIME/mods/"
+      - name: Actual seed-derived city with Cycle authority, ordinary player and cold restart
+        run: python3 tools/youer-primary-native/city-player.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WWL-Youer-1055-perimeter-verified
+          path: ${{ env.WWL_YOUER_VERIFIED }}/
+          if-no-files-found: error

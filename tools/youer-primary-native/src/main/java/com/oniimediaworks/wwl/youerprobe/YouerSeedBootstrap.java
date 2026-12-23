@@ -36,11 +36,14 @@ final class YouerSeedBootstrap {
   }
  }
  @FunctionalInterface interface Validator {void validate(Result candidate)throws Exception;}
- static Result prepare(Path root,long seed,YouerTerrainSource source,String fingerprint,boolean resume,Validator validator)throws Exception{
+ static Result prepare(Path root,long seed,YouerTerrainSource source,String fingerprint,boolean resume,String activeCycleSnapshot,Validator validator)throws Exception{
   Path cache=root.resolve("wwl-generated-city.json");
   if(resume){
    need(Files.isRegularFile(cache,LinkOption.NOFOLLOW_LINKS),"world-generated plan missing; restore world-owned plan from backup");
-   Result result=result(cache,seed);validator.validate(result);return result;
+   Result result=result(cache,seed);
+   need((activeCycleSnapshot!=null)==(result.plan.cycleAuthorityBinding!=null),"existing perimeter scope changed; migration required");
+   if(activeCycleSnapshot!=null)result.plan.verifyActiveCycle(activeCycleSnapshot);
+   validator.validate(result);return result;
   }
   Files.createDirectories(root);
   Path scratch=Files.createTempDirectory(root,"wwl-seed-planning-");
@@ -48,6 +51,8 @@ final class YouerSeedBootstrap {
   Path settings=Path.of("wwl-city","planner.json");
   if(!Files.exists(settings)){settings=scratch.resolve("settings.json");Files.writeString(settings,"{}");}
   else need(Files.isRegularFile(settings,LinkOption.NOFOLLOW_LINKS),"invalid planner settings file");
+  Path authorityFile=scratch.resolve("cycle-active-snapshot.json");
+  if(activeCycleSnapshot!=null)Files.writeString(authorityFile,activeCycleSnapshot,StandardOpenOption.CREATE_NEW);
   int cx=Integer.getInteger("wwl.youer.site-center-x",0),cz=Integer.getInteger("wwl.youer.site-center-z",0);
   int width=Integer.getInteger("wwl.youer.survey-width",1024),depth=Integer.getInteger("wwl.youer.survey-depth",1024);
   int attempts=Integer.getInteger("wwl.youer.site-attempts",4);
@@ -87,7 +92,9 @@ final class YouerSeedBootstrap {
     YouerSeedProfile.write(source,seed,fingerprint,survey,x0,x0+width-1,z0,z0+depth-1,!pre);
     System.out.println("WWL seed virtual survey seconds="+(System.nanoTime()-start)/1e9);
     start=System.nanoTime();
-    var process=new ProcessBuilder("python3","-B",planner.resolve("seed_city_runtime.py").toString(),"--profile",survey.toString(),"--out",output.toString(),"--settings",settings.toString())
+    var command=new ArrayList<>(List.of("python3","-B",planner.resolve("seed_city_runtime.py").toString(),"--profile",survey.toString(),"--out",output.toString(),"--settings",settings.toString()));
+    if(activeCycleSnapshot!=null){command.add("--active-cycle-snapshot");command.add(authorityFile.toString());}
+    var process=new ProcessBuilder(command)
        .redirectErrorStream(true).redirectOutput(scratch.resolve("planner-"+attempt+".log").toFile()).start();
     if(!process.waitFor(20,TimeUnit.MINUTES)){process.destroyForcibly();throw new IOException("planner timed out");}
     if(process.exitValue()!=0){
@@ -95,6 +102,8 @@ final class YouerSeedBootstrap {
      throw new IllegalStateException("planner declined: "+String.join(" | ",lines.subList(Math.max(0,lines.size()-8),lines.size())));
     }
     Path planFile=output.resolve("city-plan.json");var generated=result(planFile,seed);planned=true;
+    need((activeCycleSnapshot!=null)==(generated.plan.cycleAuthorityBinding!=null),"perimeter scope mismatch");
+    if(activeCycleSnapshot!=null)generated.plan.verifyActiveCycle(activeCycleSnapshot);
     System.out.println("WWL seed regional planner seconds="+(System.nanoTime()-start)/1e9);
     start=System.nanoTime();validator.validate(generated);
     Path temp=Files.createTempFile(cache.getParent(),"wwl-city-", ".json");

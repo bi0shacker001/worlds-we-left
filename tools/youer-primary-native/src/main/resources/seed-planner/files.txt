@@ -1,6 +1,7 @@
 bridge_network_runtime41.py
 city_geometry.py
 core_parcels13.py
+cycle_authority16.py
 emit_confirmed39.py
 emit_parcels13.py
 gentle_site17.py
@@ -12,9 +13,14 @@ irregular_parcels_runtime41.py
 irregular_public_runtime41.py
 irregular_regrade24.py
 parcel_features11.py
+perimeter_wall15.py
 planned_terrain27.py
+planned_terrain_perimeter.py
+protected_trails40.py
 qualify_profiles.py
 rebind_emitted13.py
+reservation_stage.py
+runtime_perimeter_plan.py
 runtime_plan41.py
 runtime_site41.py
 secondary_loops11.py
@@ -22,3 +28,4 @@ seed_city_runtime.py
 site_search12.py
 terrain_city11.py
 terrain_city14.py
+wall_emit15.py

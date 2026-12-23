@@ -80,19 +80,32 @@ def compile_plan(profile,O,C,counts,bridge_reports):
  d['scope']='seed-derived shared terrain/roads/aboveground native candidate; actual loader preflight and emission required'
  return d
 def main():
- p=argparse.ArgumentParser();p.add_argument('--profile',type=pathlib.Path,required=True);p.add_argument('--settings',type=pathlib.Path);p.add_argument('--out',type=pathlib.Path,required=True);a=p.parse_args()
+ p=argparse.ArgumentParser();p.add_argument('--profile',type=pathlib.Path,required=True);p.add_argument('--settings',type=pathlib.Path);p.add_argument('--out',type=pathlib.Path,required=True);p.add_argument('--active-cycle-snapshot',type=pathlib.Path);a=p.parse_args()
  requested=settings(a.settings);S=read_profile(a.profile);a.out.mkdir(exist_ok=False,parents=True)
+ authority=json.loads(a.active_cycle_snapshot.read_text()) if a.active_cycle_snapshot else None
+ owned=None
+ if authority is not None:
+  from cycle_authority16 import validate
+  owned=validate(authority)
+  if authority['world_seed']!=S['world_seed']:raise ValueError('Cycle authority seed mismatch')
  variants=[requested]
  for f in requested['fallbacks']:
   variants.append(validate({**requested,**f,'program':{**requested['program'],**f.get('program',{})},'fallbacks':[]}))
  all_attempts=[]
  for variant,C in enumerate(variants):
-  report=search(S,C['width'],C['length'],C['rural_depth'],C['transition_width'],DEFAULT,C['site_attempts']*2)
+  report=search(S,C['width'],C['length'],C['rural_depth'],C['transition_width'],DEFAULT,C['site_attempts']*2,owned_chunks=owned)
   report.update(world_seed=S['world_seed'],source_profile_sha256=S['digest'],settings=C,attempts=[]);write(a.out/f'site-search-{variant}.json',report)
   for i,site in enumerate(report['shortlist'][:C['site_attempts']]):
    O=a.out/f'variant-{variant}-attempt-{i+1:02d}'
    try:
-    counts,bridges=attempt(S,site,C,O);d=compile_plan(a.profile,O,C,counts,bridges)
+    counts,bridges=attempt(S,site,C,O)
+    bound=None
+    if authority is not None:
+     from runtime_perimeter_plan import prepare,merge
+     bound=prepare(a.profile,O,C,authority)
+    d=compile_plan(a.profile,O,C,counts,bridges)
+    if bound is not None:
+     d=merge(d,bound,json.loads((O/'terrain/grade-field.json').read_text()),authority)
     d['requested_settings']=requested;d['resolved_variant']=variant
     write(a.out/'city-plan.json',d);all_attempts.append({'variant':variant,'site':site,'status':'terrain and aboveground geometry pass','program_counts':counts,'bridge_count':len(bridges)})
     report.update(status='terrain-confirmed, native preflight required',plan_sha256=sha((a.out/'city-plan.json').read_bytes()),selected_variant=variant,selected_attempt=i+1,layout_sha256=d['plan_digest'],chunks=len(d['chunks']),attempts=all_attempts);write(a.out/'runtime-report.json',report)

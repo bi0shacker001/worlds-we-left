@@ -6,8 +6,15 @@ assert r.is_relative_to(pathlib.Path(os.environ['RUNNER_TEMP']).resolve())
 seed=int(os.environ.get('WWL_CITY_SEED','123'))
 world='wwl-youer-city-public-scratch'
 plan=r/world/'wwl-generated-city.json'
-doc=None;targets=set()
+doc=None;targets=set();perimeter=os.environ.get('WWL_PERIMETER_TEST')=='1'
 assert not (r/world).exists()
+if perimeter:
+ # Explicit Cycle-owned test region; not a prebuilt city/map or certificate.
+ # Same arbitrary-seed normal planner selects site within actual ownership.
+ (r/world).mkdir()
+ (r/world/'worldcycle.properties').write_text('enabled=true\nmode=protective\nintervalMinutes=1440\nlethalCycle=false\nwwlProtectedRegion.starting-city=-36,-28,27,43\n')
+ (r/'wwl-city').mkdir(exist_ok=True)
+ (r/'wwl-city'/'planner.json').write_text('{"site_attempts":4}\n')
 (r/'server.properties').write_text(f'level-name={world}\nlevel-seed={seed}\nserver-ip=127.0.0.1\nserver-port=25593\ngenerate-structures=true\nallow-nether=false\nview-distance=4\nsimulation-distance=3\nenable-rcon=false\nmax-tick-time=-1\nonline-mode=false\nenforce-secure-profile=false\nallow-flight=true\nspawn-protection=0\nlevel-type=minecraft:normal\n')
 (r/'bukkit.yml').write_text('settings:\n  allow-end: false\n')
 client=r.parent/'client';client.mkdir();shutil.copyfile(pathlib.Path(__file__).with_name('bot.cjs'),client/'bot.cjs')
@@ -20,8 +27,9 @@ def absent(k):
  return header in (b'',bytes(4))
 def visit(restart):
  global doc,targets
+ opts=['-Dwwl.youer.protected-perimeter=true','-Dwwl.youer.survey-width=1152','-Dwwl.youer.survey-depth=1280','-Dwwl.youer.site-attempts=1'] if perimeter else []
  proc=subprocess.Popen(['java','-Xms1G','-Xmx6G','-XX:ActiveProcessorCount=3','-Dterminal.jline=false','-Dterminal.ansi=false',
-   '-Dwwl.youer.site-center-x=-64','-Dwwl.youer.site-center-z=128','-Dwwl.youer.survey-width=768','-Dwwl.youer.survey-depth=1024','-Dwwl.youer.site-attempts=2',f'-Dwwl.youer.world-root={r/world}','-jar','youer.jar','nogui'],cwd=r,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
+   '-Dwwl.youer.site-center-x=-64','-Dwwl.youer.site-center-z=128','-Dwwl.youer.survey-width=768','-Dwwl.youer.survey-depth=1024','-Dwwl.youer.site-attempts=2',f'-Dwwl.youer.world-root={r/world}',*opts,'-jar','youer.jar','nogui'],cwd=r,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
  lines=[];botlogs=[];received=set();fail=[];bot=None
  def reader():
   for l in proc.stdout:
@@ -49,6 +57,15 @@ def visit(restart):
   wait(lambda:seen('Done ('),'server startup',3600)
   doc=json.loads(plan.read_text());assert doc['world_seed']==seed and doc['runtime_planner_version']=='wwl-runtime-plan-v41'
   targets={tuple(map(int,k.split(','))) for k in doc['chunks']};assert targets and doc['program_counts']['home']>=50
+  if perimeter:
+   ownership={tuple(k) for k in doc['cycle_authority_binding']['protected_chunks']}
+   assert targets<=ownership and doc['perimeter_audit']['wall']['closed_loop']
+   assert doc['perimeter_audit']['wall']['gates']>=2
+   routes=doc['exploration_endpoints']
+   assert routes and any(t['length_blocks']>=100 for t in routes),'no actual 100-block exploration route'
+   assert all(all((x//16,z//16) not in ownership for x,z in t['exact_boundary_next_row']) for t in routes)
+   assert (r/world/'worldcycle'/'protected-chunks.bin').is_file()
+   print('WWL authoritative perimeter routes',len(routes),'gates',doc['perimeter_audit']['wall']['gates'],'owned chunks',len(ownership),flush=True)
   assert seen('3b807bbe') and seen('WWL YOUER CITY READY '+str(len(targets)))
   if not restart:assert seen('WWL YOUER CITY PLAZA')
   for rule in ('randomTickSpeed 0','doWeatherCycle false','doDaylightCycle false','doMobSpawning false','spectatorsGenerateChunks true'):cmd('gamerule '+rule)
@@ -104,7 +121,7 @@ def audit(label):
 n=visit(False);a=audit('first');m=visit(True);b=audit('restart')
 assert n==len(targets) and a==b
 art=r.parent/'city-verified';art.mkdir()
-(art/'proof.json').write_text(json.dumps({'plan_sha256':hashlib.sha256(plan.read_bytes()).hexdigest(),'first_received':n,'restart_received':m,'before_restart':a,'after_restart':b,'runtime':'public Youer 1055 bare native player qualification'},sort_keys=True)+'\n')
+(art/'proof.json').write_text(json.dumps({'plan_sha256':hashlib.sha256(plan.read_bytes()).hexdigest(),'first_received':n,'restart_received':m,'before_restart':a,'after_restart':b,'runtime':'public Youer 1055 native player qualification with authoritative perimeter' if perimeter else 'public Youer 1055 bare native player qualification'},sort_keys=True)+'\n')
 shutil.copyfile(r/world/'wwl-generated-city-proof.json',art/'youer-preflight.json')
 shutil.copyfile(plan,art/'city-plan.json')
 shutil.copyfile(r/'mods'/'WWLYouerNativeCity.jar',art/'WWLYouerNativeCity.jar')

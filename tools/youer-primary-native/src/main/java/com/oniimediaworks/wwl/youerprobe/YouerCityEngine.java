@@ -39,12 +39,20 @@ public final class YouerCityEngine {
  static volatile Map<Long,Slice> slices=Map.of();
  static volatile Map<Long,Integer> distance=Map.of();
  static volatile boolean ready;
+ static volatile YouerCycleBridge protection;
+ static volatile YouerCityPlan protectionPlan;
+ static YouerCycleBridge.Lease protectionLease(ServerLevel level){
+  if(protection==null)return null;
+  var lease=protection.acquire(level);
+  try{protectionPlan.verifyActiveCycle(lease.snapshot());return lease;}
+  catch(RuntimeException|LinkageError ex){lease.close();throw ex;}
+ }
  YouerCityPlan plan;
  BlockPos spawn;
  static void need(boolean b,String why){
   if(!b){System.err.println("WWL YOUER CITY FAIL "+why);throw new IllegalStateException("WWL YOUER CITY FAIL "+why);}
  }
- record Delta(int[] indices,BlockState[] blocks,long[] carvers,String expected){
+ record Delta(int[] indices,BlockState[] blocks,long[] carvers,List<List<Integer>> postprocess,String expected){
   static Delta of(Snapshot from,Snapshot to){
    int n=0;
    for(int i=0;i<98304;i++)if(!from.blocks().get(i).equals(to.blocks().get(i)))n++;
@@ -52,14 +60,35 @@ public final class YouerCityEngine {
    for(int i=0;i<98304;i++)if(!from.blocks().get(i).equals(to.blocks().get(i))){
     ids[w]=i;palette[w++]=YouerCityPlan.decode(to.blocks().get(i));
    }
-   need(to.postprocess().equals(from.postprocess())&&to.biomes().equals(from.biomes()),"native intent or biome altered by plan");
-   return new Delta(ids,palette,to.airCarvingMask().stream().mapToLong(Long::longValue).toArray(),YouerTerrainSource.digest(to));
+   need(to.biomes().equals(from.biomes()),"native biome altered by plan");
+   for(int section=0;section<from.postprocess().size();section++){
+    var after=to.postprocess().get(section);int j=0;
+    for(int mark:from.postprocess().get(section)){
+     if(j<after.size()&&after.get(j)==mark){j++;continue;}
+     int i=section*4096+(mark&15)+16*((mark>>>8)&15)+256*((mark>>>4)&15);
+     need(from.blocks().get(i).equals("minecraft:water[level=0]")&&to.blocks().get(i).equals("minecraft:stone_bricks"),"native intent deletion not exact solid pier");
+    }
+    need(j==after.size(),"native intent insertion/reorder");
+   }
+   return new Delta(ids,palette,to.airCarvingMask().stream().mapToLong(Long::longValue).toArray(),to.postprocess(),YouerTerrainSource.digest(to));
   }
   void apply(ProtoChunk p,String phase){
    var pos=new BlockPos.MutableBlockPos();
    for(int j=0;j<indices.length;j++){
     int i=indices[j];
     p.setBlockState(pos.set(p.getPos().getMinBlockX()+i%16,i/256-64,p.getPos().getMinBlockZ()+i/16%16),blocks[j],false);
+   }
+   var actual=p.getPostProcessing();
+   for(int section=0;section<actual.length;section++){
+    var expectedMarks=postprocess.get(section);var list=actual[section];int count=list==null?0:list.size();
+    if(count==expectedMarks.size())continue;
+    need(list!=null&&expectedMarks.size()<count,"native intent insertion");
+    int j=0;
+    for(int k=0;k<list.size();){
+     int mark=Short.toUnsignedInt(list.getShort(k));
+     if(j<expectedMarks.size()&&expectedMarks.get(j)==mark){j++;k++;}else list.removeShort(k);
+    }
+    need(j==expectedMarks.size(),"native intent mismatch");
    }
    p.setCarvingMask(Carving.AIR,new CarvingMask(carvers,-64));
    Heightmap.primeHeightmaps(p,EnumSet.of(Heightmap.Types.WORLD_SURFACE_WG,Heightmap.Types.OCEAN_FLOOR_WG,Heightmap.Types.MOTION_BLOCKING,Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,Heightmap.Types.OCEAN_FLOOR,Heightmap.Types.WORLD_SURFACE));
@@ -104,10 +133,16 @@ public final class YouerCityEngine {
    Path pins=ROOT.resolve("wwl-generated-city-proof.json");
    JsonObject accepted=resume?JsonParser.parseString(Files.readString(pins)).getAsJsonObject():null;
    if(resume)need(sampler.fingerprint().equals(accepted.get("registry").getAsString()),"world registry identity changed");
-   YouerSeedBootstrap.prepare(ROOT,SEED,src,sampler.fingerprint(),resume,candidate->{
+   String authority=null;
+   if(Boolean.getBoolean("wwl.youer.protected-perimeter")){
+    protection=YouerCycleBridge.start();
+    authority=protection.startup(server);
+   }
+   YouerSeedBootstrap.prepare(ROOT,SEED,src,sampler.fingerprint(),resume,authority,candidate->{
     plan=candidate.plan();spawn=new BlockPos(candidate.x(),candidate.y(),candidate.z());
     qualify(src,sampler.fingerprint(),accepted);
    });
+   protectionPlan=plan;
    ready=true;
    System.out.println("WWL YOUER CITY READY "+slices.size()+" exact seed-derived preflight; no physical region requests");
   }catch(Exception ex){throw new IllegalStateException("WWL seed planning declined",ex);}
@@ -168,14 +203,18 @@ public final class YouerCityEngine {
   need(c instanceof ProtoChunk&&!c.getClass().getSimpleName().contains("Imposter")&&c.getPersistedStatus()==ChunkStatus.CARVERS,"virgin CARVERS only "+c.getPos());
   ProtoChunk p=(ProtoChunk)c;
   need(!p.isOldNoiseGeneration()&&p.getBelowZeroRetrogen()==null&&p.getUpgradeData().isEmpty()&&entered.putIfAbsent(k,p)==null,"old or duplicate target");
-  verify(p,s.source,"native predecessor");
-  s.terrain.apply(p,"terrain");
+  try(var lease=protectionLease(ctx.level())){
+   verify(p,s.source,"native predecessor");
+   s.terrain.apply(p,"terrain");
+  }
  }
  public static ChunkAccess after(WorldGenContext ctx,ChunkAccess c){
   identity(ctx.level());long k=c.getPos().toLong();var s=Objects.requireNonNull(slices.get(k));
   need(pending(c),"lost proto ownership");var p=(ProtoChunk)c;
-  verify(p,s.terrain.expected,"after native features");
-  s.structure.apply(p,"structure");s.ecology.apply(p,"ecology");
+  try(var lease=protectionLease(ctx.level())){
+   verify(p,s.terrain.expected,"after native features");
+   s.structure.apply(p,"structure");s.ecology.apply(p,"ecology");
+  }
   need(entered.remove(k,c),"duplicate completion");int n=completed.incrementAndGet();
   if(n%32==0||n==slices.size())System.out.println("WWL YOUER CITY APPLIED "+n+"/"+slices.size());
   return c;
