@@ -27,6 +27,7 @@ for p in jars:
    if 'net/minecraft/world/level/chunk/status/ChunkStatusTasks.class' in z.namelist():native.append(p)
  except zipfile.BadZipFile:pass
 assert native,'No exact native server classpath provider found'
+native.sort(key=lambda p:(0 if 'neoforge-21.1.268-server.jar' in p.name else 1 if '-srg.jar' in p.name else 2,str(p)))
 print('Native providers: '+str(native),file=sys.stderr)
 print(':'.join(str(p) for p in native+[p for p in jars if p not in native]))
 PY

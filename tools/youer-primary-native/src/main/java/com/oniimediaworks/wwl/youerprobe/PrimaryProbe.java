@@ -68,7 +68,7 @@ public final class PrimaryProbe {
  }
  static void bounds(int x,int z,int X,int Z,int y,int Y){need(0<=x&&x<=X&&X<16&&0<=z&&z<=Z&&Z<16&&60<=y&&y<=Y&&Y<=90,"volume out of bounds");}
  static long key(ChunkAccess c){return c.getPos().toLong();}
- static boolean pending(ChunkAccess c){return entered.containsKey(key(c));}
+ public static boolean pending(ChunkAccess c){return entered.containsKey(key(c));}
  static Slice selected(WorldGenContext ctx,ChunkAccess c){
   Slice s=slices.get(key(c));if(s==null)return null;
   ServerLevel l=ctx.level();
@@ -78,7 +78,7 @@ public final class PrimaryProbe {
   return s;
  }
  static BlockPos pos(ChunkAccess c,Edit e){return new BlockPos(c.getPos().getMinBlockX()+e.x,e.y,c.getPos().getMinBlockZ()+e.z);}
- static void before(WorldGenContext ctx,ChunkAccess c) {
+ public static void before(WorldGenContext ctx,ChunkAccess c) {
   Slice s=selected(ctx,c);if(s==null)return;
   need(c.getPersistedStatus()==ChunkStatus.CARVERS,"not exact CARVERS persisted predecessor: "+c.getPersistedStatus());
   need(entered.putIfAbsent(key(c),c)==null,"duplicate native generation invocation");
@@ -92,7 +92,7 @@ public final class PrimaryProbe {
   for(Edit e:s.grade)need(c.getBlockState(pos(c,e)).equals(e.block),"grade write mismatch");
   System.out.println("WWL YOUER PRIMARY PRE "+c.getPos().x+","+c.getPos().z+" "+c.getClass().getName()+" status="+c.getPersistedStatus()+" generator="+ctx.generator().getClass().getName());
  }
- static ChunkAccess after(WorldGenContext ctx,ChunkAccess c){
+ public static ChunkAccess after(WorldGenContext ctx,ChunkAccess c){
   Slice s=selected(ctx,c);if(s==null)return c;
   need(entered.remove(key(c))==c,"post feature without exact prefeature ownership");
   for(Edit e:s.grade)need(c.getBlockState(pos(c,e)).equals(e.block),"feature changed owned floor");

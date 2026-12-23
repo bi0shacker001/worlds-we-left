@@ -1,4 +1,5 @@
-package com.oniimediaworks.wwl.youerprobe;
+package com.oniimediaworks.wwl.youerprobe.mixin;
+import com.oniimediaworks.wwl.youerprobe.PrimaryProbe;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.util.StaticCache2D;
 import net.minecraft.world.level.chunk.ChunkAccess;
