@@ -104,6 +104,7 @@ final class YouerSeedBootstrap {
    }catch(InterruptedException ex){Thread.currentThread().interrupt();throw ex;}catch(Exception ex){
     refusals.add("candidate "+attempt+": "+ex.getMessage());
     System.err.println("WWL seed candidate declined before physical world writes: "+ex.getMessage());
+    ex.printStackTrace(System.err);
     if(pre&&!planned)break;
    }
    }

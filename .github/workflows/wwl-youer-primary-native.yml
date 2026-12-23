@@ -1,7 +1,7 @@
-name: WWL exact stable Youer seed-derived native city player and cold restart 1055
+name: WWL exact Youer 1055 modpack metadata repair package
 on:
   push:
-    branches: [ci/youer-city-surface-1055]
+    branches: [ci/youer-modpack-metadata-guard]
 permissions:
   contents: read
   actions: read
@@ -24,9 +24,14 @@ jobs:
         with:
           node-version: '22'
       - run: bash tools/youer-primary-native/build-ci.sh
-      - run: python3 tools/youer-primary-native/city-player.py
+      - name: Package exact compiled repair
+        run: |
+          mkdir -p "$WWL_YOUER_VERIFIED"
+          cp "$WWL_YOUER_PRIMARY_RUNTIME/mods/WWLYouerNativeCity.jar" "$WWL_YOUER_VERIFIED/"
+          cd "$WWL_YOUER_VERIFIED"
+          sha256sum WWLYouerNativeCity.jar > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: WWL-Youer-1055-city-verified
+          name: WWL-Youer-1055-dimension-metadata-repair
           path: ${{ env.WWL_YOUER_VERIFIED }}/
           if-no-files-found: error

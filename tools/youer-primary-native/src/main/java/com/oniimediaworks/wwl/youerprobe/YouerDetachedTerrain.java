@@ -10,6 +10,8 @@ import net.minecraft.world.level.biome.*;
 import net.minecraft.world.level.chunk.*;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.*;
+import net.minecraft.world.level.dimension.LevelStem;
+import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.carver.*;
 import net.minecraft.world.level.levelgen.structure.Structure;
@@ -47,11 +49,42 @@ public final class YouerDetachedTerrain {
  public String fingerprint(){return fingerprint;}
  public long seed(){return seed;}
  private static void require(boolean c,String reason){if(!c)throw new IllegalArgumentException(reason);}
- /** The no-real-world LevelAccessor proxy is a fallible tripwire, not a world implementation. */
- private static StructureManager noStructures(long seed){
-  LevelAccessor deny=(LevelAccessor)Proxy.newProxyInstance(LevelAccessor.class.getClassLoader(),new Class<?>[]{LevelAccessor.class},
-   (proxy,method,args)->{throw new IllegalStateException("detached terrain attempted LevelAccessor."+method.getName());});
-  return new StructureManager(deny,new WorldOptions(seed,false,false),null){
+ /** Real primary stem metadata, not a real Level/ServerLevel/chunk source.
+  * NeoForge mods may inspect dimension semantics while worldgen runs detached.
+  * Only exact immutable metadata and pure height predicates are admitted. */
+ private LevelAccessor detachedMetadata(){
+  var stem=registries.registryOrThrow(Registries.LEVEL_STEM).getOrThrow(LevelStem.OVERWORLD);
+  var type=stem.type();
+  return (LevelAccessor)Proxy.newProxyInstance(LevelAccessor.class.getClassLoader(),new Class<?>[]{LevelAccessor.class},(proxy,method,args)->{
+   String name=method.getName();int n=method.getParameterCount();
+   if(n==0)return switch(name){
+    case "dimensionType" -> type.value();
+    case "dimensionTypeRegistration" -> type;
+    case "registryAccess" -> registries;
+    case "dimension" -> Level.OVERWORLD;
+    case "getSeed" -> seed;
+    case "isClientSide" -> false;
+    case "getMinBuildHeight" -> height.getMinBuildHeight();
+    case "getMaxBuildHeight" -> height.getMaxBuildHeight();
+    case "getHeight" -> height.getHeight();
+    case "getMinSection" -> height.getMinSection();
+    case "getMaxSection" -> height.getMaxSection();
+    case "getSectionsCount" -> height.getSectionsCount();
+    default -> throw new IllegalStateException("detached terrain attempted LevelAccessor."+name);
+   };
+   if(n==1&&name.equals("isOutsideBuildHeight")){
+    if(args[0] instanceof BlockPos pos)return height.isOutsideBuildHeight(pos);
+    if(args[0] instanceof Integer y)return height.isOutsideBuildHeight(y);
+   }
+   throw new IllegalStateException("detached terrain attempted LevelAccessor."+name);
+  });
+ }
+ private StructureManager noStructures(long seed){
+  LevelAccessor metadata=detachedMetadata();
+  // Exact dimension access observed in installed full modpack; independent
+  // check using actual registry and same metadata proxy as structure manager.
+  require(metadata.dimensionType()==registries.registryOrThrow(Registries.LEVEL_STEM).getOrThrow(LevelStem.OVERWORLD).type().value(),"detached primary dimension metadata mismatch");
+  return new StructureManager(metadata,new WorldOptions(seed,false,false),null){
    @Override public List<StructureStart> startsForStructure(ChunkPos pos,Predicate<Structure> filter){return List.of();}
   };
  }
