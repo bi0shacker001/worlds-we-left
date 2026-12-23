@@ -23,6 +23,7 @@ public final class NativeCityProbe extends JavaPlugin implements Listener {
  NativeCityPlan plan;
  VirtualTerrainSource source;
  final Map<NativeCityPlan.Key,String> expected=new ConcurrentHashMap<>(),pins=new ConcurrentHashMap<>();
+ final Map<NativeCityPlan.Key,Integer> nativeMarks=new ConcurrentHashMap<>();
  final Map<NativeCityPlan.Key,DetachedTerrain.Snapshot> emitted=new ConcurrentHashMap<>();
  final Set<NativeCityPlan.Key> carvers=ConcurrentHashMap.newKeySet();
  final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -94,17 +95,22 @@ public final class NativeCityProbe extends JavaPlugin implements Listener {
     worker.execute(()->{
      try{
       List<NativeCityPlan.Key> order=ordered();
-      int rejected=0;Map<String,Integer> reasons=new TreeMap<>();
+      int rejected=0;Map<String,Integer> reasons=new TreeMap<>();List<NativeCityPlan.Support> supports=new ArrayList<>();
       for(var k:order){
-       try{var e=plan.resolve(source,k);expected.put(k,digest(k.x(),k.z(),e.output()));pins.put(k,e.pin());}
+       try{var e=plan.resolve(source,k);expected.put(k,digest(k.x(),k.z(),e.output()));pins.put(k,e.pin());nativeMarks.put(k,e.output().postprocess().stream().mapToInt(List::size).sum());supports.addAll(e.support());}
        catch(IllegalArgumentException ex){rejected++;String message=ex.getMessage();String category=message==null?"unknown":message.split(" at | [0-9]+ ",2)[0];reasons.merge(category,1,Integer::sum);if(rejected<=30)getLogger().warning("WWL CITY VIRTUAL REFUSAL "+k+" "+message);}
        if((expected.size()+rejected)%64==0)getLogger().info("WWL CITY VIRTUAL PROGRESS qualified="+expected.size()+" rejected="+rejected+" total="+order.size());
       }
       need(rejected==0,"full city native rejects="+rejected+" reasons="+reasons);
+      String supportProof=NativeCityPlan.verifySupport(supports);getLogger().info("WWL CITY SUPPORT "+supportProof);
       plan.verifyIrrigation(source);
       Bukkit.getScheduler().runTask(this,()->{
        try{for(var k:order)assertVirgin(w,k);
-        qualified=true;getLogger().info("WWL CITY QUALIFIED "+order.size()+" virtual slices; zero physical targets; plan="+plan.digest);
+        var doc=new com.google.gson.JsonObject();doc.addProperty("schema_version",1);doc.addProperty("world_seed",plan.seed);doc.addProperty("plan_sha256",plan.digest);doc.addProperty("native_registry_sha256",source.identity().registryDigest());
+        doc.addProperty("support_proof",supportProof);doc.addProperty("mode","offline-only");doc.addProperty("decorations","disabled-for-isolated-geometry-test");
+        var chunks=new com.google.gson.JsonObject();for(var k:order){var a=new com.google.gson.JsonObject();a.addProperty("source_pin",pins.get(k));a.addProperty("block_digest",expected.get(k));a.addProperty("native_marks",nativeMarks.get(k));chunks.add(k.x()+","+k.z(),a);}doc.add("chunks",chunks);
+        Files.writeString(Path.of("native-city-preflight.json"),new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(doc),StandardOpenOption.CREATE_NEW);
+        qualified=true;getLogger().info("WWL CITY QUALIFIED "+order.size()+" virtual slices; zero physical targets; plan="+plan.digest+" native mark chunks="+nativeMarks.values().stream().filter(v->v>0).count());
        }catch(Exception ex){failed=true;getLogger().log(java.util.logging.Level.SEVERE,"WWL CITY FAIL virgin qualification",ex);}
       });
      }catch(Exception|LinkageError ex){failed=true;getLogger().log(java.util.logging.Level.SEVERE,"WWL CITY FAIL virtual qualification",ex);}

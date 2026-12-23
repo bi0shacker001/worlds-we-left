@@ -50,4 +50,6 @@ jobs:
           path: |
             ${{ env.WWL_NATIVE_OUTPUT }}/city-map-artifact/top-block-map.json
             ${{ env.WWL_NATIVE_OUTPUT }}/city-map-artifact/native-city-audit.json
+            ${{ env.WWL_NATIVE_OUTPUT }}/city-map-artifact/native-city-acceptance.json
+            ${{ env.WWL_NATIVE_OUTPUT }}/city-map-artifact/city-plan.json
             ${{ env.WWL_NATIVE_OUTPUT }}/city-map-artifact/SHA256SUMS

@@ -20,7 +20,7 @@ def reader():
    x,z,sha,at,total=m.groups();k=(int(x),int(z))
    assert k in targets and k not in expected;expected[k]=sha
    if int(at)%32==0 or int(at)==int(total):print(line.rstrip(),flush=True)
-  elif any(s in line for s in ('WWL CITY QUALIFIED','WWL CITY VIRTUAL REFUSAL','WWL CITY VIRTUAL PROGRESS','WWL CITY FAIL','WWL CITY MAP COMPLETE','WWL CITY FULL COMPLETE','WWL CITY BASELINE','Done (','ERROR','Exception','Caused by','Saved the game','Stopping server')):print(line.rstrip(),flush=True)
+  elif any(s in line for s in ('WWL CITY QUALIFIED','WWL CITY VIRTUAL REFUSAL','WWL CITY VIRTUAL PROGRESS','WWL CITY SUPPORT','WWL CITY FAIL','WWL CITY MAP COMPLETE','WWL CITY FULL COMPLETE','WWL CITY BASELINE','Done (','ERROR','Exception','Caused by','Saved the game','Stopping server')):print(line.rstrip(),flush=True)
 threading.Thread(target=reader,daemon=True).start()
 def wait(s,secs):
  end=time.monotonic()+secs
@@ -50,7 +50,14 @@ top=verify(runtime/'wwl-city-public-scratch',expected,seed)
 art=out/'city-map-artifact';art.mkdir()
 raw=(json.dumps(top,sort_keys=True,separators=(',',':'))+'\n').encode()
 (art/'top-block-map.json').write_bytes(raw)
+preflight=json.loads((runtime/'native-city-preflight.json').read_text());assert preflight['plan_sha256']==hashlib.sha256(plan.read_bytes()).hexdigest()
+assert {tuple(map(int,k.split(','))):v['block_digest'] for k,v in preflight['chunks'].items()}==expected
+preflight['cold_exact']=True
+preflight['scope']='actual cold saved public surface; no player qualification'
+preflight['spawn']=doc['spawn']
+(art/'native-city-acceptance.json').write_text(json.dumps(preflight,sort_keys=True,separators=(',',':'))+'\n')
+shutil.copyfile(plan,art/'city-plan.json')
 audit={'actual_managed_chunks':len(expected),'actual_context_chunks':len(top['chunks'])-len(expected),'plan_sha256':hashlib.sha256(plan.read_bytes()).hexdigest(),'world_seed':seed,'cold_target_semantics':'exact all blocks and biomes','scope':'offline actual public native surface city; no typed metadata, native ecology or player-ready qualification'}
 (art/'native-city-audit.json').write_text(json.dumps(audit,sort_keys=True)+'\n')
-(art/'SHA256SUMS').write_text(''.join(hashlib.sha256((art/f).read_bytes()).hexdigest()+'  '+f+'\n' for f in ('top-block-map.json','native-city-audit.json')))
+(art/'SHA256SUMS').write_text(''.join(hashlib.sha256((art/f).read_bytes()).hexdigest()+'  '+f+'\n' for f in ('top-block-map.json','native-city-audit.json','native-city-acceptance.json','city-plan.json')))
 print('WWL CITY ACTUAL SAVED OVERHEAD PASS',audit,flush=True)

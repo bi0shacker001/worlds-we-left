@@ -62,6 +62,7 @@ for key,c in b['chunks'].items():
  assert key in d['chunks']
  d['chunks'][key]['operations']+=c['operations']
 d['source_digests']['parcel_operations_sha256']=sha(parcels)
+L=json.loads((O/'full92/layout.json').read_text());x0,x1,z0,z1=L['plaza']['bounds'];sx=(x0+x1)//2;sz=(z0+z1)//2;d['spawn']=[sx,g[sx,sz]+1,sz]
 d['scope']='actual isolated public surface city: 82 buildings, 10 farms, bridge, no typed BE metadata; native qualification pending'
 dest=O/'city-plan.json';dest.write_text(json.dumps(d,sort_keys=True,separators=(',',':'))+'\n')
 print('Public exact city source reconstruction passed',len(d['chunks']),'chunks',len(g),'owned grade columns','plan',sha(dest))
