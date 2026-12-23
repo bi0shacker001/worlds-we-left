@@ -63,4 +63,22 @@ class OwnershipSite(unittest.TestCase):
         self.assertTrue(check([-16,15,0,15]))
         self.assertFalse(check([-17,15,0,15]))
         self.assertFalse(check([-16,15,0,16]))
+
+from protected_trails40 import run as actual_trails
+class BranchingTrailContract(unittest.TestCase):
+    def test_biome_branches_exact_actual_mask(self):
+        # Pure synthetic terrain oracle, not a runtime prebuilt city.
+        S={'world_seed':-42,'bounds':[-16,191,-16,79],'width':208,'H':[70]*(208*96),'depth':[0]*(208*96)}
+        L={'world_seed':-42,'plots':[],'plaza':{'bounds':[-10,-8,-10,-8]},'bridge':{'deck_columns':[]},'road_columns':[]}
+        mask={(x,z) for x in range(10) for z in range(4)}
+        M={'schema_version':1,'world_seed':-42,'cycle_region_revision_sha256':'a'*64,'protected_chunks':sorted(mask),
+           'gates':[{'id':'west','facing':'east','exterior_landing':[[0,31],[0,32]],'ground_y':70}],'wall_reservations':[]}
+        biomes={(x,z):'minecraft:forest' if z>=50 else 'minecraft:plains' for x in range(-16,192) for z in range(-16,80)}
+        T=actual_trails(S,L,{},M,biomes)
+        self.assertEqual(T['audit']['routes_at_least100'],2)
+        self.assertTrue(all((x//16,z//16) in mask for x,z,y in T['grade_columns']))
+        for route in T['routes']:
+            self.assertEqual(route['actual_biome'],'minecraft:forest')
+            self.assertTrue(all((x//16,z//16) not in mask for x,z in route['exact_boundary_next_row']))
+        self.assertGreaterEqual(abs(T['routes'][0]['terminal'][0]-T['routes'][1]['terminal'][0]),48)
 if __name__=='__main__':unittest.main()
