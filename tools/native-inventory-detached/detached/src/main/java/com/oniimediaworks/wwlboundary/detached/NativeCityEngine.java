@@ -38,6 +38,13 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
  private final ConcurrentMap<NativeCityPlan.Key,NativeCityPlan.Entry> witnesses=new ConcurrentHashMap<>();
  private final Set<NativeCityPlan.Key> wetSeen=ConcurrentHashMap.newKeySet(),awaitTick=ConcurrentHashMap.newKeySet();
  private boolean trial;
+ private Map<NativeCityPlan.Key,Integer> featureDistance=Map.of();
+ private boolean nativeOrigin(int x,int z){
+  int d=featureDistance.getOrDefault(new NativeCityPlan.Key(x,z),5);
+  if(d<=1)return false;
+  if(d>=5)return true;
+  return Math.floorMod(net.minecraft.util.Mth.getSeed(x,0,z)^plan.seed,4)<d-1;
+ }
  private final Set<NativeCityPlan.Key> preparedCarvers=ConcurrentHashMap.newKeySet(),requested=ConcurrentHashMap.newKeySet(),
   committed=ConcurrentHashMap.newKeySet(),sendReady=ConcurrentHashMap.newKeySet(),failed=ConcurrentHashMap.newKeySet();
  private String worldName,registry,manifestDigest;
@@ -64,7 +71,7 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
      && "true".equals(System.getenv("GITHUB_ACTIONS"))&&worldName.equals("wwl-city-engine-player-scratch")
      && (mode.equals("offline-only")&&doc.has("cold_exact")&&doc.get("cold_exact").getAsBoolean()
          || mode.equals("virtual-only-ci")&&plan.seed==8675309L&&plan.slices.size()==905);
-   need((trial||mode.equals("player-qualified-dry-surface")||mode.equals("player-qualified-native-intents"))&&doc.get("decorations").getAsString().equals("disabled-for-isolated-geometry-test"),"no player qualification or explicit decoration policy");
+   need((trial||mode.equals("player-qualified-dry-surface")||mode.equals("player-qualified-native-intents"))&&doc.get("decorations").getAsString().equals("native-whole-origins-buffer-v1"),"no player qualification or explicit decoration policy");
    registry=doc.get("native_registry_sha256").getAsString();need(registry.matches("[0-9a-f]{64}"),"registry pin");
    var spawn=doc.getAsJsonArray("spawn");need(spawn.size()==3,"confirmed spawn");
    sx=spawn.get(0).getAsInt();sy=spawn.get(1).getAsInt();sz=spawn.get(2).getAsInt();
@@ -77,6 +84,10 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
    }
    need(m.keySet().equals(plan.slices.keySet())&&m.containsKey(new NativeCityPlan.Key(sx>>4,sz>>4)),"certificate incomplete or spawn unowned");
    pins=Map.copyOf(m);
+   var dist=new HashMap<NativeCityPlan.Key,Integer>();
+   for(var k:pins.keySet())for(int a=-4;a<=4;a++)for(int b=-4;b<=4;b++)
+    dist.merge(new NativeCityPlan.Key(k.x()+a,k.z()+b),Math.max(Math.abs(a),Math.abs(b)),Math::min);
+   featureDistance=Map.copyOf(dist);
   }catch(Exception ex){throw new IllegalStateException("exact engine inputs refused",ex);}
  }
  boolean managed(int x,int z){return pins.containsKey(new NativeCityPlan.Key(x,z));}
@@ -87,9 +98,9 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
    @Override public boolean shouldGenerateNoise(WorldInfo i,Random r,int x,int z){return !managed(x,z);}
    @Override public boolean shouldGenerateSurface(WorldInfo i,Random r,int x,int z){return !managed(x,z);}
    @Override public boolean shouldGenerateCaves(WorldInfo i,Random r,int x,int z){return !managed(x,z);}
-   // Deliberate temporary geometry-only policy. Native wild terrain remains:
-   // normal vanilla noise/surface/carvers outside planned owner coordinates.
-   @Override public boolean shouldGenerateDecorations(WorldInfo i,Random r,int x,int z){return false;}
+   // FEATURES writes within a one-chunk halo. Keep whole origins outside
+   // the owner buffer, increasing their density through the next three rings.
+   @Override public boolean shouldGenerateDecorations(WorldInfo i,Random r,int x,int z){return nativeOrigin(x,z);}
    @Override public boolean shouldGenerateStructures(WorldInfo i,Random r,int x,int z){return false;}
    @Override public boolean shouldGenerateMobs(WorldInfo i,Random r,int x,int z){return !managed(x,z);}
    @Override public void generateNoise(WorldInfo i,Random r,int x,int z,ChunkData d){
@@ -107,7 +118,7 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
      var result=ledger.begin(slice,ChunkPublicationLedger.Observation.absent());
      need(result.decision()==ChunkPublicationLedger.Decision.WRITE_RESERVED&&reservations.putIfAbsent(k,result.record())==null,"unique virgin publication claim absent");
      if(trial){Path proof=getDataFolder().toPath().resolve("planned-protection");Files.createDirectories(proof);var json=new JsonObject();json.addProperty("digest",protectedHash);json.addProperty("mask",Base64.getEncoder().encodeToString(e.protectedCells().toByteArray()));json.addProperty("source_pin",pin.source);json.addProperty("native_marks",pin.marks);Files.writeString(proof.resolve("c."+x+"."+z+".json"),json.toString(),StandardOpenOption.CREATE_NEW);}
-     var nativeChunk=((CraftChunkData)d).getHandle();need(nativeChunk instanceof ProtoChunk&&emitted.putIfAbsent(k,e.output())==null&&witnesses.putIfAbsent(k,e)==null,"duplicate native physical generation");
+     var nativeChunk=((CraftChunkData)d).getHandle();need(nativeChunk instanceof ProtoChunk&&emitted.putIfAbsent(k,e.output())==null&&witnesses.putIfAbsent(k,new NativeCityPlan.Entry(null,null,e.output(),e.pin(),List.of(),e.protectedCells()))==null,"duplicate native physical generation");
      NativeCityPlan.physical((ProtoChunk)nativeChunk,e);
     }catch(Exception|LinkageError ex){failed.add(k);getLogger().log(java.util.logging.Level.SEVERE,"WWL ENGINE FAILED "+k,ex);throw new IllegalStateException(ex);}
    }
@@ -130,7 +141,7 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
    }
    Path dir=getDataFolder().toPath().resolve("publication-ledger");if(Files.exists(dir))try(var files=Files.list(dir)){need(files.findAny().isEmpty(),"existing journal recovery not qualified");}
    @SuppressWarnings("unchecked") GameRule<Integer> radius=(GameRule<Integer>)GameRule.getByName("spawnChunkRadius");
-   need(radius!=null&&w.setGameRule(radius,0),"explicit no startup spawn-region pregeneration");
+   need(w.setGameRule(GameRule.SPAWN_RADIUS,0)&&radius!=null&&w.setGameRule(radius,0),"explicit no startup spawn-region pregeneration");
    level=w.getHandle();var settings=level.getServer().getWorldData().worldGenOptions();
    var generator=level.getChunkSource().getGenerator();if(generator instanceof CustomChunkGenerator wrapper)generator=wrapper.getDelegate();
    need(generator instanceof NoiseBasedChunkGenerator,"stock native delegate");
@@ -138,11 +149,12 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
    ledger=new ChunkPublicationLedger(dir,manifestDigest);
    registration=Guard.registerNativeIntents(worldName,w.getUID(),(x,z)->{
     var k=new NativeCityPlan.Key(x,z);if(!managed(x,z))return true;if(sendReady.contains(k))return true;requested.add(k);return false;
-   },this::managed,(x,z)->committed.contains(new NativeCityPlan.Key(x,z)),(x,z)->!managed(x,z),LevelChunk.class,this::qualifyNativeIntents);
+   },(x,z)->managed(x,z)&&!committed.contains(new NativeCityPlan.Key(x,z)),
+   (x,z)->committed.contains(new NativeCityPlan.Key(x,z)),(x,z)->!managed(x,z)||committed.contains(new NativeCityPlan.Key(x,z)),LevelChunk.class,this::qualifyNativeIntents);
    FullCapBridge.arm(level,k->managed((int)k,(int)(k>>>32)),k->committed.contains(new NativeCityPlan.Key((int)k,(int)(k>>>32))));
    ready=true;
    getServer().getScheduler().runTaskTimer(this,this::publish,1L,1L);
-   getLogger().info("WWL ENGINE lazy normal generation ready; no physical regional pregen; pinned "+pins.size()+" city slices; explicitly feature-free native geometry test scope");
+   getLogger().info("WWL ENGINE lazy normal generation ready; no physical regional pregen; pinned "+pins.size()+" city slices; whole native decoration origins with one-chunk safety halo and density gradient");
   }catch(Exception|LinkageError ex){ready=false;getLogger().log(java.util.logging.Level.SEVERE,"WWL ENGINE startup failed closed",ex);throw new IllegalStateException(ex);}
  }
  @EventHandler public void login(PlayerLoginEvent e){
@@ -193,7 +205,7 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
     for(int mark:list){
      int i=section*4096+(mark&15)+16*((mark>>>8)&15)+256*((mark>>>4)&15);
      String s=e.output().blocks().get(i);need(s.startsWith("minecraft:water[")||s.startsWith("minecraft:lava["),"unqualified native mark type "+s);
-     need(!e.protectedCells().get(i),"native mark intersects authored protection");
+     need(!e.protectedCells().get(i),"native mark intersects authored protection "+k+" "+i+" "+s);
     }
    }
    verifyNativeEffects(k,chunk,e);
@@ -205,9 +217,12 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
  static int verifyNativeEffects(NativeCityPlan.Key k,LevelChunk chunk,NativeCityPlan.Entry e){
   int changed=0;
   for(int y=-64;y<320;y++)for(int z=0;z<16;z++)for(int x=0;x<16;x++){
-   int i=NativeCityPlan.idx(x,y,z);String before=e.output().blocks().get(i),after=org.bukkit.craftbukkit.block.data.CraftBlockData.fromData(chunk.getBlockState(k.x()*16+x,y,k.z()*16+z)).getAsString();
+   int i=NativeCityPlan.idx(x,y,z);String before=e.output().blocks().get(i),after=DetachedTerrain.name(chunk.getBlockState(k.x()*16+x,y,k.z()*16+z));
    if(before.equals(after))continue;
-   need(!e.protectedCells().get(i)&&ordinaryFluidState(before)&&ordinaryFluidState(after),"native effect changed authored or non-fluid state "+k+" "+x+","+y+","+z+" "+before+" -> "+after);
+   boolean cooled=before.startsWith("minecraft:lava[")&&
+     (before.equals("minecraft:lava[level=0]")?after.equals("minecraft:obsidian"):after.equals("minecraft:cobblestone"))||
+     before.startsWith("minecraft:water[")&&after.equals("minecraft:stone");
+   need(!e.protectedCells().get(i)&&(ordinaryFluidState(before)&&ordinaryFluidState(after)||cooled),"native effect changed authored or non-fluid state "+k+" "+x+","+y+","+z+" "+before+" -> "+after);
    changed++;
   }
   for(int q=-16;q<=79;q++)for(int z=0;z<4;z++)for(int x=0;x<4;x++)need(e.output().biomes().get(((q+16)*4+z)*4+x).equals(chunk.getNoiseBiome(k.x()*4+x,q,k.z()*4+z).unwrapKey().orElseThrow().location().toString()),"native biome drift");

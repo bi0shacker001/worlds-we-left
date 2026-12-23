@@ -9,6 +9,7 @@ doc=json.loads(plan.read_text());cert=json.loads(certificate.read_text());seed=d
 assert cert['mode']=='offline-only' and 'cold_exact' not in cert and cert['plan_sha256']==hashlib.sha256(plan.read_bytes()).hexdigest() and seed==8675309
 assert len(cert['chunks'])==905 and cert['support_proof'].startswith('support=111825 ')
 cert['mode']='virtual-only-ci'
+cert['decorations']='native-whole-origins-buffer-v1'
 cert['spawn']=doc['spawn']
 certificate=out/'player-trial-input.json'
 certificate.write_text(json.dumps(cert,sort_keys=True,separators=(',',':'))+'\n')
@@ -21,7 +22,7 @@ journal=base/'publication-ledger'
 (runtime/'eula.txt').write_text('eula=true\n')
 (runtime/'server.properties').write_text(f'level-name={world}\nlevel-seed={seed}\nserver-ip=127.0.0.1\nserver-port=25591\ngenerate-structures=false\nallow-nether=false\nview-distance=3\nsimulation-distance=3\nenable-rcon=false\nmax-tick-time=-1\nonline-mode=false\nenforce-secure-profile=false\nallow-flight=true\n')
 (runtime/'bukkit.yml').write_text(f'settings:\n  allow-end: false\nworlds:\n  {world}:\n    generator: WWLNativeCityEngine:confirmed-city\n')
-proc=subprocess.Popen(['java','-Xms1G','-Xmx5G','-XX:ActiveProcessorCount=2',f'-Dwwl.admission.managed-worlds={world}',f'-Dwwl.engine.world={world}','-Dwwl.engine.fresh-surface-test=true','-Dwwl.engine.loopback-ci=true',f'-Dwwl.engine.staging-spawn={str(side=="west").lower()}',f'-Dwwl.engine.acceptance.sha256={hashlib.sha256(certificate.read_bytes()).hexdigest()}','-javaagent:admission-agent.jar','-javaagent:fullcap-agent.jar','-jar','paper.jar','nogui'],cwd=runtime,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
+proc=subprocess.Popen(['java','-Xms1G','-Xmx5G','-XX:ActiveProcessorCount=3',f'-Dwwl.admission.managed-worlds={world}',f'-Dwwl.engine.world={world}','-Dwwl.engine.fresh-surface-test=true','-Dwwl.engine.loopback-ci=true',f'-Dwwl.engine.staging-spawn={str(side=="west").lower()}',f'-Dwwl.engine.acceptance.sha256={hashlib.sha256(certificate.read_bytes()).hexdigest()}','-javaagent:admission-agent.jar','-javaagent:fullcap-agent.jar','-jar','paper.jar','nogui'],cwd=runtime,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
 lines=[];botlogs=[];received={};ticked=set();errors=[];commits={}
 def durable(x,z):
  p=journal/f'c.{x}.{z}.wwlj';buf=p.read_bytes();raw=buf[:-32]
@@ -41,6 +42,7 @@ def reader():
    if len(commits)%32==0:print('ENGINE commits',len(commits),'/',len(targets),flush=True)
   t=re.search(r'WWL ENGINE TICK RELEASE (-?\d+),(-?\d+)',line)
   if t:ticked.add((int(t.group(1)),int(t.group(2))))
+  if 'Thread dump' in line or 'ERROR' in line and 'WWL' not in line and not 'Exception' in line and 'has not responded' not in line:continue
   if any(s in line for s in ('Caused by','WWLNativeCityEngine] Enabling','WWLNativeCityEngine] Disabling','WWL ENGINE lazy','WWL ENGINE FAILED','WWL ENGINE native intent FAILED','WWL ENGINE publication failed','WWL ENGINE startup failed','Done (','ERROR','Exception','Stopping server')):print(line.rstrip(),flush=True)
 def bot_reader(p):
  for line in p.stdout:
@@ -121,7 +123,7 @@ from cold_city_player import verify
 proof=verify(runtime/world,base/'planned-protection',commits,seed)
 artifact=out/'city-player-artifact';artifact.mkdir()
 cert['mode']='player-trial-geometry-only'
-cert['player_qualification']={'actual_normal_view_all_chunks':len(targets),'native_tick_release_all_chunks':len(ticked),'native_mark_chunks':sum(v['marks']>0 for v in commits.values()),'native_fluid_changes_before_receipt':sum(v['changes'] for v in commits.values()),'native_fluid_ticks_before_receipt':sum(v['ticks'] for v in commits.values()),'cold_protected_digest':proof,'direction':side,'scope':'fresh geometry-only surface, native terrain outside, no typed inventories/cycles/native decoration'}
+cert['player_qualification']={'actual_normal_view_all_chunks':len(targets),'native_tick_release_all_chunks':len(ticked),'native_mark_chunks':sum(v['marks']>0 for v in commits.values()),'native_fluid_changes_before_receipt':sum(v['changes'] for v in commits.values()),'native_fluid_ticks_before_receipt':sum(v['ticks'] for v in commits.values()),'cold_protected_digest':proof,'direction':side,'scope':'fresh surface, full native decoration beyond 4 chunks, no typed inventories/cycles'}
 (artifact/'native-city-acceptance.json').write_text(json.dumps(cert,sort_keys=True,separators=(',',':'))+'\n')
 shutil.copyfile(plan,artifact/'city-plan.json')
 for f in ('admission-agent.jar','admission-bridge.jar','fullcap-agent.jar','fullcap-bridge.jar'):shutil.copyfile(runtime/f,artifact/f)
