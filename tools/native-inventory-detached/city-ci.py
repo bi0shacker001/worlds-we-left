@@ -3,7 +3,7 @@ import hashlib,json,os,pathlib,re,shutil,subprocess,threading,time,sys
 assert os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('WWL_DESIGNATED_BUILD')=='1'
 out=pathlib.Path(os.environ['WWL_NATIVE_OUTPUT']).resolve();assert out.is_relative_to(pathlib.Path(os.environ['RUNNER_TEMP']).resolve())
 runtime=out/'runtime';plan=pathlib.Path(os.environ['WWL_CITY_PLAN']).resolve()
-doc=json.loads(plan.read_text());seed=doc['world_seed'];assert seed==8675309 and doc['stage']=='terrain-confirmed'
+doc=json.loads(plan.read_text());seed=doc['world_seed'];assert seed in (42,123,8675309) and doc['stage']=='terrain-confirmed'
 targets={tuple(map(int,k.split(','))) for k in doc['chunks']}
 assert not (runtime/'wwl-city-public-scratch').exists() and not (runtime/'plugins').exists()
 plugins=runtime/'plugins';plugins.mkdir();shutil.copyfile(out/'probe.jar',plugins/'probe.jar');shutil.copyfile(plan,runtime/'city-plan.json')

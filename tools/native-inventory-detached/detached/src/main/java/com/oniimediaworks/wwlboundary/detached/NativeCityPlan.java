@@ -149,9 +149,20 @@ final class NativeCityPlan {
   String pin=RegistryFingerprint.sha((digest+":"+e.digest()+":"+k).getBytes(StandardCharsets.UTF_8));
   BitSet protectedCells=new BitSet(98304);
   for(int i=0;i<list.size();i++)if(!old.blocks().get(i).equals(list.get(i)))protectedCells.set(i);
+
+  // A fill-only slope below sea level may sit in a naturally draining hollow.
+  // Protect the new ground and every authored voxel. Only previously open,
+  // unoccupied air over that slope is native drainage, never walking space.
+  BitSet occupied=new BitSet(256);
+  for(var ops:List.of(slice.structure,slice.ecology,slice.bridge))for(var op:ops)
+   for(int z=op.z0;z<=op.z1;z++)for(int x=op.x0;x<=op.x1;x++)occupied.set(x+z*16);
   for(var c:supports){
    int x=Math.floorMod(c.x,16),z=Math.floorMod(c.z,16);
-   for(int y=Math.max(c.bottom,c.top-2);y<=Math.min(319,c.top+2);y++)protectedCells.set(idx(x,y,z));
+   boolean drainage=c.top<62&&!occupied.get(x+z*16)&&air(old.blocks().get(idx(x,c.top,z)));
+   for(int y=Math.max(c.bottom,c.top-2);y<=Math.min(319,c.top+2);y++){
+    int index=idx(x,y,z);
+    if(!drainage||y<=c.top||!air(old.blocks().get(index))||!air(list.get(index)))protectedCells.set(index);
+   }
   }
   for(var ops:List.of(slice.structure,slice.ecology,slice.bridge))for(var op:ops)
    for(int y=op.y0;y<=op.y1;y++)for(int z=op.z0;z<=op.z1;z++)for(int x=op.x0;x<=op.x1;x++)protectedCells.set(idx(x,y,z));

@@ -130,7 +130,7 @@ final class DirectVirtualEmission {
    int x0=p.getPos().getMinBlockX(),z0=p.getPos().getMinBlockZ();
    out.writeInt(p.getPos().x);out.writeInt(p.getPos().z);
    for(int y=-64;y<320;y++)for(int z=0;z<16;z++)for(int x=0;x<16;x++)
-    put(out,CraftBlockData.fromData(p.getBlockState(x0+x,y,z0+z)).getAsString());
+    put(out,DetachedTerrain.name(p.getBlockState(x0+x,y,z0+z)));
    for(int y=-16;y<=79;y++)for(int z=0;z<4;z++)for(int x=0;x<4;x++)
     put(out,p.getNoiseBiome(p.getPos().x*4+x,y,p.getPos().z*4+z).unwrapKey().orElseThrow().location().toString());
    out.flush();return HexFormat.of().formatHex(digest.digest());

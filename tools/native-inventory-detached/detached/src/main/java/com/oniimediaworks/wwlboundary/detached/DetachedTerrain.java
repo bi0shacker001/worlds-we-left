@@ -153,10 +153,12 @@ public final class DetachedTerrain {
  }
  public record Snapshot(List<String> blocks,List<String> biomes,List<List<Integer>> postprocess,
                         List<Long> airCarvingMask,int blockTicks,int fluidTicks,int nativeBlockEntities,int nativeEntities) {}
+ private static final ThreadLocal<Map<BlockState,String>> NAMES=ThreadLocal.withInitial(IdentityHashMap::new);
+ static String name(BlockState b){return NAMES.get().computeIfAbsent(b,v->CraftBlockData.fromData(v).getAsString());}
  public static Snapshot snapshot(ProtoChunk p){
   var blocks=new ArrayList<String>(98304);var biomes=new ArrayList<String>(1536);
   ChunkPos c=p.getPos();for(int y=-64;y<=319;y++)for(int z=0;z<16;z++)for(int x=0;x<16;x++)
-   blocks.add(CraftBlockData.fromData(p.getBlockState(c.getMinBlockX()+x,y,c.getMinBlockZ()+z)).getAsString());
+   blocks.add(name(p.getBlockState(c.getMinBlockX()+x,y,c.getMinBlockZ()+z)));
   for(int y=-16;y<=79;y++)for(int z=0;z<4;z++)for(int x=0;x<4;x++)
    biomes.add(p.getNoiseBiome(c.x*4+x,y,c.z*4+z).unwrapKey().orElseThrow().location().toString());
   var marks=new ArrayList<List<Integer>>();

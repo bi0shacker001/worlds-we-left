@@ -1,4 +1,4 @@
-name: WWL full92 cold saved map and protected geometry diagnostics
+name: WWL two more native city seeds with full saved maps
 on:
   push:
     branches: [ci/wwl-city-saved-map]
@@ -8,10 +8,21 @@ permissions:
 jobs:
   actual:
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - seed: 123
+            run: 51247587106
+            name: WWL-public-native-123
+          - seed: 42
+            run: 51250906265
+            name: WWL-public-native-round2-42
     timeout-minutes: 100
     env:
       WWL_DESIGNATED_BUILD: '1'
       WWL_NATIVE_PROBE: player
+      WWL_SEED: ${{ matrix.seed }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,15 +36,15 @@ jobs:
           node-version: '22'
       - uses: actions/download-artifact@v4
         with:
-          name: WWL-public-full92-plan-source-qualified-only
+          name: ${{ matrix.name }}
           path: ${{ runner.temp }}/public-city
-          run-id: 51362648507
+          run-id: ${{ matrix.run }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Verify exact previously source-qualified public plan
+      - name: Derive city and verify connected terrain, geometry and stairs
         run: |
-          p="$RUNNER_TEMP/public-city/city-plan.json"
-          printf '%s  %s\n' f6ffbc1714b2ff2b662b2ef71cf0a71c5fcd879979e671a0bce18d9592eaec1c "$p" | sha256sum --check --strict
-          echo "WWL_CITY_PLAN=$p" >> "$GITHUB_ENV"
+          gzip -dc "$RUNNER_TEMP/public-city/native-profile.json.gz" > "$RUNNER_TEMP/profile.json"
+          python3 tools/native-inventory-detached/mainland-city-ci.py "$RUNNER_TEMP/profile.json" "$RUNNER_TEMP/city"
+          echo "WWL_CITY_PLAN=$RUNNER_TEMP/city/city-plan.json" >> "$GITHUB_ENV"
       - name: Compile pinned exact native runtime
         run: bash tools/native-inventory-detached/ci-build.sh
       - name: Native actual terrain-first surface city and independent cold map
@@ -41,13 +52,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: WWL-public-full92-native-virtual-qualification-only
+          name: WWL-mainland-${{ matrix.seed }}-virtual-qualification
           retention-days: 14
           if-no-files-found: ignore
           path: ${{ env.WWL_NATIVE_OUTPUT }}/runtime/native-city-preflight.json
       - uses: actions/upload-artifact@v4
         with:
-          name: WWL-public-full92-cold-diagnostic
+          name: WWL-mainland-${{ matrix.seed }}-cold-map
           retention-days: 14
           if-no-files-found: error
           path: |

@@ -52,7 +52,7 @@ public final class NativeCityProbe extends JavaPlugin implements Listener {
   need(Boolean.getBoolean("wwl.city.public-scratch")&&NAME.equals(name)&&"native-city".equals(id),"explicit public scratch");
   try{plan=new NativeCityPlan(Path.of("city-plan.json"));}catch(Exception ex){throw new IllegalStateException(ex);}
   return new ChunkGenerator(){
-   @Override public Location getFixedSpawnLocation(World w,Random r){return new Location(w,0.5,100,0.5);}
+   @Override public Location getFixedSpawnLocation(World w,Random r){return new Location(w,12000.5,100,12000.5);}
    boolean owns(int x,int z){return plan.slices.containsKey(new NativeCityPlan.Key(x,z));}
    @Override public boolean shouldGenerateNoise(WorldInfo i,Random r,int x,int z){return !owns(x,z);}
    @Override public boolean shouldGenerateSurface(WorldInfo i,Random r,int x,int z){return !owns(x,z);}
