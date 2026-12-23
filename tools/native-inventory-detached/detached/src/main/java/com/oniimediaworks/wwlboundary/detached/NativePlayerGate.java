@@ -126,7 +126,7 @@ final class NativePlayerGate implements Listener,AutoCloseable {
     LevelChunk chunk=w.getChunkSource().moonrise$getFullChunkIfLoaded(k.x,k.z);
     if(chunk==null||!chunk.moonrise$isPostProcessingDone())continue;
     if(chunk.getPos().x!=k.x||chunk.getPos().z!=k.z||chunk.getBlockEntities().size()!=0||
-       chunk.getBlockEntityNbts().size()!=0||chunk.getBlockTicks().count()!=0||chunk.getFluidTicks().count()!=0||
+       !chunk.getBlockEntitiesPos().isEmpty()||chunk.getBlockTicks().count()!=0||chunk.getFluidTicks().count()!=0||
        Arrays.stream(chunk.getPostProcessing()).anyMatch(list->list!=null&&!list.isEmpty())||!chunk.getUpgradeData().isEmpty())
       throw new IllegalStateException("unsupported FULL dry metadata or ticks");
     String actual=actualDigest(k.x,k.z,chunk);
