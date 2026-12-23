@@ -1,7 +1,7 @@
-name: WWL full92 actual native public city surface map
+name: WWL full92 cold saved map and protected geometry diagnostics
 on:
   push:
-    branches: [ci/actual-native-city-surface]
+    branches: [ci/wwl-city-saved-map]
 permissions:
   contents: read
   actions: read
@@ -47,7 +47,7 @@ jobs:
           path: ${{ env.WWL_NATIVE_OUTPUT }}/runtime/native-city-preflight.json
       - uses: actions/upload-artifact@v4
         with:
-          name: WWL-public-native-full92-surface-city
+          name: WWL-public-full92-cold-diagnostic
           retention-days: 14
           if-no-files-found: error
           path: |

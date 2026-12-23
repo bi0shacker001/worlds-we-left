@@ -46,18 +46,19 @@ finally:
   except subprocess.TimeoutExpired:proc.kill();proc.wait();raise
 assert proc.returncode==0 and set(expected)==targets
 from cold_city_map import verify
-top=verify(runtime/'wwl-city-public-scratch',expected,seed)
+preflight=json.loads((runtime/'native-city-preflight.json').read_text());assert preflight['plan_sha256']==hashlib.sha256(plan.read_bytes()).hexdigest()
+physical_drift=json.loads((runtime/'native-city-physical-drift.json').read_text())
+top,audit=verify(runtime/'wwl-city-public-scratch',expected,seed,preflight,physical_drift)
 art=out/'city-map-artifact';art.mkdir()
 raw=(json.dumps(top,sort_keys=True,separators=(',',':'))+'\n').encode()
 (art/'top-block-map.json').write_bytes(raw)
-preflight=json.loads((runtime/'native-city-preflight.json').read_text());assert preflight['plan_sha256']==hashlib.sha256(plan.read_bytes()).hexdigest()
-assert {tuple(map(int,k.split(','))):v['block_digest'] for k,v in preflight['chunks'].items()}==expected
-preflight['cold_exact']=True
+preflight['cold_exact']=audit['cold_exact'];preflight['cold_protected_exact']=audit['cold_protected_exact']
+preflight['mode']='offline-only' if audit['cold_exact'] else 'offline-diagnostic-only'
 preflight['scope']='actual cold saved public surface; no player qualification'
 preflight['spawn']=doc['spawn']
 (art/'native-city-acceptance.json').write_text(json.dumps(preflight,sort_keys=True,separators=(',',':'))+'\n')
 shutil.copyfile(plan,art/'city-plan.json')
-audit={'actual_managed_chunks':len(expected),'actual_context_chunks':len(top['chunks'])-len(expected),'plan_sha256':hashlib.sha256(plan.read_bytes()).hexdigest(),'world_seed':seed,'cold_target_semantics':'exact all blocks and biomes','scope':'offline actual public native surface city; no typed metadata, native ecology or player-ready qualification'}
+audit.update({'actual_managed_chunks':len(expected),'actual_context_chunks':len(top['chunks'])-len(expected),'plan_sha256':hashlib.sha256(plan.read_bytes()).hexdigest(),'world_seed':seed,'scope':'offline actual public native surface city; no typed metadata, native ecology or player-ready qualification','physical_drift':physical_drift})
 (art/'native-city-audit.json').write_text(json.dumps(audit,sort_keys=True)+'\n')
 (art/'SHA256SUMS').write_text(''.join(hashlib.sha256((art/f).read_bytes()).hexdigest()+'  '+f+'\n' for f in ('top-block-map.json','native-city-audit.json','native-city-acceptance.json','city-plan.json')))
-print('WWL CITY ACTUAL SAVED OVERHEAD PASS',audit,flush=True)
+print('WWL CITY ACTUAL SAVED OVERHEAD '+('EXACT PASS' if audit['cold_exact'] else 'REJECTED DIAGNOSTIC'),{k:v for k,v in audit.items() if k!='physical_drift'},flush=True)
