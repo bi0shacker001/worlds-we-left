@@ -28,8 +28,8 @@ def path(a,b,zfirst=False):
 def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def point_seed(seed,point):
  return int.from_bytes(hashlib.sha256(repr((seed,point)).encode()).digest()[:8],"big",signed=True)
-def build(layout,grade_field=None):
- seed=layout["stats"]["seed"];rng=random.Random(seed)
+def build(layout,grade_field=None,stair_overrides=None):
+ seed=layout["stats"]["seed"];rng=random.Random(seed);stair_overrides=stair_overrides or {}
  xmin,xmax,zmin,zmax=layout["bounds"];assert (xmax-xmin+1,zmax-zmin+1)==(500,500)
  W={};S={};A=set();footings={};apertures={};ground={};stair_profiles=[];rooms=[];entries={};BE=[];basements=[];private=[];public=[];required=[];patch={}
  # A single signed authoritative surface field. Building pads and
@@ -85,6 +85,10 @@ def build(layout,grade_field=None):
   if X-x>=Z-z:
    start=(x+2,g+1,z+2);direction=(1,0)
   else:start=(x+2,g+1,z+2);direction=(0,1)
+  if name in stair_overrides:
+   spec=stair_overrides[name];assert set(spec)=={"start_xz","direction"},(name,"invalid override")
+   a,c=spec["start_xz"];direction=tuple(spec["direction"]);assert direction in DIRS,(name,"invalid direction")
+   start=(a,g+1,c)
   end,cut=ramp(start,6,direction,width=2,label=name+" ground to basement",surface=True)
   assert cut<=inside,(name,"stair outside footing")
   exclude=cut-{(end[0],end[2]),(end[0]+direction[1],end[2]+direction[0])}
@@ -104,7 +108,7 @@ def build(layout,grade_field=None):
   cp=next(q for q in choices if sum((q[0]+dx,q[1]+dz) in cell for dx,dz in DIRS)>=2)
   chest((cp[0],by,cp[1]),"house" if p["kind"]=="home" else ("library" if name=="Grand library" else ("forge" if name=="Public forge" else "general")),name)
   private.append((name,start,end,cp,by))
-  basements.append({"building":name,"footprint":p["bounds"],"ground_y":g,"foundation_y":[g-7,g],"basement_feet_y":by,"ground_stair":list(start),"stairs_end":list(end),"private":name not in civic})
+  basements.append({"building":name,"footprint":p["bounds"],"ground_y":g,"ground_stair_direction":list(direction),"foundation_y":[g-7,g],"basement_feet_y":by,"ground_stair":list(start),"stairs_end":list(end),"private":name not in civic})
   if name=="Firstlight department store":
    # Independent B1/B2 staircase with 6 blocks rise; preserve exact south concourse anchor.
    s2=(x+6,by,z+2);e2,c2=ramp(s2,6,(0,1),width=2,label="Department store B1 to B2")
@@ -314,12 +318,12 @@ def build(layout,grade_field=None):
 
  actual_min_y=min(y for x,y,z in blocks)
  assert actual_min_y>-60
- meta={"schema_version":1,"actual_min_planned_y":actual_min_y,"city_column_protection":{"horizontal_bounds":layout["bounds"],"from_y":-64,"cap_y":max(ground.values(),default=GRADE),"policy":"whole city vertical protection; bedrock Y-64..-60 reserved; no regeneration inside sealed city envelope","status":"planned, runtime protection adapter pending"},"entrance_clearance":{"private_stairs_width":2,"public_stairs_width":3,"minimum_headroom":3,"ventilation":"open public stair/corridor volumes provide connected passages to surface; no sealed public room"} ,"engine":"WWL Generation Engine","module":"firstlight.fresh-underground","seed":seed,"source_bounds":layout["bounds"],"foundation_count":len(basements),"building_foundations":basements,"surface_access_routes":approach,"surface_access_apertures":[[*p,b] for p,b in sorted(patch.items())],"public_entrances":entries,"spawn_room":{"bounds":spawnb,"feet_y":sg,"spawn":entries["Welcome room"]["spawn"]},"volume_bounds":[xmin,xmax,YMIN,max(ground.values(),default=GRADE),zmin,zmax],"bedrock_reserved_through":-60,"room_records":rooms,"stairs":stair_profiles,"block_entities":BE,"public_reached_positions":len(visited),"deep_connected_rooms":len(centers),"planned_blocks":len(blocks),"all_planned_chest_aisles_checked":True,"spawn_position_reachable":True,"ground_pad_range":[min(ground.values()),max(ground.values())],"surface_overlay_status":"requires coordinated ground-floor compiler reservation","status":"dry-run planned geometry; no live world writes"}
+ meta={"schema_version":1,"stair_overrides":stair_overrides,"actual_min_planned_y":actual_min_y,"city_column_protection":{"horizontal_bounds":layout["bounds"],"from_y":-64,"cap_y":max(ground.values(),default=GRADE),"policy":"whole city vertical protection; bedrock Y-64..-60 reserved; no regeneration inside sealed city envelope","status":"planned, runtime protection adapter pending"},"entrance_clearance":{"private_stairs_width":2,"public_stairs_width":3,"minimum_headroom":3,"ventilation":"open public stair/corridor volumes provide connected passages to surface; no sealed public room"} ,"engine":"WWL Generation Engine","module":"firstlight.fresh-underground","seed":seed,"source_bounds":layout["bounds"],"foundation_count":len(basements),"building_foundations":basements,"surface_access_routes":approach,"surface_access_apertures":[[*p,b] for p,b in sorted(patch.items())],"public_entrances":entries,"spawn_room":{"bounds":spawnb,"feet_y":sg,"spawn":entries["Welcome room"]["spawn"]},"volume_bounds":[xmin,xmax,YMIN,max(ground.values(),default=GRADE),zmin,zmax],"bedrock_reserved_through":-60,"room_records":rooms,"stairs":stair_profiles,"block_entities":BE,"public_reached_positions":len(visited),"deep_connected_rooms":len(centers),"planned_blocks":len(blocks),"all_planned_chest_aisles_checked":True,"spawn_position_reachable":True,"ground_pad_range":[min(ground.values()),max(ground.values())],"surface_overlay_status":"requires coordinated ground-floor compiler reservation","status":"dry-run planned geometry; no live world writes"}
  return meta,blocks
-def emit(layout_path,out,grade_path=None):
+def emit(layout_path,out,grade_path=None,overrides_path=None):
  layout=json.loads(layout_path.read_text())
  grade_field=load_grade(grade_path) if grade_path else None
- meta,blocks=build(layout,grade_field);out.mkdir(parents=True,exist_ok=True)
+ meta,blocks=build(layout,grade_field,json.loads(overrides_path.read_text()) if overrides_path else None);out.mkdir(parents=True,exist_ok=True)
  meta["surface_layout_sha256"]=digest(layout_path);meta["grade_field_sha256"]=digest(grade_path) if grade_path else None
  # Compact layered map of geometric room reservations and stairs.
  svg=['<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="980" viewBox="0 0 1180 980">','<rect width="1180" height="980" fill="#131b29"/>','<text x="20" y="30" font-size="25" fill="white">FIRSTLIGHT · Full underground plan</text>']
@@ -388,7 +392,7 @@ def emit(layout_path,out,grade_path=None):
  (out/"underground-operations.json").write_text(json.dumps(native,separators=(",",":"))+"\n")
  (out/"block-entities.json").write_text(json.dumps(meta["block_entities"],indent=2)+"\n")
  # Separate small runtime contract instead of forcing consumers to read room masks.
- keys=("building_foundations","surface_access_apertures","surface_access_routes","public_entrances","spawn_room","volume_bounds","bedrock_reserved_through","surface_layout_sha256","grade_field_sha256","block_entities","city_column_protection","entrance_clearance")
+ keys=("building_foundations","surface_access_apertures","surface_access_routes","stair_overrides","public_entrances","spawn_room","volume_bounds","bedrock_reserved_through","surface_layout_sha256","grade_field_sha256","block_entities","city_column_protection","entrance_clearance")
  (out/"downward-reservations.json").write_text(json.dumps({k:meta[k] for k in keys},indent=2)+"\n")
  (out/"plan.json").write_text(json.dumps(meta,separators=(",",":"))+"\n")
  (out/"manifest.json").write_text(json.dumps({"schema_version":1,"engine":"WWL Generation Engine","module":"firstlight.fresh-underground","seed":meta["seed"],"surface_layout_sha256":meta["surface_layout_sha256"],"grade_field_sha256":meta["grade_field_sha256"],"state":"dry-run","artifacts":{n:digest(out/n) for n in ("plan.json","blocks.jsonl.gz","block-entities.json","downward-reservations.json","underground.svg","vertical-section.svg","underground-operations.json")}},indent=2)+"\n")
@@ -401,4 +405,4 @@ def load_grade(path):
  raise ValueError("grade field requires [x,z,y] records or x,z->y mapping")
 
 if __name__=="__main__":
- p=argparse.ArgumentParser();p.add_argument("--layout",type=Path,required=True);p.add_argument("--out",type=Path,required=True);p.add_argument("--grade-field",type=Path);a=p.parse_args();emit(a.layout,a.out,a.grade_field)
+ p=argparse.ArgumentParser();p.add_argument("--layout",type=Path,required=True);p.add_argument("--out",type=Path,required=True);p.add_argument("--grade-field",type=Path);p.add_argument("--stair-overrides",type=Path);a=p.parse_args();emit(a.layout,a.out,a.grade_field,a.stair_overrides)

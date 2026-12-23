@@ -39,7 +39,7 @@ class Writer:
  def prism(self,mask,y,Y,block):
   for a,b,z in rows(mask): self.fill(a,y,z,b,Y,z,block)
 
-def generate(d, seed=1, grade=72):
+def generate(d, seed=1, grade=72, interior_reservations=None):
  rng=random.Random(seed); w=Writer()
  area=rect(d['bounds'])
  obstacles=set(); footprint={}
@@ -120,22 +120,32 @@ def generate(d, seed=1, grade=72):
     for xx in (x,X): w.fill(xx,fy+3,zz,xx,fy+4,zz+1,'glass')
   # Switchback staircase: every tread sits one block above the lower floor,
   # rises into the next floor, with two clear blocks of headroom.
-  for s in range(n-1):
-   by=grade+s*6; forward=s%2==0; zz=z+2 if forward else z+5
-   for step in range(6):
-    xx=x+2+step if forward else x+7-step
-    yy=by+step+1
-    assert xx<X and zz+1<Z,(name,'stairs do not fit')
-    w.fill(xx,yy+1,zz,xx,yy+2,zz+1,'air')
-    if step>=3: w.fill(xx,by+6,zz,xx,by+6,zz+1,'air')
-    w.fill(xx,yy,zz,xx,yy,zz+1,f'stone_brick_stairs[facing={"east" if forward else "west"},half=bottom,shape=straight,waterlogged=false]')
-   # Adjacent landing is on the upper floor, no isolated tread.
+  if interior_reservations is not None:
+   from interior_stairs04 import choose
+   for s,(run,ends,facing) in enumerate(choose(p,n,interior_reservations.get(name,set()))):
+    by=grade+s*6
+    for xx,zz,step in run:
+     yy=by+step+1
+     w.fill(xx,yy+1,zz,xx,yy+2,zz,'air')
+     if step>=2:w.point(xx,by+6,zz,'air')
+     w.point(xx,yy,zz,f'stone_brick_stairs[facing={facing},half=bottom,shape=straight,waterlogged=false]')
+  else:
+   for s in range(n-1):
+    by=grade+s*6; forward=s%2==0; zz=z+2 if forward else z+5
+    for step in range(6):
+     xx=x+2+step if forward else x+7-step
+     yy=by+step+1
+     assert xx<X and zz+1<Z,(name,'stairs do not fit')
+     w.fill(xx,yy+1,zz,xx,yy+2,zz+1,'air')
+     if step>=3: w.fill(xx,by+6,zz,xx,by+6,zz+1,'air')
+     w.fill(xx,yy,zz,xx,yy,zz+1,f'stone_brick_stairs[facing={"east" if forward else "west"},half=bottom,shape=straight,waterlogged=false]')
+    # Adjacent landing is on the upper floor, no isolated tread.
   roof_palette=p.get('roof_palette','deepslate')
   roof_block,roof_stair={'deepslate':('deepslate_tiles','deepslate_tile_stairs'),'stone':('stone_bricks','stone_brick_stairs'),'spruce':('spruce_planks','spruce_stairs'),'glass':('glass',None)}[roof_palette]
   w.fill(x,roof,z,X,roof,Z,roof_block)
   # Pitched stepped roof, use stairs ascending inward, capped with ridge.
   axis=p.get('ridge_axis','x' if X-x<Z-z else 'z'); half=min((X-x)//2 if axis=='x' else (Z-z)//2,p.get('roof_max_rise',8))
-  for off in range(half if roof_stair and p.get('roof_style') not in ('tower','courtyard','courtyard03','conservatory03') else 0):
+  for off in range(half if roof_stair and p.get('roof_style') not in ('tower','courtyard','courtyard03','courtyard04','conservatory03') else 0):
    yy=roof+off+1
    if axis=='x':
     w.fill(x+off,yy,z,X-off,yy,Z,roof_block)
@@ -156,23 +166,28 @@ def generate(d, seed=1, grade=72):
      w.fill(xa,grade+1,za,xb,roof-1,zb,wall_material)
     # Archway at grade from building ring into open-air court.
     xx=(a+b)//2;w.fill(xx,grade+1,c-1,xx+1,grade+2,c-1,'air')
-    if p.get('roof_style')=='courtyard03':
+    if p.get('roof_style') in ('courtyard03','courtyard04'):
      # The four actual roof wings wrap the open-air court. Each has its own
      # ridge direction and roof height determined by width, not a square cutout.
-     for xa,xb,za,zb in [(x,X,z,c-1),(x,X,e+1,Z),(x,a-1,c,e),(b+1,X,c,e)]:
-      if xa>xb or za>zb:continue
-      ridge_axis='x' if xb-xa<zb-za else 'z'
-      rise=max(1,min(5,(xb-xa if ridge_axis=='x' else zb-za)//2))
-      for off in range(rise):
-       yy=roof+off+1
-       if ridge_axis=='x':
-        w.fill(xa+off,yy,za,xb-off,yy,zb,roof_block)
-        w.fill(xa+off,yy,za,xa+off,yy,zb,f'{roof_stair}[facing=east,half=bottom,shape=straight,waterlogged=false]')
-        w.fill(xb-off,yy,za,xb-off,yy,zb,f'{roof_stair}[facing=west,half=bottom,shape=straight,waterlogged=false]')
-       else:
-        w.fill(xa,yy,za+off,xb,yy,zb-off,roof_block)
-        w.fill(xa,yy,za+off,xb,yy,za+off,f'{roof_stair}[facing=south,half=bottom,shape=straight,waterlogged=false]')
-        w.fill(xa,yy,zb-off,xb,yy,zb-off,f'{roof_stair}[facing=north,half=bottom,shape=straight,waterlogged=false]')
+     if p.get('roof_style')=='courtyard04':
+      from courtyard_asset04 import propose
+      asset=propose({**p,'ground_y':grade})
+      for xa,ya,za,xb,yb,zb,state in asset['roof_volume_operations']:w.fill(xa,ya,za,xb,yb,zb,state.removeprefix('minecraft:'))
+     else:
+      for xa,xb,za,zb in [(x,X,z,c-1),(x,X,e+1,Z),(x,a-1,c,e),(b+1,X,c,e)]:
+       if xa>xb or za>zb:continue
+       ridge_axis='x' if xb-xa<zb-za else 'z'
+       rise=max(1,min(5,(xb-xa if ridge_axis=='x' else zb-za)//2))
+       for off in range(rise):
+        yy=roof+off+1
+        if ridge_axis=='x':
+         w.fill(xa+off,yy,za,xb-off,yy,zb,roof_block)
+         w.fill(xa+off,yy,za,xa+off,yy,zb,f'{roof_stair}[facing=east,half=bottom,shape=straight,waterlogged=false]')
+         w.fill(xb-off,yy,za,xb-off,yy,zb,f'{roof_stair}[facing=west,half=bottom,shape=straight,waterlogged=false]')
+        else:
+         w.fill(xa,yy,za+off,xb,yy,zb-off,roof_block)
+         w.fill(xa,yy,za+off,xb,yy,za+off,f'{roof_stair}[facing=south,half=bottom,shape=straight,waterlogged=false]')
+         w.fill(xa,yy,zb-off,xb,yy,zb-off,f'{roof_stair}[facing=north,half=bottom,shape=straight,waterlogged=false]')
      # Inward-facing daylight and access on all storeys, stone trim between openings.
      for j in range(n):
       yy=grade+j*6
@@ -347,7 +362,7 @@ def generate(d, seed=1, grade=72):
  'farms':farms,'amenities':amenities,'market_stalls':sum(a['kind']=='market_stall' for a in amenities),
  'store':{'aboveground':6,'belowground':2,'existing_catacomb_link':d['town_square']['department_store']['catacomb_link']},
  'qualification':{'horizontal_layout':'approved-layout template (not a new road router)','surface_grade':'single common datum','underground':'separate component','interior_circulation':'upper-floor switchback stairs, not furnished or playtested','unverified':'actual Minecraft load/render and full gate/rampart access, farm functionality and path width'}}
- assert result['market_stalls']==6 and len(doors)==2*len(plots)
+ assert (result['market_stalls']==6 or d['town_square'].get('external_market_plan')) and len(doors)==2*len(plots)
  return result,w.commands,layers
 
 def preview_svg(layers,d,out):

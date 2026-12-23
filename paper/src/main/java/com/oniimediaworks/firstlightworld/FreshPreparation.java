@@ -7,22 +7,30 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.util.*;
 import java.util.function.Consumer;
 
-/** Explicit one-session test preparation; no old map access, no permanent tickets. */
+/** Explicit one-session test prep; bounded asynchronous loading and deterministic main-thread writes. */
 final class FreshPreparation {
  enum State { WAITING, PREGEN, PREPARED, FINALIZE, AUDIT, READY, FAILED, SEALED }
  record Cell(int lx,int y,int lz){}
  record Edit(Block block,BlockData before,BlockData after){}
+ record Ready(CityOperations.Chunk pos,Chunk chunk,boolean ownedTicket){}
  private final JavaPlugin plugin;
  private final World world;
  private final PaperCityStage stage;
  private final boolean blockBefore;
  private final List<CityOperations.Chunk> cityOrder,transitionOrder,pregenOrder;
+ private final Set<CityOperations.Chunk> independent;private final int window,tickBudgetMs;
+ private final boolean contextSensitive;private final TreeMap<Integer,Ready> ready=new TreeMap<>();
  private State state=State.WAITING;
- private int cursor,repairCount,remainingMismatches;
+ private int cursor,issued,inFlight,peakInFlight,repairCount,remainingMismatches;
+ private boolean scheduled,serialInFlight;
  private String detail="";
  private boolean fullAutomatic;
- FreshPreparation(JavaPlugin plugin,World world,PaperCityStage stage,boolean blockBefore){
+ FreshPreparation(JavaPlugin plugin,World world,PaperCityStage stage,boolean blockBefore){this(plugin,world,stage,blockBefore,1,10);}
+ FreshPreparation(JavaPlugin plugin,World world,PaperCityStage stage,boolean blockBefore,int window,int tickBudgetMs){
   this.plugin=plugin;this.world=world;this.stage=stage;this.blockBefore=blockBefore;
+  if(window<1||window>8||tickBudgetMs<1||tickBudgetMs>25)throw new IllegalArgumentException("fresh preparation limits: concurrency 1–8 and tick budget 1–25ms");
+  this.window=window;this.tickBudgetMs=tickBudgetMs;
+  contextSensitive=stage.worldManifest().seams()&&"apply".equals(stage.worldManifest().seamPolicy());
   if(!stage.freshApply())throw new IllegalArgumentException("not a fresh writable city session");
   java.util.Comparator<CityOperations.Chunk> order=java.util.Comparator.comparingInt(CityOperations.Chunk::x).thenComparingInt(CityOperations.Chunk::z);
   cityOrder=stage.plannedChunks().stream().sorted(order).toList();
@@ -32,55 +40,84 @@ final class FreshPreparation {
    for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++)halo.add(new CityOperations.Chunk(c.x()+dx,c.z()+dz));
   if(halo.size()>8192)throw new IllegalArgumentException("pregen queue exceeds bound 8192 chunks");
   pregenOrder=halo.stream().sorted(order).toList();
+  var independentSet=new HashSet<>(cityOrder);independentSet.addAll(transitionOrder);independent=Set.copyOf(independentSet);
  }
  boolean locksLogin(){return state==State.PREGEN||state==State.FINALIZE||state==State.AUDIT||
    blockBefore&&state!=State.READY&&state!=State.SEALED;}
  void sealOnLogin(){if(!locksLogin()&&state!=State.READY)state=State.SEALED;}
  void sealOnActualJoin(){if(state!=State.READY)state=State.SEALED;}
  String status(){return "WWL "+world.getName()+": "+state+" "+cursor+"/"+(state==State.PREGEN?pregenOrder.size():cityOrder.size())
-    +" repairs="+repairCount+" audit mismatches="+remainingMismatches+(detail.isEmpty()?"":" ("+detail+")");}
+    +" repairs="+repairCount+" audit mismatches="+remainingMismatches+" inFlight="+inFlight+" peakInFlight="+peakInFlight+" window="+window+(detail.isEmpty()?"":" ("+detail+")");}
  void pregen(boolean automatic){
   if(state!=State.WAITING||!world.getPlayers().isEmpty())throw new IllegalArgumentException("not an untouched waiting fresh session");
-  fullAutomatic=automatic;state=State.PREGEN;cursor=0;plugin.getLogger().info(status());scheduleNext();
+  fullAutomatic=automatic;state=State.PREGEN;resetPhase();plugin.getLogger().info(status());scheduleNext();
  }
  void finish(){
   if(state!=State.PREPARED||!world.getPlayers().isEmpty())throw new IllegalArgumentException("must pre-generate fully, with no players");
   if(!stage.successfulCities().containsAll(cityOrder)||!stage.successfulTransitions().containsAll(transitionOrder))
     throw new IllegalArgumentException("city/transition chunks incomplete");
-  state=State.FINALIZE;cursor=0;scheduleNext();
+  state=State.FINALIZE;resetPhase();scheduleNext();
  }
- private void scheduleNext(){plugin.getServer().getScheduler().runTaskLater(plugin,this::next,1);}
- private void fail(String why){state=State.FAILED;detail=why;plugin.getLogger().warning(status());}
+ private void resetPhase(){
+  if(inFlight!=0||!ready.isEmpty())throw new IllegalStateException("prior phase still has outstanding chunks");
+  cursor=0;issued=0;serialInFlight=false;
+ }
+ private void scheduleNext(){
+  if(scheduled||state==State.FAILED||state==State.SEALED||state==State.READY)return;
+  scheduled=true;plugin.getServer().getScheduler().runTaskLater(plugin,()->{scheduled=false;next();},1);
+ }
+ void close(){for(var r:ready.values())if(r.ownedTicket())r.chunk().removePluginChunkTicket(plugin);ready.clear();}
+ private void fail(String why){state=State.FAILED;detail=why;close();plugin.getLogger().warning(status());}
  private void next(){
+  if(state==State.FAILED||state==State.SEALED||state==State.READY)return;
   if(!world.getPlayers().isEmpty()){fail("player login detected; no further repair");return;}
   if(state==State.PREGEN){
-   if(cursor>=pregenOrder.size()){
+   if(cursor>=pregenOrder.size()&&inFlight==0){
     Set<CityOperations.Chunk> missing=new HashSet<>(cityOrder);missing.removeAll(stage.successfulCities());
     Set<CityOperations.Chunk> missingTransition=new HashSet<>(transitionOrder);missingTransition.removeAll(stage.successfulTransitions());
     if(!missing.isEmpty()||!missingTransition.isEmpty()){fail("missing city "+missing.size()+", transition "+missingTransition.size()+"; reset disposable map");return;}
     state=State.PREPARED;plugin.getLogger().info(status());if(fullAutomatic)finish();return;
    }
-   var pos=pregenOrder.get(cursor);
-   fetch(pos,true,chunk->{cursor++;if(cursor%64==0)plugin.getLogger().info(status());scheduleNext();});return;
+   while(issued<pregenOrder.size()&&inFlight<window&&!serialInFlight){
+    var pos=pregenOrder.get(issued);
+    // Existing seam-aware exterior context is order-sensitive. Do not overlap deliberate
+    // requests for it with any other request. Native Paper internal halo dependencies still run.
+    boolean serial=contextSensitive&&!independent.contains(pos);
+    if(serial&&inFlight>0)break;
+    issued++;inFlight++;peakInFlight=Math.max(peakInFlight,inFlight);if(serial)serialInFlight=true;
+    fetch(pos,true,chunk->{inFlight--;if(serial)serialInFlight=false;cursor++;if(cursor%64==0)plugin.getLogger().info(status());scheduleNext();});
+    if(state==State.FAILED||serial)break;
+   }
+   return;
   }
   if(state!=State.FINALIZE&&state!=State.AUDIT)return;
-  if(cursor>=cityOrder.size()){
-   if(state==State.FINALIZE){state=State.AUDIT;cursor=0;plugin.getLogger().info(status());scheduleNext();return;}
+  // Deterministic plan order, regardless of asynchronous load completion order.
+  long deadline=System.nanoTime()+tickBudgetMs*1_000_000L;
+  while(ready.containsKey(cursor)){
+   Ready r=ready.remove(cursor);
+   try{
+    if(!stage.successfulCities().contains(r.pos()))throw new IllegalArgumentException("chunk not generated by exact fresh session");
+    int n=reconcile(r.chunk(),r.pos(),state==State.FINALIZE);
+    if(state==State.FINALIZE)repairCount+=n;else remainingMismatches+=n;
+   }catch(RuntimeException ex){fail(r.pos()+": "+ex.getMessage());return;}
+   finally{if(r.ownedTicket())r.chunk().removePluginChunkTicket(plugin);inFlight--;}
+   cursor++;if(cursor%64==0)plugin.getLogger().info(status());
+   if(System.nanoTime()>=deadline)break; // Single reconcile may exceed budget; no further one starts.
+  }
+  if(cursor>=cityOrder.size()&&inFlight==0){
+   if(state==State.FINALIZE){state=State.AUDIT;resetPhase();plugin.getLogger().info(status());scheduleNext();return;}
    if(remainingMismatches>0){fail("cold-equivalent loaded audit mismatches "+remainingMismatches+"; reset or inspect");return;}
    state=State.READY;detail="native plan reconciliation and independent audit complete; login unlocked";plugin.getLogger().info(status());return;
   }
-  var pos=cityOrder.get(cursor);
-  fetch(pos,false,chunk->{
-   if(state!=State.FINALIZE&&state!=State.AUDIT)return;
-   if(!stage.successfulCities().contains(pos))throw new IllegalArgumentException("chunk not generated by this exact fresh session");
-   // Plugin ticket exists only inside this synchronous callback, removed even on failure.
-   boolean ticket=chunk.addPluginChunkTicket(plugin);
-   try{
-    int n=reconcile(chunk,pos,state==State.FINALIZE);
-    if(state==State.FINALIZE)repairCount+=n;else remainingMismatches+=n;
-   }finally{if(ticket)chunk.removePluginChunkTicket(plugin);}
-   cursor++;if(cursor%64==0)plugin.getLogger().info(status());scheduleNext();
-  });
+  while(issued<cityOrder.size()&&inFlight<window){
+   int index=issued++;var pos=cityOrder.get(index);inFlight++;peakInFlight=Math.max(peakInFlight,inFlight);
+   fetch(pos,false,chunk->{
+    // Retain at most window temporary loaded references until their ordered main-thread turn.
+    boolean own=chunk.addPluginChunkTicket(plugin);ready.put(index,new Ready(pos,chunk,own));scheduleNext();
+   });
+   if(state==State.FAILED)break;
+  }
+  if(ready.containsKey(cursor))scheduleNext();
  }
  private void fetch(CityOperations.Chunk pos,boolean generate,Consumer<Chunk> action){
   if(!generate&&!world.isChunkGenerated(pos.x(),pos.z())){fail("missing FULL native chunk "+pos);return;}

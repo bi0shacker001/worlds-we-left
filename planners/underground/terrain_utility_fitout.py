@@ -3,8 +3,8 @@
 import argparse,collections,json
 from pathlib import Path
 from terrain_underground import build,DIRS,digest,rect,load_grade
-def plan(layout,grade_field=None):
- meta,blocks=build(layout,grade_field);original=blocks.copy();edits={};be=[];features=[]
+def plan(layout,grade_field=None,stair_overrides=None):
+ meta,blocks=build(layout,grade_field,stair_overrides);original=blocks.copy();edits={};be=[];features=[]
  rooms={r["name"]:r for r in meta["room_records"]}
  def center(r):
   a=[p[0] for p in r["footprint"]];c=[p[1] for p in r["footprint"]]
@@ -51,7 +51,11 @@ def plan(layout,grade_field=None):
     for c in range(z+4,z+9):
      if a not in (x-8,x-4) and c not in (z+4,z+8):continue
      if (a,c)==(x-6,z+4):continue
-     for h in range(3):put((a,y+h,c),"iron_bars","air")
+     # Explicit connected block data: native staged writes need not
+     # trigger neighbor physics to connect the bars.
+     ring={(u,v) for u in range(x-8,x-3) for v in range(z+4,z+9) if u in (x-8,x-4) or v in (z+4,z+8)}
+     bits=",".join(f"{n}={str((a+dx,c+dz) in ring).lower()}" for n,dx,dz in (("north",0,-1),("east",1,0),("south",0,1),("west",-1,0)))
+     for h in range(3):put((a,y+h,c),"iron_bars["+bits+",waterlogged=false]","air")
    for h in (0,1):
     put((x-6,y+h,z+4),f"spruce_door[facing=north,half={'lower' if h==0 else 'upper'},hinge=left,open=true,powered=false]","air")
   features.append({"room":name,"planned_changes":len(edits)-start,"safe_layout":"side quadrant, three-block center aisle retained"})
@@ -90,7 +94,7 @@ def plan(layout,grade_field=None):
   assert center(rooms[name]) in vis,("utility inaccessible",name)
  return {"schema_version":1,"status":"dry-run separately guarded overlay, not included in core native export","features":features,"expected_state_edits":[[*p,*v] for p,v in sorted(edits.items())],"typed_block_entities":be,"public_graph_reached_positions":len(vis)}
 if __name__=="__main__":
- p=argparse.ArgumentParser();p.add_argument("--layout",type=Path,required=True);p.add_argument("--out",type=Path,required=True);p.add_argument("--grade-field",type=Path);args=p.parse_args();layout=json.loads(args.layout.read_text());r=plan(layout,load_grade(args.grade_field) if args.grade_field else None);r["surface_layout_sha256"]=digest(args.layout);# Explicit chunk-local operation tuples and typed entities for future adapter.
+ p=argparse.ArgumentParser();p.add_argument("--layout",type=Path,required=True);p.add_argument("--out",type=Path,required=True);p.add_argument("--grade-field",type=Path);p.add_argument("--stair-overrides",type=Path);args=p.parse_args();layout=json.loads(args.layout.read_text());r=plan(layout,load_grade(args.grade_field) if args.grade_field else None,json.loads(args.stair_overrides.read_text()) if args.stair_overrides else None);r["surface_layout_sha256"]=digest(args.layout);# Explicit chunk-local operation tuples and typed entities for future adapter.
  chunks=collections.defaultdict(lambda:{"operations":[],"expected_old_states":[],"block_entities":[]})
  for x,y,z,old,new in r["expected_state_edits"]:
   q=chunks[f"{x//16},{z//16}"];q["operations"].append([x%16,y,z%16,x%16,y,z%16,"minecraft:"+new]);q["expected_old_states"].append([x%16,y,z%16,"minecraft:"+old])

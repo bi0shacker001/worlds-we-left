@@ -74,7 +74,7 @@ public final class FirstlightWorldPlugin extends JavaPlugin implements Listener 
         world.getPopulators().add(p);
         installed.put(world.getUID(), p);
         if(freshGate&&city!=null&&getConfig().getBoolean("acknowledge-disposable-fresh-finalize",false)){
-          try{preparations.put(world.getUID(),new FreshPreparation(this,world,city,getConfig().getBoolean("block-logins-until-finalized",true)));
+          try{LazyAdmission.requireCurrentAdapter(LazyAdmission.Mode.valueOf(getConfig().getString("fresh-preparation-mode","FULL").toUpperCase(java.util.Locale.ROOT)));preparations.put(world.getUID(),new FreshPreparation(this,world,city,getConfig().getBoolean("block-logins-until-finalized",true),getConfig().getInt("fresh-preparation-concurrency",1),getConfig().getInt("fresh-preparation-tick-budget-ms",10)));
             getLogger().info("WWL prejoin gate armed; console: wwlprepare start "+world.getName());}
           catch(Exception ex){failedPrepareWorlds.add(world.getUID());getLogger().severe("Fresh prep refused: "+ex.getMessage());}
         }
@@ -150,7 +150,7 @@ public final class FirstlightWorldPlugin extends JavaPlugin implements Listener 
         World world=getServer().getWorld(args[1]);var prep=world==null?null:preparations.get(world.getUID());
         if(prep==null){sender.sendMessage("No armed fresh session.");return true;}
         try{switch(args[0]){
-            case "start"->prep.pregen(true);case "pregen"->prep.pregen(false);case "finish"->prep.finish();
+            case "start"->prep.pregen(true);case "pregen"->prep.pregen(false);case "finish"->prep.finish();case "status"->{}
             default->{sender.sendMessage("unknown prep action");return true;}
         }sender.sendMessage(prep.status());}
         catch(IllegalArgumentException ex){sender.sendMessage("WWL refused: "+ex.getMessage());}
@@ -158,6 +158,7 @@ public final class FirstlightWorldPlugin extends JavaPlugin implements Listener 
     }
     @Override public void onDisable() {
         for (World w:getServer().getWorlds()) { var p=installed.get(w.getUID()); if (p!=null) w.getPopulators().remove(p); }
+        for(var prep:preparations.values())prep.close();
         installed.clear(); existing.clear(); preparations.clear();
     }
 

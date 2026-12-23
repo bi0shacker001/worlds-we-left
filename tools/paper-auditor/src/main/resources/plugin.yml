@@ -1,0 +1,5 @@
+name: WWLExteriorAudit
+version: 0.1.0-alpha.1
+main: com.oniimediaworks.wwlboundary.ExteriorAuditPlugin
+api-version: '1.21'
+load: STARTUP

@@ -18,3 +18,10 @@ acknowledge-disposable-fresh-transition: false
 # Separate explicit disposable fresh-test prejoin preparation, disabled by default.
 acknowledge-disposable-fresh-finalize: false
 block-logins-until-finalized: true
+
+# Opt-in bounded fresh-only async loading; context-sensitive exterior requests remain serial.
+fresh-preparation-concurrency: 1
+fresh-preparation-tick-budget-ms: 10
+
+# FULL only until native lazy chunk packet admission and feature isolation are qualified.
+fresh-preparation-mode: FULL

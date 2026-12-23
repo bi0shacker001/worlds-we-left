@@ -24,11 +24,15 @@ def main():
  ap.add_argument('world',type=pathlib.Path);ap.add_argument('manifest',type=pathlib.Path);ap.add_argument('output',type=pathlib.Path)
  ap.add_argument('--paper-build',required=True,help='Exact pinned native donor implementation/version, independently attested')
  ap.add_argument('--test-bounds',type=int,nargs=4,metavar=('XMIN','XMAX','ZMIN','ZMAX'),help='Explicit partial sample only; not valid production profile')
+ ap.add_argument('--survey-bounds',type=int,nargs=4,metavar=('XMIN','XMAX','ZMIN','ZMAX'),help='Explicit expanded research extent covering whole city+ring; does not authorize generation edits')
  a=ap.parse_args();m=json.loads(a.manifest.read_text());city=m['city_bounds'];width=m['rules']['transition_width']
  full=[city[0]-width,city[1]+width,city[2]-width,city[3]+width]
- bounds=a.test_bounds or full
+ if a.test_bounds and a.survey_bounds:raise ValueError('choose one survey mode')
+ bounds=a.survey_bounds or a.test_bounds or full
  x0,x1,z0,z1=bounds
- if not(full[0]<=x0<=x1<=full[1] and full[2]<=z0<=z1<=full[3]):raise ValueError('sample bounds outside declared city+ring')
+ if a.survey_bounds:
+  if not(x0<=full[0]<=full[1]<=x1 and z0<=full[2]<=full[3]<=z1) or (x1-x0+1)*(z1-z0+1)>2_000_000:raise ValueError('expanded survey must contain the complete bounded city and ring')
+ elif not(full[0]<=x0<=x1<=full[1] and full[2]<=z0<=z1<=full[3]):raise ValueError('sample bounds outside declared city+ring')
  if a.output.exists():raise ValueError('refusing to replace existing profile')
  f.check_closed(a.world)
  with f.offline_lock(a.world):
@@ -81,7 +85,7 @@ def main():
   for n,hsh in region_hashes.items():
    if hash_bytes((a.world/'region'/n).read_bytes())!=hsh:raise ValueError('donor region changed during read')
   if (a.world/'level.dat').read_bytes()!=level:raise ValueError('donor level metadata changed during read')
-  out={'schema_version':1,'coverage_scope':'full-city-and-ring' if bounds==full else 'partial-test-only','world_seed':seed,
+  out={'schema_version':1,'coverage_scope':'expanded-native-research-survey' if a.survey_bounds else 'full-city-and-ring' if bounds==full else 'partial-test-only','world_seed':seed,
        'minecraft_version':'1.21.1','generator_identity':a.paper_build,'generator_type':generator_type,
        'generate_structures':structures,'native_worldgen_nbt_sha256':hash_bytes(f.encode(b'',g)),
        'native_level_dat_sha256':hash_bytes(level),'city_bounds':city,'transition_width':width,'profile_bounds':bounds,

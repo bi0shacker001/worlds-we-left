@@ -1,0 +1,10 @@
+enabled: false
+world: world
+expected-seed: 42
+# For Firstlight exclude the whole city + transition ring; standalone wild world may be [].
+excluded-bounds: []
+sample-every: 32
+steep-face-threshold: 8
+
+# Registry IDs, not material names. Suppression requires separately verified spatial evidence.
+intentional-floating-structure-types: []
