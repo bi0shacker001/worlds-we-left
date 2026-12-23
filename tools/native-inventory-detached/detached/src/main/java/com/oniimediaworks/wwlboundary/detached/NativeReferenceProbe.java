@@ -127,8 +127,8 @@ public final class NativeReferenceProbe extends JavaPlugin {
 
  private boolean scout(String[] args){
   if(!Boolean.getBoolean("wwl.virtual.scout")||args.length!=4)throw new IllegalArgumentException("explicit isolated sparse scout required");
-  int cx=Integer.parseInt(args[0]),cz=Integer.parseInt(args[1]),r=Integer.parseInt(args[2]),stride=Integer.parseInt(args[3]);
-  if(r<1||r>12||stride!=8||Math.abs(cx)+r*stride>512||Math.abs(cz)+r*stride>512)throw new IllegalArgumentException("bounded sparse lattice");
+  int minCx=Integer.parseInt(args[0]),maxCx=Integer.parseInt(args[1]),minCz=Integer.parseInt(args[2]),maxCz=Integer.parseInt(args[3]);
+  if(minCx>maxCx||minCz>maxCz||(long)(maxCx-minCx+1)*(maxCz-minCz+1)>3072||Math.max(Math.abs(minCx),Math.abs(maxCx))>512||Math.max(Math.abs(minCz),Math.abs(maxCz))>512)throw new IllegalArgumentException("bounded dense lattice");
   World world=getServer().getWorld(NAME);
   if(!(world instanceof CraftWorld w)||w.getSeed()!=SEED||!w.getPlayers().isEmpty()||!Set.of(42L,8675309L,20261223L).contains(SEED))throw new IllegalArgumentException("public scout identity");
   if(!profileBusy.compareAndSet(false,true))throw new IllegalStateException("one analytical task");
@@ -136,8 +136,7 @@ public final class NativeReferenceProbe extends JavaPlugin {
   profileWorker.execute(()->{
    try{
     var rows=new ArrayList<Map<String,Object>>();
-    for(int dz=-r;dz<=r;dz++)for(int dx=-r;dx<=r;dx++){
-     int xchunk=cx+dx*stride,zchunk=cz+dz*stride;
+    for(int zchunk=minCz;zchunk<=maxCz;zchunk++)for(int xchunk=minCx;xchunk<=maxCx;xchunk++){
      var evidence=source.chunk(xchunk,zchunk);
      var cols=new ArrayList<List<Object>>();int missing=0;
      for(int lz=2;lz<16;lz+=4)for(int lx=2;lx<16;lx+=4){
@@ -152,10 +151,10 @@ public final class NativeReferenceProbe extends JavaPlugin {
      var row=new LinkedHashMap<String,Object>();row.put("cx",xchunk);row.put("cz",zchunk);row.put("source_sha256",evidence.digest());row.put("unknown_columns",missing);row.put("marks",evidence.markCount());row.put("fluid_cells",evidence.nonAirFluidCells());row.put("columns",cols);rows.add(row);
      if(rows.size()%64==0)getLogger().info("WWL VIRTUAL SCOUT "+rows.size()+" samples");
     }
-    Map<String,Object> doc=new LinkedHashMap<>();doc.put("schema_version",1);doc.put("world_seed",SEED);doc.put("stage","SURFACE_AND_CARVERS");doc.put("provenance","exact Paper133 detached native virtual sparse analytical columns; NOT physical/complete/final terrain");
-    doc.put("registry_sha256",source.identity().registryDigest());doc.put("sampler_version",source.identity().samplerVersion());doc.put("settings_sha256",source.identity().settingsDigest());doc.put("center_chunk",List.of(cx,cz));doc.put("radius_steps",r);doc.put("stride_chunks",stride);doc.put("sample_local",List.of(2,6,10,14));doc.put("column_format",List.of("x","z","ground_y","water_or_ice_top_y","surface_biome"));doc.put("chunks",rows);
+    Map<String,Object> doc=new LinkedHashMap<>();doc.put("schema_version",1);doc.put("world_seed",SEED);doc.put("stage","SURFACE_AND_CARVERS");doc.put("provenance","exact Paper133 detached native virtual denser four-block analytical lattice columns; NOT physical/complete/final terrain");
+    doc.put("registry_sha256",source.identity().registryDigest());doc.put("sampler_version",source.identity().samplerVersion());doc.put("settings_sha256",source.identity().settingsDigest());doc.put("chunk_bounds",List.of(minCx,maxCx,minCz,maxCz));doc.put("profile_bounds",List.of(minCx*16,maxCx*16+15,minCz*16,maxCz*16+15));doc.put("stride_chunks",1);doc.put("sample_local",List.of(2,6,10,14));doc.put("column_format",List.of("x","z","ground_y","water_or_ice_top_y","surface_biome"));doc.put("chunks",rows);
     java.nio.file.Path dir=getDataFolder().toPath();java.nio.file.Files.createDirectories(dir);
-    var path=dir.resolve("sparse-native-scout.json");java.nio.file.Files.writeString(path,new com.google.gson.Gson().toJson(doc)+"\n",java.nio.file.StandardOpenOption.CREATE_NEW);
+    var path=dir.resolve("dense-native-scout.json");java.nio.file.Files.writeString(path,new com.google.gson.Gson().toJson(doc)+"\n",java.nio.file.StandardOpenOption.CREATE_NEW);
     getLogger().info("WWL VIRTUAL SCOUT DONE chunks="+rows.size());
    }catch(Exception|LinkageError ex){getLogger().log(java.util.logging.Level.SEVERE,"WWL VIRTUAL SCOUT FAILED",ex);}
    finally{profileBusy.set(false);}

@@ -3,7 +3,7 @@ import hashlib,json,os,pathlib,re,shutil,subprocess,threading,time
 assert os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('WWL_DESIGNATED_BUILD')=='1'
 out=pathlib.Path(os.environ['WWL_NATIVE_OUTPUT']).resolve();assert out.is_relative_to(pathlib.Path(os.environ['RUNNER_TEMP']).resolve())
 mode=os.environ['WWL_NATIVE_PROBE'];seed=int(os.environ.get('WWL_SCOUT_SEED','20261223'))
-scout_centers={42:(128,-128),8675309:(-160,160),20261223:(160,160)}
+scout_cases={42:([704,1727,-2112,-1345],[849,1598,-1970,-1471],90),20261223:([2112,3135,3392,4159],[2257,3006,3534,4033],270)}
 profile_targets=[]
 def cold_slot(runtime,name,x,z):
  region=runtime/name/'region'/f'r.{x//32}.{z//32}.mca'
@@ -49,7 +49,7 @@ def run(label,fingerprint=None,commands=()):
    baseline={p:cold_slot(runtime,name,*p) for p in profile_targets}
    print('PROFILE baseline absent',sum(v is None for v in baseline.values()),'of',len(baseline),flush=True)
   for command,expected in commands:
-   start=len(lines);cmd(command);wait(expected,start,900 if mode=='scout' else 180)
+   start=len(lines);cmd(command);wait(expected,start,1500 if mode=='scout' else 180)
  finally:
   if proc.poll() is None:
    cmd('stop')
@@ -88,20 +88,20 @@ elif mode=='profile':
  assert len(profiles)==sum(map(len,groups))
  print('Actual detached profile PASS, exact target cold-region equality across analytic sampling; dry eligibility separately reported')
 elif mode=='scout':
- assert seed in scout_centers
- cx,cz=scout_centers[seed];radius=12;stride=8
- profile_targets=[(cx+dx*stride,cz+dz*stride) for dz in range(-radius,radius+1) for dx in range(-radius,radius+1)]
+ assert seed in scout_cases
+ bounds,city,orientation=scout_cases[seed];x0,x1,z0,z1=[v//16 for v in bounds]
+ profile_targets=[(x,z) for z in range(z0,z1+1) for x in range(x0,x1+1)]
  fp='063653af24cad54635f980cd3c3584626d7d0d41728363dd33f6a4683a41915d'
- runtime,logs=run('sparse-scout',fp,[(f'wwlvirtualscout {cx} {cz} {radius} {stride}',f'WWL VIRTUAL SCOUT DONE chunks={len(profile_targets)}')])
- path=runtime/'plugins/WWLDetachedTerrainProbe/sparse-native-scout.json'
- raw=path.read_bytes();j=json.loads(raw)
+ runtime,logs=run('sparse-scout',fp,[(f'wwlvirtualscout {x0} {x1} {z0} {z1}',f'WWL VIRTUAL SCOUT DONE chunks={len(profile_targets)}')])
+ path=runtime/'plugins/WWLDetachedTerrainProbe/dense-native-scout.json'
+ j=json.loads(path.read_bytes());j['candidate_city_bounds']=city;j['orientation']=orientation;raw=(json.dumps(j,sort_keys=True,separators=(',',':'))+'\n').encode()
  assert j['world_seed']==seed and j['stage']=='SURFACE_AND_CARVERS'
  assert {(c['cx'],c['cz']) for c in j['chunks']}==set(profile_targets)
  assert all(len(c['columns'])+c['unknown_columns']==16 for c in j['chunks'])
  art=out/'scout-artifact';art.mkdir()
- (art/'sparse-native-scout.json').write_bytes(raw)
- (art/'SHA256SUMS').write_text(hashlib.sha256(raw).hexdigest()+'  sparse-native-scout.json\n')
- print('Exact analytical sparse public terrain scout',seed,'chunks',len(j['chunks']),'cols',sum(len(c['columns']) for c in j['chunks']),'unknown',sum(c['unknown_columns'] for c in j['chunks']))
+ (art/'dense-native-scout.json').write_bytes(raw)
+ (art/'SHA256SUMS').write_text(hashlib.sha256(raw).hexdigest()+'  dense-native-scout.json\n')
+ print('Exact analytical dense public terrain scout',seed,'chunks',len(j['chunks']),'cols',sum(len(c['columns']) for c in j['chunks']),'unknown',sum(c['unknown_columns'] for c in j['chunks']))
 else:
  runtime,logs=run('inventory',commands=[('wwlregistry registry-scratch','Read-only WWL native registry inventory'),
                                        ('wwlregistry registry-scratch','Read-only WWL native registry inventory')])

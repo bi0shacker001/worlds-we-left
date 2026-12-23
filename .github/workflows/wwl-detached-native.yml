@@ -1,18 +1,18 @@
-name: WWL wide sparse actual analytical native scout
+name: WWL denser secondary analytical native site scout
 on:
   workflow_dispatch:
   push:
-    branches: [ci/wide-analytical-native-scout]
+    branches: [ci/dense-analytical-secondary-scout]
 permissions:
   contents: read
 jobs:
   exact-native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        seed: [42, 8675309, 20261223]
+        seed: [42, 20261223]
     env:
       WWL_DESIGNATED_BUILD: '1'
       WWL_NATIVE_PROBE: scout
@@ -32,9 +32,9 @@ jobs:
       - name: Upload public sparse numerical terrain only
         uses: actions/upload-artifact@v4
         with:
-          name: WWL-public-analytical-scout-${{ matrix.seed }}
+          name: WWL-public-dense-analytical-scout-${{ matrix.seed }}
           retention-days: 14
           if-no-files-found: error
           path: |
-            ${{ env.WWL_NATIVE_OUTPUT }}/scout-artifact/sparse-native-scout.json
+            ${{ env.WWL_NATIVE_OUTPUT }}/scout-artifact/dense-native-scout.json
             ${{ env.WWL_NATIVE_OUTPUT }}/scout-artifact/SHA256SUMS
