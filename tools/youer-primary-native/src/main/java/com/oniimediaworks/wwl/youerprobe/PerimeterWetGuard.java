@@ -12,7 +12,8 @@ final class PerimeterWetGuard {
  static boolean air(String s){return Set.of("minecraft:air","minecraft:cave_air","minecraft:void_air").contains(s);}
  static boolean ordinaryWater(String s){return s.matches("minecraft:water\\[level=(?:[0-9]|1[0-5])\\]");}
  static boolean wetSurface(String s){return ordinaryWater(s)||s.startsWith("minecraft:kelp")||s.startsWith("minecraft:seagrass")||s.startsWith("minecraft:tall_seagrass")||s.contains("waterlogged=true");}
- static boolean material(String s){return s.equals("minecraft:stone_bricks")||s.equals("minecraft:chiseled_stone_bricks")||s.startsWith("minecraft:stone_brick_stairs[")||s.equals("minecraft:air");}
+ static boolean structural(String s){return s!=null&&(s.equals("minecraft:stone_bricks")||s.equals("minecraft:chiseled_stone_bricks")||s.startsWith("minecraft:stone_brick_stairs["));}
+ static boolean material(String s){return structural(s)||s.equals("minecraft:air");}
  static void validate(Column c,Map<Integer,String> writes,IntFunction<String> nativeState,Predicate<String> solid){
   need(c.bed>=-63&&c.water>c.bed&&c.water<=200&&c.water-c.bed<=64,"invalid wet column vertical bounds");
   need(!writes.isEmpty(),"empty wet wall column");
@@ -36,9 +37,9 @@ final class PerimeterWetGuard {
   for(int y=lowest;y<=highest;y++){
    String state=writes.get(y);
    if(state==null||air(state))gap=true;
-   else{need(!gap&&solid.test(state),"wet wall support gap or non-solid material");}
+   else{need(!gap&&structural(state),"wet wall support gap or nonstructural material");}
   }
-  need(highest>c.water&&writes.containsKey(c.pier?c.water+1:lowest)&&solid.test(writes.get(c.pier?c.water+1:lowest)),"wet wall does not reach above water");
+  need(highest>c.water&&writes.containsKey(c.pier?c.water+1:lowest)&&structural(writes.get(c.pier?c.water+1:lowest)),"wet wall does not reach above water");
   for(var e:writes.entrySet()){
    int y=e.getKey();String next=e.getValue();
    need(material(next),"unsupported wet wall material");
