@@ -1,6 +1,8 @@
 name: WWL perimeter and protection contract
 on:
   workflow_dispatch:
+  push:
+    branches: [feature/wwl-runtime-perimeter]
 jobs:
   pure-contracts:
     runs-on: ubuntu-latest
