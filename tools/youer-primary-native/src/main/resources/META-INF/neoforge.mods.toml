@@ -1,0 +1,22 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+[[mods]]
+modId="wwl_youer_primary_probe"
+version="0.0.1-scratch"
+displayName="WWL Youer Primary Native Hosted Probe"
+description="Disposable phase probe, never install on production."
+[[mixins]]
+config="wwl.youer.primary.mixins.json"
+[[dependencies.wwl_youer_primary_probe]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.268]"
+ordering="NONE"
+side="SERVER"
+[[dependencies.wwl_youer_primary_probe]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="NONE"
+side="SERVER"
