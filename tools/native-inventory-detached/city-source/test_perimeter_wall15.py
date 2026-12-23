@@ -2,7 +2,7 @@
 """Pure reusable wall geometry tests; no loader/native builds."""
 import unittest
 from perimeter_wall15 import envelope,contour,cyclic_grade,bounds_for,contains_occupied,repair_grade_cycle,retaining_solution
-from wall_emit15 import pairpath
+from wall_emit15 import pairpath,gate_grade_options
 class Wall(unittest.TestCase):
  def test_closed_nonrectangular_seeded_sites(self):
   for dx,dz in ((0,0),(-234,55),(319,-902)):
@@ -55,4 +55,10 @@ class Wall(unittest.TestCase):
   self.assertEqual(ext,{low:2});self.assertIsNotNone(h)
   self.assertEqual(exact[low][1],69)
   self.assertTrue(all(abs(a-b)<=1 for a,b in zip(h,h[1:]+h[:1])))
+ def test_local_paired_gate_grade(self):
+  G={(x,z):70+(x%2) for x in range(2) for z in range(7)}
+  self.assertEqual(gate_grade_options(set(G),G,[75]*10)[0],70)
+  self.assertEqual(gate_grade_options(set(G),G,[71]*10),[])
+  G[0,0]=75
+  self.assertEqual(gate_grade_options(set(G),G,[80]*10),[])
 if __name__=='__main__':unittest.main()

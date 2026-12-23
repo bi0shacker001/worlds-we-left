@@ -89,6 +89,8 @@ def reserve(profile,layout,grade,bridges,authority,out):
         if min(a for a,b in mask)*16-1<x or max(a for a,b in mask)*16+16>X or min(b for a,b in mask)*16-1<z or max(b for a,b in mask)*16+16>Z:
             raise ValueError('native survey does not cover actual Cycle proposal boundary; scout wider')
     F={(x,z):y for x,z,y in F0['columns']}
+    for x,z,y in W.get('gate_grade_overrides',[]):
+        F[x,z]=y
     B=json.loads(P.read_text());biomes={}
     for k,c in B['chunks'].items():
         cx,cz=map(int,k.split(','))
