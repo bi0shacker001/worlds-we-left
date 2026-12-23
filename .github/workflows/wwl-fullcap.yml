@@ -1,0 +1,25 @@
+name: WWL exact Paper FULL simulation admission cap
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/native-fullcap]
+permissions:
+  contents: read
+jobs:
+  cap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      WWL_DESIGNATED_BUILD: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Exact ASM and native cap source compile
+        run: bash tools/paper133-full-cap/ci-entry.sh
+      - name: Actual FULL hold and native simulation recompute
+        run: python3 tools/paper133-full-cap/run-ci.py
