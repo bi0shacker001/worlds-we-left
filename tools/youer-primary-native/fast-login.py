@@ -40,7 +40,7 @@ def visit(name,mod,repeat=False):
    plan=json.loads((r/name/'wwl-generated-city.json').read_text());assert plan['stage']=='coarse-reserved' and plan['origin_anchored'] and plan['spawn'][::2]==[0,0] and plan['program_counts']['home']>=50
    targets={tuple(map(int,k.split(','))) for k in plan['chunks']};assert seen('WWL FAST ORIGIN 16 exact plaza slices ready')
    far=max(targets,key=lambda k:abs(k[0])+abs(k[1]));f=r/name/'region'/f'r.{far[0]//32}.{far[1]//32}.mca'
-   if f.exists():
+   if not repeat and f.exists():
     with f.open('rb') as stream:stream.seek((far[0]%32+32*(far[1]%32))*4);assert stream.read(4) in (b'',bytes(4)),far
   for rule in ('randomTickSpeed 0','doWeatherCycle false','doDaylightCycle false','doMobSpawning false'):cmd('gamerule '+rule)
   bot=subprocess.Popen(['node','bot.cjs'],cwd=client,env=dict(os.environ,WWL_BOT_SECONDS='240'),stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1);threading.Thread(target=readbot,args=(bot,),daemon=True).start()
