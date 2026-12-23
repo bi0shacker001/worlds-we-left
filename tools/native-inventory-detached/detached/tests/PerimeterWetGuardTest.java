@@ -12,6 +12,7 @@ public final class PerimeterWetGuardTest{
   p.put(68,"minecraft:air");p.put(69,"minecraft:air");
   PerimeterWetGuard.validate(pier,p,N,SOLID);
   PerimeterWetGuard.validate(deck,Map.of(67,"minecraft:stone_bricks",68,"minecraft:air"),N,SOLID);
+  PerimeterWetGuard.validate(deck,Map.of(67,"minecraft:stone_brick_stairs[facing=east,half=bottom,shape=straight,waterlogged=false]",68,"minecraft:air"),N,s->SOLID.test(s)&&!s.contains("_stairs"));
   refuse(()->PerimeterWetGuard.validate(deck,p,N,SOLID));
   PerimeterWetGuard.validate(pier,p,y->y==62?"minecraft:water[level=1]":N.apply(y),SOLID);
   PerimeterWetGuard.validate(deck,Map.of(67,"minecraft:stone_bricks",68,"minecraft:air"),y->y==59?"minecraft:cave_air":N.apply(y),SOLID);
