@@ -108,8 +108,7 @@ final class NativeCityPlan {
   for(int section=0;section<24;section++)for(int p:old.postprocess().get(section))marks.add(section*4096+(p&15)+16*((p>>>8)&15)+256*((p>>>4)&15));
   for(int z=0;z<16;z++)for(int x=0;x<16;x++){
    int grade=slice.grade[x+16*z];if(grade==Integer.MIN_VALUE)continue;
-   var column=source.sample(k.x*16+x,k.z*16+z).orElseThrow(()->new IllegalArgumentException("unknown terrain substrate"));
-   int ground=column.groundY();
+   int ground=VirtualTerrainSource.groundY(e,x,z).orElseThrow(()->new IllegalArgumentException("unknown terrain substrate"));
    need(Math.abs(grade-ground)<=maxCutFill,"grade exceeds explicit city cut/fill bound at "+k+" "+x+","+z+" actual="+ground+" planned="+grade);
    int sy=Math.min(grade,ground)-1,base=sy;
    int bottom=Math.max(-64,sy-32);

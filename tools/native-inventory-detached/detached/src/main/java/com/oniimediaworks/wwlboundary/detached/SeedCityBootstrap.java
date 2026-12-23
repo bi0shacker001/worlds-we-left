@@ -117,7 +117,7 @@ final class SeedCityBootstrap {
    }catch(RuntimeException ex){plugin.getLogger().warning("WWL seed sparse scout unavailable; using original exact candidate order: "+ex.getMessage());}
   }
   List<String> refusals=new ArrayList<>();
-  boolean preliminary=c.getBoolean("city.preliminary-surface-survey",true);
+  boolean preliminary=c.getBoolean("city.preliminary-surface-survey",false);
   record Survey(int minX,int maxX,int minZ,int maxZ){}
   long totalStart=System.nanoTime();
   for(int i=0;i<candidates.size();i++){

@@ -6,8 +6,7 @@ assert os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('WWL_DESIGNAT
 out=pathlib.Path(os.environ['WWL_NATIVE_OUTPUT']).resolve();assert out.is_relative_to(pathlib.Path(os.environ['RUNNER_TEMP']).resolve())
 runtime=out/'runtime';seed=int(os.environ['WWL_SEED'])
 assert seed in (42,123,8675309)
-targets=set();doc={};side='east';smoke=os.environ.get('WWL_SEED_SMOKE')=='1'
-started=time.monotonic();startup_elapsed=None
+targets=set();doc={};side='east';started=time.monotonic();startup_elapsed=None
 world='wwl-city-engine-player-scratch';assert not (runtime/world).exists() and not (runtime/'plugins').exists()
 base=runtime/'plugins'/'WWLNativeCityEngine';base.mkdir(parents=True)
 shutil.copyfile(out/'probe.jar',runtime/'plugins/WWLNativeCityEngine.jar')
@@ -30,14 +29,14 @@ def durable(x,z):
 def reader():
  for line in proc.stdout:
   lines.append(line)
-  m=re.search(r'WWL ENGINE COMMITTED (-?\d+),(-?\d+) scope=([0-9a-f]{64}) protected=([0-9a-f]{64}) actual=([0-9a-f]{64}) nativeMarks=(\d+) nativeFluidChanges=(\d+) nativeFluidTicks=(\d+)',line)
+  m=re.search(r'WWL ENGINE COMMITTED (-?\d+),(-?\d+) scope=([0-9a-f]{64}) protected=([0-9a-f]{64}) actual=([0-9a-f]{64}) nativeMarks=(\d+) nativeFluidChanges=(\d+) nativeFluidTicks=(\d+) nativeGravityTicks=(\d+) nativeGravityFalling=(\d+)',line)
   if m:
-   x,z,scope,prot,actual,marks,changes,ticks=m.groups();commits[int(x),int(z)]={'scope':scope,'protected':prot,'actual':actual,'marks':int(marks),'changes':int(changes),'ticks':int(ticks)}
+   x,z,scope,prot,actual,marks,changes,ticks,gravity,falling=m.groups();commits[int(x),int(z)]={'scope':scope,'protected':prot,'actual':actual,'marks':int(marks),'changes':int(changes),'ticks':int(ticks),'gravity':int(gravity),'falling':int(falling)}
    if len(commits)%32==0:print('ENGINE commits',len(commits),'/',len(targets),flush=True)
   t=re.search(r'WWL ENGINE TICK RELEASE (-?\d+),(-?\d+)',line)
   if t:ticked.add((int(t.group(1)),int(t.group(2))))
   if 'Thread dump' in line or 'ERROR' in line and 'WWL' not in line and not 'Exception' in line and 'has not responded' not in line:continue
-  if any(s in line for s in ('WWL ENGINE RESUMED','Caused by','WWL seed','WWL DIRECT PROFILE','WWL PRECARVER PROFILE','WWL PARALLEL PRECARVER','WWL SPARSE SCOUT','WWLNativeCityEngine] Enabling','WWLNativeCityEngine] Disabling','WWL ENGINE lazy','WWL ENGINE FAILED','WWL ENGINE native intent FAILED','WWL ENGINE publication failed','WWL ENGINE startup failed','Done (','ERROR','Exception','Stopping server')):print(line.rstrip(),flush=True)
+  if any(s in line for s in ('WWL ENGINE RESUMED','Caused by','WWL seed','WWL DIRECT PROFILE','WWL GROUND PROJECTION','WWL PARALLEL PRECARVER','WWLNativeCityEngine] Enabling','WWLNativeCityEngine] Disabling','WWL ENGINE lazy','WWL ENGINE FAILED','WWL ENGINE native intent FAILED','WWL ENGINE publication failed','WWL ENGINE startup failed','Done (','ERROR','Exception','Stopping server')):print(line.rstrip(),flush=True)
 def bot_reader(p):
  for line in p.stdout:
   botlogs.append(line)
@@ -146,16 +145,8 @@ try:
    assert absent(*distant) and not (journal/f'c.{distant[0]}.{distant[1]}.wwlj').exists() and distant not in received,('distant target unexpectedly touched',distant,a,home)
    print('Distant city target physically absent/unclaimed after first actual view',distant,flush=True)
    if side=='west':restart_session()
-   if smoke:break
  if side=='east':restart_session()
- if smoke:
-  # All ordinary packets need durable receipts, but packets outside
-  # simulation radius / old view are NOT required to start ticking.
-  assert home in ticked and want.issubset(ticked)
-  assert received and set(received)<=targets and set(received)<=set(commits)
-  assert all(received[k]==commits[k]['scope'] for k in received)
- else:
-  assert set(received)==targets and ticked==targets and set(commits)==targets and all(received[k]==commits[k]['scope'] for k in targets)
+ assert set(received)==targets and ticked==targets and set(commits)==targets and all(received[k]==commits[k]['scope'] for k in targets)
 finally:
  if bot is not None and bot.poll() is None:bot.terminate();bot.wait(timeout=20)
  if proc.poll() is None:
@@ -167,8 +158,8 @@ from cold_city_player import verify
 proof=verify(runtime/world,base/'planned-protection',commits,seed)
 artifact=out/'city-player-artifact';artifact.mkdir()
 audit={'world_seed':seed,'world_generated_plan_sha256':hashlib.sha256(plan.read_bytes()).hexdigest(),
- 'planned_city_chunks':len(targets),'actual_normal_view_chunks':len(received),'native_tick_release_chunks':len(ticked),'cold_committed_chunks':len(commits),'first_startup_wall_seconds':round(startup_elapsed,2),'qualification':'actual-seed-first-join-restart-smoke' if smoke else 'actual-seed-complete-city-traversal','cold_protected_digest':proof,
- 'spawn':doc['spawn'],'scope':'seed-based startup, no external plan or acceptance file; ordinary native player demand, restart and protected cold state; smoke does not certify every planned city chunk'}
+ 'actual_normal_view_all_chunks':len(targets),'native_tick_release_all_chunks':len(ticked),'first_startup_wall_seconds':round(startup_elapsed,2),'cold_protected_digest':proof,'native_gravity_ticks':sum(v['gravity'] for v in commits.values()),'native_gravity_falling':sum(v['falling'] for v in commits.values()),
+ 'spawn':doc['spawn'],'scope':'seed-based startup, no external plan or acceptance file; ordinary native player demand, restart and protected cold state'}
 (artifact/'seed-player-audit.json').write_text(json.dumps(audit,sort_keys=True)+'\n')
 for f in ('admission-agent.jar','admission-bridge.jar','fullcap-agent.jar','fullcap-bridge.jar'):shutil.copyfile(runtime/f,artifact/f)
 shutil.copyfile(out/'probe.jar',artifact/'WWLNativeCityEngine.jar')

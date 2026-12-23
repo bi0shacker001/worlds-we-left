@@ -102,20 +102,32 @@ public final class VirtualTerrainSource implements AnalyticalTerrainSampler.Sour
   if(!state.startsWith("minecraft:"))throw new IllegalArgumentException("nonvanilla state");
   int i=state.indexOf('[');return state.substring(10,i<0?state.length():i);
  }
+ /** Ground-only projection of qualified immutable native evidence. No full
+  * column RLE, biome map, cache lookup or new native generation. */
+ public static OptionalInt groundY(ChunkEvidence evidence,int lx,int lz){
+  Objects.requireNonNull(evidence,"native chunk evidence");
+  if(lx<0||lx>=16||lz<0||lz>=16)throw new IllegalArgumentException("local column bounds");
+  return groundY(evidence.snapshot(),lx,lz);
+ }
+ private static OptionalInt groundY(DetachedTerrain.Snapshot s,int lx,int lz){
+  // Same top-down qualification as the original complete sample. Unknown
+  // top state is NOT skipped: this column cannot nominate a ground.
+  for(int y=MAX_Y;y>=MIN_Y;y--){
+   String b=base(block(s,lx,y,lz));
+   if(NON_GROUND.contains(b))continue;
+   if(GEOLOGY.contains(b))return OptionalInt.of(y);
+   return OptionalInt.empty();
+  }
+  return OptionalInt.empty();
+ }
  public synchronized Optional<Column> sample(int x,int z){
   int cx=Math.floorDiv(x,16),cz=Math.floorDiv(z,16);
   if(cx<minChunkX||cx>maxChunkX||cz<minChunkZ||cz>maxChunkZ)return Optional.empty();
   ChunkEvidence evidence=chunk(cx,cz);var s=evidence.snapshot();
-  int lx=Math.floorMod(x,16),lz=Math.floorMod(z,16),ground=Integer.MIN_VALUE;
-  // Find first qualified top substrate, not fluid, snow layer or powder snow.
-  // Unknown top state is not skipped: this column cannot nominate a ground.
-  for(int y=MAX_Y;y>=MIN_Y;y--){
-   String b=base(block(s,lx,y,lz));
-   if(NON_GROUND.contains(b))continue;
-   if(GEOLOGY.contains(b)){ground=y;break;}
-   return Optional.empty();
-  }
-  if(ground==Integer.MIN_VALUE)return Optional.empty();
+  int lx=Math.floorMod(x,16),lz=Math.floorMod(z,16);
+  var qualifiedGround=groundY(evidence,lx,lz);
+  if(qualifiedGround.isEmpty())return Optional.empty();
+  int ground=qualifiedGround.getAsInt();
   ArrayList<Run> runs=new ArrayList<>();String previous=block(s,lx,MIN_Y,lz);int start=MIN_Y;
   for(int y=MIN_Y+1;y<=MAX_Y;y++){
    String now=block(s,lx,y,lz);

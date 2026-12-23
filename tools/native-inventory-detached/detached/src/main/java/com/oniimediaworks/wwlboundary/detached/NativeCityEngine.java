@@ -166,11 +166,10 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
    source=new VirtualTerrainSource(new DetachedTerrain((NoiseBasedChunkGenerator)generator,level.registryAccess(),w.getSeed(),settings.generateStructures(),settings.generateBonusChest(),level.paperConfig().environment.generateFlatBedrock,registry==null?"063653af24cad54635f980cd3c3584626d7d0d41728363dd33f6a4683a41915d":registry),4,-1024,-1024,1024,1024);
    if(!resume&&Boolean.getBoolean("wwl.ci.profile-parity")&&"true".equals(System.getenv("GITHUB_ACTIONS"))){
     NativeSeedProfileParity.run(source,NativeSeedProfileParity.publicTargets(),getLogger()::info);
-    NativeSeedProfileParity.runPreCarvers(source,NativeSeedProfileParity.publicTargets(),getLogger()::info);
+    GroundProjectionParity.run(source,List.of(new int[]{-21,22},new int[]{37,-29}),getLogger()::info);
     Path parity=Files.createTempDirectory("wwl-profile-parity-");
     NativeSeedProfileParity.parallelParity(source,parity.resolve("a"),-336,-305,352,383,getLogger()::info);
     NativeSeedProfileParity.parallelParity(source,parity.resolve("b"),592,623,-464,-433,getLogger()::info);
-    NativeSeedProfileParity.scoutRepeat(source,-1024,1023,-1024,1023,getLogger()::info);
    }
    if(plan==null){
     var generated=SeedCityBootstrap.prepare(this,w,source,resume);
@@ -252,7 +251,9 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
     var chunk=level.getChunkSource().moonrise$getFullChunkIfLoaded(k.x(),k.z());
     if(chunk==null||!chunk.moonrise$isPostProcessingDone())continue;
     budget--;var pin=pins.get(k);var e=Objects.requireNonNull(witnesses.get(k));
-    need(chunk.getBlockEntitiesPos().isEmpty()&&chunk.getBlockTicks().count()==0&&Arrays.stream(chunk.getPostProcessing()).allMatch(m->m==null||m.isEmpty())&&chunk.getUpgradeData().isEmpty(),"unqualified FULL metadata");
+    if(!(chunk.getBlockEntitiesPos().isEmpty()&&Arrays.stream(chunk.getPostProcessing()).allMatch(m->m==null||m.isEmpty())&&chunk.getUpgradeData().isEmpty()))
+     throw new IllegalStateException("unqualified FULL metadata "+metadata(k,chunk,e));
+    var gravity=verifyNativeGravityTicks(k,chunk,e);
     String actual=DirectVirtualEmission.fullDigest(chunk),receipt=NativeCityPlan.protectedDigest(k.x(),k.z(),e);int changed=0,fluidTicks=0;
     if(pin.marks==0){if(chunk.getFluidTicks().count()!=0||!actual.equals(pin.blocks)){
       changed=verifyNativeEffects(k,chunk,e);fluidTicks=verifyFluidTicks(k,chunk);
@@ -263,7 +264,7 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
     else {need(wetSeen.contains(k)||restoredPrepared.contains(k)&&Files.isRegularFile(intentReceipt(k))&&Files.readString(intentReceipt(k)).equals(pin.source),"original native marks were not qualified before postprocess");changed=verifyNativeEffects(k,chunk,e);fluidTicks=verifyFluidTicks(k,chunk);receipt=NativeCityPlan.protectedDigest(k.x(),k.z(),e);}
     var r=ledger.commit(reservations.get(k),ChunkPublicationLedger.Observation.full(receipt));need(r.state()==ChunkPublicationLedger.State.COMMITTED,"durable commit refused");
     committed.add(k);FullCapBridge.refreshAfterReceipt(level,k.x(),k.z());sendReady.add(k);requested.remove(k);awaitTick.add(k);witnesses.remove(k);
-    getLogger().info("WWL ENGINE COMMITTED "+k.x()+","+k.z()+" scope="+receipt+" protected="+NativeCityPlan.protectedDigest(k.x(),k.z(),e)+" actual="+actual+" nativeMarks="+pin.marks+" nativeFluidChanges="+changed+" nativeFluidTicks="+fluidTicks);
+    getLogger().info("WWL ENGINE COMMITTED "+k.x()+","+k.z()+" scope="+receipt+" protected="+NativeCityPlan.protectedDigest(k.x(),k.z(),e)+" actual="+actual+" nativeMarks="+pin.marks+" nativeFluidChanges="+changed+" nativeFluidTicks="+fluidTicks+" nativeGravityTicks="+gravity.ticks()+" nativeGravityFalling="+gravity.falling());
    }catch(Exception|LinkageError ex){failed.add(k);getLogger().log(java.util.logging.Level.SEVERE,"WWL ENGINE publication failed closed "+k,ex);}
   }
  }
@@ -288,6 +289,103 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
    wetSeen.add(k);getLogger().info("WWL ENGINE NATIVE INTENTS "+x+","+z+" exact original marks="+pin.marks);
    return true;
   }catch(RuntimeException|LinkageError ex){failed.add(k);getLogger().log(java.util.logging.Level.SEVERE,"WWL ENGINE native intent FAILED "+k,ex);return false;}
+ }
+ static String metadata(NativeCityPlan.Key k,LevelChunk chunk,NativeCityPlan.Entry e){
+  var b=new StringBuilder("blockEntities=").append(chunk.getBlockEntitiesPos().size());
+  for(var p:chunk.getBlockEntitiesPos().stream().limit(16).toList())b.append(" BE ").append(p).append(" ").append(DetachedTerrain.name(chunk.getBlockState(p)));
+  b.append(" blockTicks=").append(chunk.getBlockTicks().count());
+  if(chunk.getBlockTicks() instanceof net.minecraft.world.ticks.LevelChunkTicks<?> ticks){
+   for(var t:ticks.getAll().limit(16).toList()){
+    var p=t.pos();int ix=NativeCityPlan.idx(p.getX()&15,p.getY(),p.getZ()&15);
+    b.append(" ACTIVE ").append(t.type()).append(" ").append(p).append(" protected=").append(e.protectedCells().get(ix)).append(" actual=").append(DetachedTerrain.name(chunk.getBlockState(p)));
+   }
+   try{
+    var pending=PENDING.get(ticks);
+    if(pending instanceof List<?> list)for(var item:list.stream().limit(16).toList())if(item instanceof net.minecraft.world.ticks.SavedTick<?> t){
+     var p=t.pos();int ix=NativeCityPlan.idx(p.getX()&15,p.getY(),p.getZ()&15);
+     b.append(" PENDING ").append(t.type()).append(" ").append(p).append(" protected=").append(e.protectedCells().get(ix)).append(" actual=").append(DetachedTerrain.name(chunk.getBlockState(p)));
+    }
+   }catch(Exception ex){b.append(" pending-inspection-refused=").append(ex.getClass().getSimpleName());}
+  }
+  int post=0;
+  for(var section:chunk.getPostProcessing())if(section!=null)post+=section.size();
+  b.append(" postprocess=").append(post).append(" upgradeEmpty=").append(chunk.getUpgradeData().isEmpty());
+  return b.toString();
+ }
+ record GravityProof(int ticks,int falling){}
+ static boolean gravityState(String state){
+  return Set.of("minecraft:sand","minecraft:red_sand","minecraft:gravel").contains(state);
+ }
+ static boolean freeForGravity(net.minecraft.world.level.block.state.BlockState state){
+  return net.minecraft.world.level.block.FallingBlock.isFree(state);
+ }
+ boolean plannedProtection(NativeCityPlan.Key own,NativeCityPlan.Entry entry,int x,int y,int z,Map<NativeCityPlan.Key,NativeCityPlan.Entry> nearby){
+  var target=new NativeCityPlan.Key(x>>4,z>>4);
+  if(!managed(target.x(),target.z()))return false;
+  var e=target.equals(own)?entry:nearby.computeIfAbsent(target,key->plan.resolve(source,key));
+  return e.protectedCells().get(NativeCityPlan.idx(x&15,y,z&15));
+ }
+ boolean verifyGravityTick(NativeCityPlan.Key k,LevelChunk chunk,NativeCityPlan.Entry e,Object type,net.minecraft.core.BlockPos p,Map<NativeCityPlan.Key,NativeCityPlan.Entry> nearby){
+  need(type instanceof net.minecraft.world.level.block.Block block&&gravityState(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(block).toString()),"unqualified native block tick type "+type+" at "+p);
+  int x=p.getX(),z=p.getZ(),y=p.getY();
+  need((x>>4)==k.x()&&(z>>4)==k.z()&&y>=-63&&y<320,"native gravity tick outside source chunk "+p);
+  int lx=x&15,lz=z&15;
+  String expected=e.output().blocks().get(NativeCityPlan.idx(lx,y,lz)),actual=DetachedTerrain.name(chunk.getBlockState(p));
+  need(gravityState(expected)&&expected.equals(actual)&&chunk.getBlockState(p).getBlock()==type&&!e.protectedCells().get(NativeCityPlan.idx(lx,y,lz)),"gravity tick is not exact unchanged native substrate "+p+" "+expected+" -> "+actual);
+  // A contiguous stack of native gravity blocks may react when the lowest
+  // block loses support. Check both the support chain and the whole possible
+  // vertically falling corridor before delivering the chunk. Do not drop ticks.
+  int top=y;
+  while(top<319&&gravityState(DetachedTerrain.name(chunk.getBlockState(x,top+1,z)))){
+   top++;
+   int idx=NativeCityPlan.idx(lx,top,lz);
+   need(!e.protectedCells().get(idx)&&e.output().blocks().get(idx).equals(DetachedTerrain.name(chunk.getBlockState(x,top,z))),"gravity cascade could touch authored or changed block "+x+","+top+","+z);
+  }
+  int base=y-1;boolean falling=false;
+  for(;base>=-64;base--){
+   int idx=NativeCityPlan.idx(lx,base,lz);var state=chunk.getBlockState(x,base,z);String now=DetachedTerrain.name(state),prior=e.output().blocks().get(idx);
+   need(!e.protectedCells().get(idx),"native gravity path touches authored support "+x+","+base+","+z);
+   if(gravityState(now)){
+    need(now.equals(prior),"native gravity support chain changed "+x+","+base+","+z);
+    continue;
+   }
+   if(freeForGravity(state)){
+    // Native fluid intents may already have changed ordinary air/water/lava
+    // here; the existing native-effects witness separately qualifies that.
+    need(now.equals(prior)||ordinaryFluidState(now)&&ordinaryFluidState(prior),"native gravity path has unqualified change "+x+","+base+","+z);
+    falling=true;continue;
+   }
+   need(now.equals(prior)&&NativeCityPlan.solid(now)&&!NativeCityPlan.fluid(now)&&!Bukkit.createBlockData(now).getMaterial().hasGravity(),"native gravity landing support unknown "+x+","+base+","+z+" "+prior+" -> "+now);
+   break;
+  }
+  need(base>=-64,"native gravity path has no qualified solid landing");
+  if(falling){
+   // Vanilla FallingBlock spawns at cell center with zero horizontal
+   // velocity. It applies vertical gravity, so the corridor is this column.
+   // Protect a one-cell collision margin, including adjacent city slices,
+   // and reject authored blocks anywhere above/below in this support column.
+   for(int yy=-64;yy<320;yy++)need(!plannedProtection(k,e,x,yy,z,nearby),"falling native column under authored support "+x+","+yy+","+z);
+   for(int yy=base;yy<=top;yy++)for(int dz=-1;dz<=1;dz++)for(int dx=-1;dx<=1;dx++)
+    need(!plannedProtection(k,e,x+dx,yy,z+dz,nearby),"falling native path intersects authored collision margin "+(x+dx)+","+yy+","+(z+dz));
+  }
+  return falling;
+ }
+ GravityProof verifyNativeGravityTicks(NativeCityPlan.Key k,LevelChunk chunk,NativeCityPlan.Entry e){
+  if(chunk.getBlockTicks().count()==0)return new GravityProof(0,0);
+  need(chunk.getBlockTicks() instanceof net.minecraft.world.ticks.LevelChunkTicks<?>,"native gravity queue class");
+  var ticks=(net.minecraft.world.ticks.LevelChunkTicks<?>)chunk.getBlockTicks();
+  var active=ticks.getAll().toList();int falling=0,count=0;
+  var nearby=new HashMap<NativeCityPlan.Key,NativeCityPlan.Entry>();
+  for(var tick:active){if(verifyGravityTick(k,chunk,e,tick.type(),tick.pos(),nearby))falling++;count++;}
+  try{
+   Object pending=PENDING.get(ticks);List<?> stored=pending==null?List.of():(List<?>)pending;
+   for(Object value:stored){need(value instanceof net.minecraft.world.ticks.SavedTick<?>,"native gravity SavedTick required");
+    var tick=(net.minecraft.world.ticks.SavedTick<?>)value;
+    if(verifyGravityTick(k,chunk,e,tick.type(),tick.pos(),nearby))falling++;count++;
+   }
+   need(count==ticks.count(),"unaccounted native gravity ticks "+k);
+   return new GravityProof(count,falling);
+  }catch(IllegalAccessException ex){throw new IllegalStateException(ex);}
  }
  static boolean ordinaryFluidState(String s){return NativeCityPlan.air(s)||s.startsWith("minecraft:water[")||s.startsWith("minecraft:lava[");}
  static int verifyNativeEffects(NativeCityPlan.Key k,LevelChunk chunk,NativeCityPlan.Entry e){
