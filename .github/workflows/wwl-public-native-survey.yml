@@ -1,8 +1,8 @@
-name: WWL public-seed actual native donor surveys
+name: WWL selected analytical-scout public full native survey
 on:
   workflow_dispatch:
   push:
-    branches: [ci/public-native-survey]
+    branches: [ci/scout-selected-native-survey]
 permissions:
   contents: read
 jobs:
@@ -12,10 +12,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        seed: [123, -987654321, 20261223]
+        seed: [8675309]
     env:
       WWL_DESIGNATED_BUILD: '1'
       WWL_PUBLIC_SEED: ${{ matrix.seed }}
+      WWL_SURVEY_BOUNDS: '-3008,-1985,2368,3135'
+      WWL_SURVEY_CITY: '-2863,-2114,2510,3009'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,10 +33,11 @@ jobs:
       - name: Upload only public numerical survey and provenance
         uses: actions/upload-artifact@v4
         with:
-          name: WWL-public-native-${{ matrix.seed }}
+          name: WWL-scout-selected-native-${{ matrix.seed }}
           retention-days: 14
           if-no-files-found: error
           path: |
             ${{ env.WWL_SURVEY_OUTPUT }}/artifact/native-profile.json.gz
             ${{ env.WWL_SURVEY_OUTPUT }}/artifact/PROVENANCE.json
+            ${{ env.WWL_SURVEY_OUTPUT }}/artifact/top-block-map.json.gz
             ${{ env.WWL_SURVEY_OUTPUT }}/artifact/SHA256SUMS
