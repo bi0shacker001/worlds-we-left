@@ -15,13 +15,14 @@ import java.nio.charset.StandardCharsets;
 final class NativeCityPlan {
  record Key(int x,int z){}
  record Op(int x0,int y0,int z0,int x1,int y1,int z1,String state){}
- record Slice(int[] grade,List<Op> structure,List<Op> ecology,List<Op> bridge){}
+ record Slice(int[] grade,List<Op> structure,List<Op> ecology,List<Op> bridge,List<Op> perimeter,List<Op> wetWall,Map<Integer,PerimeterWetGuard.Column> wetColumns){}
  record Support(int x,int z,int bottom,int top,boolean anchored){}
  record Entry(DetachedTerrain.Snapshot terrain,DetachedTerrain.Snapshot structure,DetachedTerrain.Snapshot output,String pin,List<Support> support,BitSet protectedCells){}
  final long seed;
  final String digest;
  final Map<Key,Slice> slices;
  final int maxCutFill;
+ final JsonObject cycleAuthorityBinding;
  static String semanticDigest(int x,int z,DetachedTerrain.Snapshot snapshot){
   return digest(x,z,snapshot,null);
  }
@@ -56,7 +57,7 @@ final class NativeCityPlan {
    int x=integer(a.get(0)),y=integer(a.get(1)),z=integer(a.get(2)),xx=integer(a.get(3)),yy=integer(a.get(4)),zz=integer(a.get(5));
    need(x>=0&&xx<=15&&xx>=x&&z>=0&&zz<=15&&zz>=z&&y>=-63&&yy<320&&yy>=y,"invalid local op");
    for(int iz=z;iz<=zz;iz++)for(int ix=x;ix<=xx;ix++){
-    int g=grades[ix+16*iz];need((g!=Integer.MIN_VALUE&&y>=g)||(field.equals("bridge_operations")&&g==Integer.MIN_VALUE&&y>=63&&yy<=68),"op outside owned grade or bridge permit");
+    int g=grades[ix+16*iz];need((g!=Integer.MIN_VALUE&&y>=g)||(field.equals("bridge_operations")&&g==Integer.MIN_VALUE&&y>=63&&yy<=68)||(field.equals("perimeter_wet_operations")&&g==Integer.MIN_VALUE),"op outside owned grade or bridge permit");
    }
    volume+=(long)(xx-x+1)*(yy-y+1)*(zz-z+1);need(volume<=400000,"slice volume bound");
    list.add(new Op(x,y,z,xx,yy,zz,canonical(a.get(6).getAsString())));
@@ -71,12 +72,22 @@ final class NativeCityPlan {
   need(integer(d.get("schema_version"))==1&&d.get("stage").getAsString().equals("terrain-confirmed"),"confirmed public plan required");
   maxCutFill=d.has("max_cut_fill")?integer(d.get("max_cut_fill")):12;need(maxCutFill>=0&&maxCutFill<=32,"explicit bounded cut/fill");
   seed=d.get("world_seed").getAsLong();need(!publicOnly||Set.of(42L,123L,20261223L,8675309L).contains(seed),"public test seed only");
-  var chunks=d.getAsJsonObject("chunks");need(chunks.size()>0&&chunks.size()<=1600,"bounded city");
+  cycleAuthorityBinding=d.has("cycle_authority_binding")?d.getAsJsonObject("cycle_authority_binding"):null;
+  Set<Key> ownership=new HashSet<>();
+  if(cycleAuthorityBinding!=null){
+   need(cycleAuthorityBinding.get("world_seed").getAsLong()==seed&&cycleAuthorityBinding.get("provider").getAsString().equals("wwl-cycle-chunks-v1"),"invalid Cycle ownership binding");
+   for(var rawKey:cycleAuthorityBinding.getAsJsonArray("protected_chunks")){
+    var a=rawKey.getAsJsonArray();need(a.size()==2&&ownership.add(new Key(integer(a.get(0)),integer(a.get(1)))),"duplicate/invalid Cycle owned chunk");
+   }
+   need(!ownership.isEmpty(),"empty Cycle ownership binding");
+  }
+  var chunks=d.getAsJsonObject("chunks");need(chunks.size()>0&&chunks.size()<=(cycleAuthorityBinding==null?1600:2400),"bounded city");
   Map<Key,Slice> result=new LinkedHashMap<>();
   for(var e:chunks.entrySet()){
    String[] xy=e.getKey().split(",",-1);need(xy.length==2,"key");
    Key k=new Key(Integer.parseInt(xy[0]),Integer.parseInt(xy[1]));
    need(Math.abs(k.x)<=1024&&Math.abs(k.z)<=1024&&!result.containsKey(k),"coordinate scope");
+   need(cycleAuthorityBinding==null||ownership.contains(k),"city slice outside Cycle ownership");
    var c=e.getValue().getAsJsonObject();int[] grades=new int[256];Arrays.fill(grades,Integer.MIN_VALUE);
    need(!c.has("block_entities")||c.getAsJsonArray("block_entities").isEmpty(),"typed BE not in surface qualification");
    for(var r:c.getAsJsonArray("grade_columns")){
@@ -86,12 +97,38 @@ final class NativeCityPlan {
     for(int iz=z;iz<=zz;iz++)for(int ix=x;ix<=xx;ix++){int i=ix+16*iz;need(grades[i]==Integer.MIN_VALUE,"duplicate grade");grades[i]=y;}
    }
    var bridge=ops(c,"bridge_operations",grades);
-   need(Arrays.stream(grades).anyMatch(v->v!=Integer.MIN_VALUE)||!bridge.isEmpty(),"empty slice");
-   result.put(k,new Slice(grades,ops(c,"operations",grades),ops(c,"ecology_operations",grades),bridge));
+   var perimeter=ops(c,"perimeter_operations",grades);
+   var wet=ops(c,"perimeter_wet_operations",grades);
+   Map<Integer,PerimeterWetGuard.Column> wetColumns=new HashMap<>();
+   if(c.has("perimeter_wet_columns"))for(var rawColumn:c.getAsJsonArray("perimeter_wet_columns")){
+    var a=rawColumn.getAsJsonArray();need(a.size()==5,"wet column record");
+    int x=integer(a.get(0)),z=integer(a.get(1)),bed=integer(a.get(2)),water=integer(a.get(3));
+    need(x>=0&&x<16&&z>=0&&z<16&&grades[x+16*z]==Integer.MIN_VALUE&&a.get(4).isJsonPrimitive()&&a.get(4).getAsJsonPrimitive().isBoolean(),"invalid wet column");
+    need(wetColumns.putIfAbsent(x+16*z,new PerimeterWetGuard.Column(x,z,bed,water,a.get(4).getAsBoolean()))==null,"duplicate wet column");
+   }
+   need((perimeter.isEmpty()&&wet.isEmpty()&&wetColumns.isEmpty())||cycleAuthorityBinding!=null,"perimeter lacks active authority binding");
+   need(Arrays.stream(grades).anyMatch(v->v!=Integer.MIN_VALUE)||!bridge.isEmpty()||!wet.isEmpty(),"empty slice");
+   result.put(k,new Slice(grades,ops(c,"operations",grades),ops(c,"ecology_operations",grades),bridge,perimeter,wet,Map.copyOf(wetColumns)));
   }
   slices=Map.copyOf(result);
  }
+ void verifyActiveCycle(String actualSnapshot){
+  if(cycleAuthorityBinding==null)return;
+  var active=JsonParser.parseString(actualSnapshot).getAsJsonObject();
+  need(active.has("authority_status")&&active.get("authority_status").getAsString().equals("active-runtime"),"no active Cycle protection");
+  for(var e:cycleAuthorityBinding.entrySet())
+   need(e.getValue().equals(active.get(e.getKey())),"Cycle authority changed: "+e.getKey());
+ }
  static DetachedTerrain.Snapshot blocks(DetachedTerrain.Snapshot s,List<String> b,BitSet mask){return new DetachedTerrain.Snapshot(List.copyOf(b),s.biomes(),s.postprocess(),Arrays.stream(mask.toLongArray()).boxed().toList(),0,0,0,0);}
+ static DetachedTerrain.Snapshot blocks(DetachedTerrain.Snapshot s,List<String> b,BitSet mask,Set<Integer> removed){
+  if(removed.isEmpty())return blocks(s,b,mask);
+  List<List<Integer>> filtered=new ArrayList<>();
+  for(int section=0;section<24;section++){
+   final int n=section;
+   filtered.add(s.postprocess().get(section).stream().filter(p->!removed.contains(n*4096+(p&15)+16*((p>>>8)&15)+256*((p>>>4)&15))).toList());
+  }
+  return new DetachedTerrain.Snapshot(List.copyOf(b),s.biomes(),List.copyOf(filtered),Arrays.stream(mask.toLongArray()).boxed().toList(),0,0,0,0);
+ }
  static boolean carver(DetachedTerrain.Snapshot s,int i){return i/64<s.airCarvingMask().size()&&(s.airCarvingMask().get(i/64)&(1L<<(i%64)))!=0;}
  static void edit(List<String> b,DetachedTerrain.Snapshot s,Set<Integer> marks,BitSet mask,int i,String next,boolean terrain){
   if(b.get(i).equals(next))return;
@@ -143,9 +180,33 @@ final class NativeCityPlan {
    }
    apply(op,list,old,marks,mask);
   }
-  var structure=blocks(old,list,mask);
+  for(var op:slice.perimeter)apply(op,list,old,marks,mask);
+  // Mixed wet perimeter has separate narrow authorization; every written
+  // column validates its exact native bed, source-water and upper air first.
+  Map<Integer,Map<Integer,String>> writes=new HashMap<>();
+  for(var op:slice.wetWall)for(int z=op.z0;z<=op.z1;z++)for(int x=op.x0;x<=op.x1;x++){
+   int col=x+16*z;need(slice.wetColumns.containsKey(col),"wet write without explicit column");
+   var m=writes.computeIfAbsent(col,k0->new HashMap<>());
+   for(int y=op.y0;y<=op.y1;y++)need(m.putIfAbsent(y,op.state)==null,"duplicate wet wall voxel");
+  }
+  need(writes.keySet().equals(slice.wetColumns.keySet()),"wet column permit not exactly used");
+  Set<Integer> removedWaterMarks=new HashSet<>();
+  for(var w:writes.entrySet()){
+   var c=slice.wetColumns.get(w.getKey());
+   PerimeterWetGuard.validate(c,w.getValue(),y->old.blocks().get(idx(c.x(),y,c.z())),NativeCityPlan::solid);
+   for(var v:w.getValue().entrySet()){
+    int y=v.getKey(),i=idx(c.x(),y,c.z());String prior=old.blocks().get(i);
+    need(list.get(i).equals(prior),"wet wall overlaps earlier layer");
+    if(y<=c.water()){
+     need(c.pier()&&prior.equals("minecraft:water[level=0]"),"native fluid replacement not authorized");
+     if(marks.remove(i))removedWaterMarks.add(i);
+     list.set(i,v.getValue());mask.clear(i);
+    }else edit(list,old,marks,mask,i,v.getValue(),false);
+   }
+  }
+  var structure=blocks(old,list,mask,removedWaterMarks);
   for(var op:slice.ecology)apply(op,list,old,marks,mask);
-  var finalSlice=blocks(old,list,mask);
+  var finalSlice=blocks(old,list,mask,removedWaterMarks);
   String pin=RegistryFingerprint.sha((digest+":"+e.digest()+":"+k).getBytes(StandardCharsets.UTF_8));
   BitSet protectedCells=new BitSet(98304);
   for(int i=0;i<list.size();i++)if(!old.blocks().get(i).equals(list.get(i)))protectedCells.set(i);
@@ -154,7 +215,7 @@ final class NativeCityPlan {
   // Protect the new ground and every authored voxel. Only previously open,
   // unoccupied air over that slope is native drainage, never walking space.
   BitSet occupied=new BitSet(256);
-  for(var ops:List.of(slice.structure,slice.ecology,slice.bridge))for(var op:ops)
+  for(var ops:List.of(slice.structure,slice.ecology,slice.bridge,slice.perimeter,slice.wetWall))for(var op:ops)
    for(int z=op.z0;z<=op.z1;z++)for(int x=op.x0;x<=op.x1;x++)occupied.set(x+z*16);
   for(var c:supports){
    int x=Math.floorMod(c.x,16),z=Math.floorMod(c.z,16);
@@ -164,7 +225,7 @@ final class NativeCityPlan {
     if(!drainage||y<=c.top||!air(old.blocks().get(index))||!air(list.get(index)))protectedCells.set(index);
    }
   }
-  for(var ops:List.of(slice.structure,slice.ecology,slice.bridge))for(var op:ops)
+  for(var ops:List.of(slice.structure,slice.ecology,slice.bridge,slice.perimeter,slice.wetWall))for(var op:ops)
    for(int y=op.y0;y<=op.y1;y++)for(int z=op.z0;z<=op.z1;z++)for(int x=op.x0;x<=op.x1;x++)protectedCells.set(idx(x,y,z));
   return new Entry(terrain,structure,finalSlice,pin,List.copyOf(supports),protectedCells);
  }

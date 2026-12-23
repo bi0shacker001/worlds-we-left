@@ -27,6 +27,15 @@ import java.util.concurrent.*;
 public final class NativeCityEngine extends JavaPlugin implements Listener {
  record Pin(String source,String blocks,int marks){}
  private NativeCityPlan plan;
+ private CycleAuthorityProvider cycleProvider;
+ private World cycleWorld;
+ private CycleAuthorityProvider.Lease cycleLease(){
+  if(plan==null||plan.cycleAuthorityBinding==null)return null;
+  need(cycleProvider!=null&&cycleWorld!=null,"active Cycle authority provider required");
+  var lease=Objects.requireNonNull(cycleProvider.acquire(cycleWorld));
+  try{plan.verifyActiveCycle(lease.activeSnapshotJson());return lease;}
+  catch(RuntimeException|LinkageError ex){lease.close();throw ex;}
+ }
  private final ConcurrentMap<NativeCityPlan.Key,Pin> pins=new ConcurrentHashMap<>();
  private volatile VirtualTerrainSource source;
  private volatile ChunkPublicationLedger ledger;
@@ -114,7 +123,7 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
    @Override public boolean shouldGenerateMobs(WorldInfo i,Random r,int x,int z){need(initialized,"seed plan not ready");return !managed(x,z);}
    @Override public void generateNoise(WorldInfo i,Random r,int x,int z,ChunkData d){
     if(!managed(x,z))return;var k=new NativeCityPlan.Key(x,z);
-    try{
+    try(var lease=cycleLease()){
      need(initialized&&!failed.contains(k)&&i.getSeed()==plan.seed&&d instanceof CraftChunkData,"unready native engine");
      var e=plan.resolve(source,k);var pin=pins.computeIfAbsent(k,key->pin(key,e));
      need(e.pin().equals(pin.source)&&NativeCityPlan.semanticDigest(x,z,e.output()).equals(pin.blocks)&&e.output().postprocess().stream().mapToInt(List::size).sum()==pin.marks,"on-demand native source/qualified slice changed");
@@ -169,11 +178,19 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
     NativeSeedProfileParity.runPreCarvers(source,NativeSeedProfileParity.publicTargets(),getLogger()::info);
     NativeSeedProfileParity.scoutRepeat(source,-1024,1023,-1024,1023,getLogger()::info);
    }
+   cycleWorld=w;
+   if(getConfig().getBoolean("city.protected-perimeter",false)){
+    cycleProvider=getServer().getServicesManager().load(CycleAuthorityProvider.class);
+    need(cycleProvider!=null,"protected perimeter requires actual persistent Cycle provider");
+   }
    if(plan==null){
-    var generated=SeedCityBootstrap.prepare(this,w,source,resume);
+    var generated=SeedCityBootstrap.prepare(this,w,source,resume,cycleProvider);
     plan=generated.plan();manifestDigest=plan.digest;registry=source.identity().registryDigest();
     sx=generated.x();sy=generated.y();sz=generated.z();
     setFeatureDistance();
+   }
+   try(var lease=cycleLease()){
+    need((cycleProvider!=null)==(plan.cycleAuthorityBinding!=null),"persistent Cycle perimeter scope mismatch");
    }
    ledger=new ChunkPublicationLedger(dir,manifestDigest);
    if(!resume)Files.writeString(owner,w.getUID().toString(),StandardOpenOption.CREATE_NEW);
@@ -242,7 +259,7 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
   int budget=2;
   for(var k:requested){
    if(sendReady.contains(k)||failed.contains(k)||!preparedCarvers.contains(k))continue;if(budget<=0)break;
-   try{
+   try(var lease=cycleLease()){
     var holder=level.moonrise$getChunkTaskScheduler().chunkHolderManager.getChunkHolder(k.x(),k.z());
     if(holder==null||!holder.isFullChunkReady())continue;
     need(!holder.isTickingReady()&&!holder.isEntityTickingReady(),"unpublished target already ticking");
@@ -268,7 +285,7 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
  boolean qualifyNativeIntents(int x,int z,Object object){
   var k=new NativeCityPlan.Key(x,z);var e=witnesses.get(k);var pin=pins.get(k);
   if(!ready||failed.contains(k)||e==null||pin==null||pin.marks<=0||!(object instanceof LevelChunk chunk))return false;
-  try{
+  try(var lease=cycleLease()){
    need(Bukkit.isPrimaryThread()&&preparedCarvers.contains(k),"native intent before owned prefeature");
    var actual=chunk.getPostProcessing();var expected=e.output().postprocess();
    need(actual.length==expected.size(),"native mark section count");

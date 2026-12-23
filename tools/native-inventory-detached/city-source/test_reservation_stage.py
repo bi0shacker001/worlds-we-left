@@ -38,4 +38,21 @@ class SolverContract(unittest.TestCase):
         self.assertEqual(len(final['columns']),len(base['columns'])+5)
         self.assertEqual(a['perimeter_native_ring_columns'],4)
 
+
+from runtime_perimeter_plan import merge
+class MergeContract(unittest.TestCase):
+    def test_wet_pier_separate_and_dry_support_owned(self):
+        a=authority();b={'world_seed':1,'chunks':{'-1,0':{'grade_columns':[],'operations':[]}}}
+        p={'world_seed':1,'cycle_region_revision_sha256':revision(a),'fixed_grade_columns':[[-1,0,70]],
+           'wall_operations':{'-1,0':{'operations':[[15,71,0,15,71,0,'minecraft:stone_bricks']]}},
+           'wall_wet_operations':{'-1,0':{'operations':[[14,61,1,14,70,1,'minecraft:stone_bricks']]}},
+           'wall_wet_columns':[[-2,1,60,63,True]],'gate_approach_operations':{},'trail_operations':{},
+           'trail_routes':[],'gate_records':[],'audit':{}}
+        m=merge(b,p,{'columns':[[-1,0,70]]},a)
+        c=m['chunks']['-1,0']
+        self.assertEqual(c['grade_columns'],[[15,0,15,0,70]])
+        self.assertEqual(c['perimeter_wet_columns'],[[14,1,60,63,True]])
+        self.assertEqual(len(c['perimeter_wet_operations']),1)
+        self.assertEqual(len(c['perimeter_operations']),1)
+
 if __name__=='__main__':unittest.main()

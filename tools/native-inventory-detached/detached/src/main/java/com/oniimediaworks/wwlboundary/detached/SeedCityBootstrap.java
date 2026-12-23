@@ -42,9 +42,16 @@ final class SeedCityBootstrap {
   for(String key:s.getKeys(false)){Object v=s.get(key);m.put(key,v instanceof org.bukkit.configuration.ConfigurationSection child?yaml(child):v);}
   return m;
  }
- static Result prepare(JavaPlugin plugin,CraftWorld world,VirtualTerrainSource source,boolean resume)throws Exception{
+ static Result prepare(JavaPlugin plugin,CraftWorld world,VirtualTerrainSource source,boolean resume,CycleAuthorityProvider provider)throws Exception{
   Path cache=world.getWorldFolder().toPath().resolve("wwl-generated-city.json");
-  if(resume&&Files.isRegularFile(cache,LinkOption.NOFOLLOW_LINKS))return result(cache,world.getSeed());
+  if(resume&&Files.isRegularFile(cache,LinkOption.NOFOLLOW_LINKS)){
+   Result cached=result(cache,world.getSeed());
+   if(cached.plan.cycleAuthorityBinding!=null){
+    need(provider!=null,"persistent city perimeter requires active Cycle provider");
+    try(var lease=Objects.requireNonNull(provider.acquire(world))){cached.plan.verifyActiveCycle(lease.activeSnapshotJson());}
+   }else need(provider==null,"cannot add perimeter to existing generated cache without migration");
+   return cached;
+  }
   // Cache loss is recoverable by same seed/settings; existing journal identity
   // still prevents changed plan publication across already existing chunks.
   if(resume)plugin.getLogger().warning("World plan cache missing; deriving again from same seed/settings before admission");
@@ -56,6 +63,10 @@ final class SeedCityBootstrap {
   Path settings=scratch.resolve("settings.json");
   var section=c.getConfigurationSection("city.planner");
   Files.writeString(settings,new Gson().toJson(section==null?Map.of():yaml(section)));
+  Path authorityFile=scratch.resolve("cycle-active-snapshot.json");
+  if(provider!=null)try(var lease=Objects.requireNonNull(provider.acquire(world))){
+   Files.writeString(authorityFile,lease.activeSnapshotJson(),StandardOpenOption.CREATE_NEW);
+  }
   int cx=c.getInt("city.site-center-x",0),cz=c.getInt("city.site-center-z",0);
   int width=c.getInt("city.survey-width",1024),depth=c.getInt("city.survey-depth",1024);
   int attempts=c.getInt("city.site-attempts",4);
@@ -113,7 +124,9 @@ final class SeedCityBootstrap {
     else NativeSeedProfile.write(source,survey,window.minX,window.maxX,window.minZ,window.maxZ);
     plugin.getLogger().info("WWL seed virtual survey seconds="+(System.nanoTime()-start)/1e9);
     start=System.nanoTime();
-    var process=new ProcessBuilder("python3","-B",planner.resolve("seed_city_runtime.py").toString(),"--profile",survey.toString(),"--out",output.toString(),"--settings",settings.toString())
+    var command=new ArrayList<>(List.of("python3","-B",planner.resolve("seed_city_runtime.py").toString(),"--profile",survey.toString(),"--out",output.toString(),"--settings",settings.toString()));
+    if(provider!=null){command.add("--active-cycle-snapshot");command.add(authorityFile.toString());}
+    var process=new ProcessBuilder(command)
        .redirectErrorStream(true).redirectOutput(scratch.resolve("planner-"+attempt+".log").toFile()).start();
     if(!process.waitFor(20,TimeUnit.MINUTES)){process.destroyForcibly();throw new IOException("planner timed out");}
     if(process.exitValue()!=0){
@@ -123,6 +136,8 @@ final class SeedCityBootstrap {
      throw new IllegalStateException("planner declined native candidate: "+details);
     }
     Path planFile=output.resolve("city-plan.json");var generated=result(planFile,world.getSeed());planned=true;
+    need((provider!=null)==(generated.plan.cycleAuthorityBinding!=null),"Cycle perimeter missing or unexpected");
+    if(provider!=null)try(var lease=Objects.requireNonNull(provider.acquire(world))){generated.plan.verifyActiveCycle(lease.activeSnapshotJson());}
     plugin.getLogger().info("WWL seed regional planner seconds="+(System.nanoTime()-start)/1e9);
     start=System.nanoTime();
     // Resolve terrain and structure in memory, including all lateral support.
@@ -139,8 +154,11 @@ final class SeedCityBootstrap {
     var spawnEntry=generated.plan.resolve(source,new NativeCityPlan.Key(generated.x>>4,generated.z>>4));
     var blocks=spawnEntry.output().blocks();int lx=generated.x&15,lz=generated.z&15;
     need(NativeCityPlan.air(blocks.get(NativeCityPlan.idx(lx,generated.y,lz)))&&NativeCityPlan.air(blocks.get(NativeCityPlan.idx(lx,generated.y+1,lz)))&&NativeCityPlan.solid(blocks.get(NativeCityPlan.idx(lx,generated.y-1,lz))),"spawn clearance/support failed");
-    Path temp=Files.createTempFile(cache.getParent(),"wwl-city-", ".json");
-    try{Files.copy(planFile,temp,StandardCopyOption.REPLACE_EXISTING);Files.move(temp,cache,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}finally{Files.deleteIfExists(temp);}
+    try(var lease=provider==null?null:Objects.requireNonNull(provider.acquire(world))){
+     if(lease!=null)generated.plan.verifyActiveCycle(lease.activeSnapshotJson());
+     Path temp=Files.createTempFile(cache.getParent(),"wwl-city-", ".json");
+     try{Files.copy(planFile,temp,StandardCopyOption.REPLACE_EXISTING);Files.move(temp,cache,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}finally{Files.deleteIfExists(temp);}
+    }
     plugin.getLogger().info("WWL seed planner confirmed "+ordered.size()+" lazy slices; "+proof+"; exact confirmation seconds="+(System.nanoTime()-start)/1e9+"; total planning seconds="+(System.nanoTime()-totalStart)/1e9);
     return generated;
    }catch(InterruptedException ex){Thread.currentThread().interrupt();throw ex;}catch(Exception ex){

@@ -96,12 +96,24 @@ def reserve(profile,layout,grade,bridges,authority,out):
     if any((x//16,z//16) not in mask for x,z in required):raise ValueError('reserved support outside authority')
     tops={(x,z):y for x,z,y in L['road_columns']}
     trailops=make_trail_operations(T,tops,Wops|Aops)
+    piercols=set(map(tuple,W['water_pier_columns']))
+    wetcols={}
+    for (x,y,z),state in Wops.items():
+        if N[x,z][3] is None:continue
+        bed,water=N[x,z][0],N[x,z][3]
+        if water<=bed:raise ValueError('non-surface water cannot authorize a wall pier')
+        wetcols[x,z]=(bed,water,(x,z) in piercols)
+    dryops={v:s for v,s in Wops.items() if (v[0],v[2]) not in wetcols}
+    wetops={v:s for v,s in Wops.items() if (v[0],v[2]) in wetcols}
     # Distinct layers must be merged with base native planner after exact
     # final grade agreement and loader collision preflight, not overwritten.
     return {'schema_version':1,'world_seed':L['world_seed'],
             'cycle_region_revision_sha256':revision(authority),
             'fixed_grade_columns':[[x,z,y] for (x,z),y in sorted(required.items())],
-            'wall_operations':W['chunks'],'gate_approach_operations':W['gate_approach_chunks'],
+            'wall_operations':{k:{'operations':v} for k,v in pack(dryops).items()},
+            'wall_wet_operations':{k:{'operations':v} for k,v in pack(wetops).items()},
+            'wall_wet_columns':[[x,z,bed,water,pier] for (x,z),(bed,water,pier) in sorted(wetcols.items())],
+            'gate_approach_operations':W['gate_approach_chunks'],
             'trail_operations':{k:{'operations':v} for k,v in pack(trailops).items()},
             'gate_records':W['gate_records'],'trail_routes':T['routes'],'trail_gate_results':T['gate_results'],
             'audit':{'wall':W['audit'],'trails':T['audit'],'native_emission':False}}
@@ -115,8 +127,8 @@ def confirm(reserved,final_grade,authority):
     G={(x,z):y for x,z,y in final_grade['columns']}
     missing=[(x,z,y) for x,z,y in reserved['fixed_grade_columns'] if G.get((x,z))!=y]
     if missing:raise ValueError(('shared terrain must preserve confirmed reservation supports',len(missing),missing[:4]))
-    for name in ('wall_operations','gate_approach_operations','trail_operations'):
-        for key in reserved[name]:
+    for name in ('wall_operations','wall_wet_operations','gate_approach_operations','trail_operations'):
+        for key in reserved.get(name,{}):
             if tuple(map(int,key.split(','))) not in mask:raise ValueError('operation outside actual Cycle authority')
     for r in reserved['trail_routes']:
         if any((x//16,z//16) in mask for x,z in r['exact_boundary_next_row']):

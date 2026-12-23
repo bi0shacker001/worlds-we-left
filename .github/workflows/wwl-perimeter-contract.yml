@@ -20,3 +20,30 @@ jobs:
           javac -d /tmp/wwl-protection-tests core/src/main/java/com/oniimediaworks/wwlprotection/*.java core/tests/ChunkProtectionAuthorityTest.java core/tests/ProtectionRegistryStoreTest.java
           java -cp /tmp/wwl-protection-tests ChunkProtectionAuthorityTest
           java -cp /tmp/wwl-protection-tests ProtectionRegistryStoreTest
+      - name: Test native wet-column authorization in isolation
+        run: |
+          javac -d /tmp/wwl-protection-tests tools/native-inventory-detached/detached/src/main/java/com/oniimediaworks/wwlboundary/detached/PerimeterWetGuard.java tools/native-inventory-detached/detached/tests/PerimeterWetGuardTest.java
+          java -cp /tmp/wwl-protection-tests com.oniimediaworks.wwlboundary.detached.PerimeterWetGuardTest
+  native-writer-build:
+    runs-on: ubuntu-24.04
+    env:
+      WWL_DESIGNATED_BUILD: '1'
+      WWL_NATIVE_PROBE: player
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compile changed exact Paper native writer and bundled runtime planner
+        run: bash tools/native-inventory-detached/ci-build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WWL-perimeter-native-writer-compile-only
+          path: ${{ env.WWL_NATIVE_OUTPUT }}/probe.jar
+          if-no-files-found: error
