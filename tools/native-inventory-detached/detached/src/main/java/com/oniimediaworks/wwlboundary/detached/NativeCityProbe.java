@@ -1,0 +1,132 @@
+package com.oniimediaworks.wwlboundary.detached;
+
+import org.bukkit.*;
+import org.bukkit.command.*;
+import org.bukkit.generator.*;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.event.*;
+import org.bukkit.event.player.PlayerLoginEvent;
+import org.bukkit.craftbukkit.CraftWorld;
+import org.bukkit.craftbukkit.generator.*;
+import net.minecraft.world.level.chunk.ProtoChunk;
+import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
+import java.nio.file.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.io.*;
+import java.security.*;
+import java.nio.charset.StandardCharsets;
+
+/** Isolated real native city emission, never a user world or player admission. */
+public final class NativeCityProbe extends JavaPlugin implements Listener {
+ static final String NAME="wwl-city-public-scratch";
+ NativeCityPlan plan;
+ VirtualTerrainSource source;
+ final Map<NativeCityPlan.Key,String> expected=new ConcurrentHashMap<>(),pins=new ConcurrentHashMap<>();
+ final Map<NativeCityPlan.Key,DetachedTerrain.Snapshot> emitted=new ConcurrentHashMap<>();
+ final Set<NativeCityPlan.Key> carvers=ConcurrentHashMap.newKeySet();
+ final ExecutorService worker=Executors.newSingleThreadExecutor();
+ volatile boolean qualified=false,failed=false;
+ boolean busy=false;
+ static void need(boolean b,String m){if(!b)throw new IllegalStateException(m);}
+ @Override public void onEnable(){getServer().getPluginManager().registerEvents(this,this);}
+ @Override public void onDisable(){worker.shutdownNow();}
+ @EventHandler public void login(PlayerLoginEvent e){e.disallow(PlayerLoginEvent.Result.KICK_OTHER,"Offline public exact city acceptance only");}
+ @Override public ChunkGenerator getDefaultWorldGenerator(String name,String id){
+  need(Boolean.getBoolean("wwl.city.public-scratch")&&NAME.equals(name)&&"native-city".equals(id),"explicit public scratch");
+  try{plan=new NativeCityPlan(Path.of("city-plan.json"));}catch(Exception ex){throw new IllegalStateException(ex);}
+  return new ChunkGenerator(){
+   @Override public Location getFixedSpawnLocation(World w,Random r){return new Location(w,0.5,100,0.5);}
+   boolean owns(int x,int z){return plan.slices.containsKey(new NativeCityPlan.Key(x,z));}
+   @Override public boolean shouldGenerateNoise(WorldInfo i,Random r,int x,int z){return !owns(x,z);}
+   @Override public boolean shouldGenerateSurface(WorldInfo i,Random r,int x,int z){return !owns(x,z);}
+   @Override public boolean shouldGenerateCaves(WorldInfo i,Random r,int x,int z){return !owns(x,z);}
+   @Override public boolean shouldGenerateDecorations(WorldInfo i,Random r,int x,int z){return false;}
+   @Override public boolean shouldGenerateStructures(WorldInfo i,Random r,int x,int z){return false;}
+   @Override public boolean shouldGenerateMobs(WorldInfo i,Random r,int x,int z){return false;}
+   @Override public void generateNoise(WorldInfo i,Random r,int x,int z,ChunkData d){
+    if(!owns(x,z))return;
+    var k=new NativeCityPlan.Key(x,z);
+    try{
+     need(qualified&&!failed&&i.getSeed()==plan.seed&&d instanceof CraftChunkData,"unconfirmed city physical request");
+     var entry=plan.resolve(source,k);
+     need(Objects.equals(pins.get(k),entry.pin())&&Objects.equals(expected.get(k),digest(x,z,entry.output())),"native city preflight changed");
+     var p=((CraftChunkData)d).getHandle();need(p instanceof ProtoChunk,"not virgin proto");
+     need(emitted.putIfAbsent(k,entry.output())==null,"duplicate physical city request");
+     NativeCityPlan.physical((ProtoChunk)p,entry);
+     getLogger().info("WWL CITY PHYSICAL "+x+","+z+" plan="+plan.digest);
+    }catch(RuntimeException|Error ex){failed=true;getLogger().log(java.util.logging.Level.SEVERE,"WWL CITY FAIL noise "+k,ex);throw ex;}
+   }
+   @Override public void generateCaves(WorldInfo i,Random r,int x,int z,ChunkData d){
+    if(!owns(x,z))return;var k=new NativeCityPlan.Key(x,z);
+    try{
+     var e=Objects.requireNonNull(emitted.remove(k),"missing physical snapshot");
+     DirectVirtualEmission.transferCarverIntents((ProtoChunk)((CraftChunkData)d).getHandle(),e);
+     need(carvers.add(k),"duplicate native city carvers");
+    }catch(RuntimeException|Error ex){failed=true;getLogger().log(java.util.logging.Level.SEVERE,"WWL CITY FAIL carvers "+k,ex);throw ex;}
+   }
+  };
+ }
+ static String digest(int x,int z,DetachedTerrain.Snapshot s){
+  try{
+   var h=MessageDigest.getInstance("SHA-256");var d=new DataOutputStream(new DigestOutputStream(OutputStream.nullOutputStream(),h));
+   d.writeInt(x);d.writeInt(z);
+   for(String v:s.blocks())put(d,v);for(String v:s.biomes())put(d,v);d.flush();return HexFormat.of().formatHex(h.digest());
+  }catch(Exception e){throw new IllegalStateException(e);}
+ }
+ static void put(DataOutputStream d,String s)throws IOException{byte[] b=s.getBytes(StandardCharsets.UTF_8);d.writeInt(b.length);d.write(b);}
+ void assertVirgin(CraftWorld w,NativeCityPlan.Key k)throws Exception{
+  need(w.getHandle().getChunkIfLoadedImmediately(k.x(),k.z())==null,"city target already resident");
+  var path=w.getWorldFolder().toPath().resolve("region").resolve("r."+Math.floorDiv(k.x(),32)+"."+Math.floorDiv(k.z(),32)+".mca");
+  if(Files.exists(path))try(var f=new RandomAccessFile(path.toFile(),"r")){f.seek(4L*(Math.floorMod(k.x(),32)+32*Math.floorMod(k.z(),32)));need(f.readInt()==0,"city target already persisted");}
+ }
+ @Override public boolean onCommand(CommandSender s,Command c,String l,String[] a){
+  if(!(s instanceof ConsoleCommandSender)||a.length!=1)return true;
+  var w=(CraftWorld)Bukkit.getWorld(NAME);
+  need(w!=null&&w.getSeed()==plan.seed&&Bukkit.getOnlinePlayers().isEmpty()&&Objects.equals(w.getGameRuleValue(GameRule.RANDOM_TICK_SPEED),0)&&!failed,"isolated exact scratch only");
+  try{
+   if(a[0].equals("qualify")){
+    need(source==null&&!qualified&&!busy,"one qualification");
+    for(var k:plan.slices.keySet())assertVirgin(w,k);
+    var n=w.getHandle();var options=n.getServer().getWorldData().worldGenOptions();var gen=n.getChunkSource().getGenerator();if(gen instanceof CustomChunkGenerator wrapper)gen=wrapper.getDelegate();
+    need(gen instanceof NoiseBasedChunkGenerator,"native delegate");
+    source=new VirtualTerrainSource(new DetachedTerrain((NoiseBasedChunkGenerator)gen,n.registryAccess(),plan.seed,options.generateStructures(),options.generateBonusChest(),n.paperConfig().environment.generateFlatBedrock,System.getProperty("wwl.virtual.registry.sha256")),4,-1024,-1024,1024,1024);
+    worker.execute(()->{
+     try{
+      List<NativeCityPlan.Key> order=ordered();
+      for(var k:order){var e=plan.resolve(source,k);expected.put(k,digest(k.x(),k.z(),e.output()));pins.put(k,e.pin());}
+      Bukkit.getScheduler().runTask(this,()->{
+       try{for(var k:order)assertVirgin(w,k);
+        qualified=true;getLogger().info("WWL CITY QUALIFIED "+order.size()+" virtual slices; zero physical targets; plan="+plan.digest);
+       }catch(Exception ex){failed=true;getLogger().log(java.util.logging.Level.SEVERE,"WWL CITY FAIL virgin qualification",ex);}
+      });
+     }catch(Exception|LinkageError ex){failed=true;getLogger().log(java.util.logging.Level.SEVERE,"WWL CITY FAIL virtual qualification",ex);}
+    });return true;
+   }
+   need(a[0].equals("generate")&&qualified&&!busy,"qualify then generate once");
+   busy=true;var order=ordered();if(Boolean.getBoolean("wwl.city.reverse"))Collections.reverse(order);
+   next(w,order,0,new ArrayDeque<>());return true;
+  }catch(Exception ex){failed=true;getLogger().log(java.util.logging.Level.SEVERE,"WWL CITY FAIL command",ex);return true;}
+ }
+ List<NativeCityPlan.Key> ordered(){var l=new ArrayList<>(plan.slices.keySet());l.sort(Comparator.comparingInt(NativeCityPlan.Key::z).thenComparingInt(NativeCityPlan.Key::x));return l;}
+ void next(CraftWorld w,List<NativeCityPlan.Key> order,int i,ArrayDeque<NativeCityPlan.Key> retained){
+  if(failed)return;
+  if(i==order.size()){
+   getLogger().info("WWL CITY FULL COMPLETE "+i+" scoped slices; retain final batch until clean stop");return;
+  }
+  var k=order.get(i);
+  w.getChunkAtAsync(k.x(),k.z(),true).whenComplete((chunk,error)->Bukkit.getScheduler().runTask(this,()->{
+   try{
+    need(error==null&&chunk!=null&&carvers.contains(k),"city FULL callback missing exact carvers "+k+" "+error);
+    var full=w.getHandle().getChunkSource().moonrise$getFullChunkIfLoaded(k.x(),k.z());
+    need(full!=null,"FULL missing "+k);String actual=DirectVirtualEmission.fullDigest(full);
+    need(actual.equals(expected.get(k)),"FULL native semantic differs "+k);
+    need(w.addPluginChunkTicket(k.x(),k.z(),this),"retain FULL ticket failed");
+    retained.add(k);
+    if(retained.size()>16){var old=retained.remove();w.removePluginChunkTicket(old.x(),old.z(),this);}
+    getLogger().info("WWL CITY FULL "+k.x()+","+k.z()+" "+actual+" "+(i+1)+"/"+order.size());
+    next(w,order,i+1,retained);
+   }catch(Exception|LinkageError ex){failed=true;getLogger().log(java.util.logging.Level.SEVERE,"WWL CITY FAIL full "+k,ex);}
+  }));
+ }
+}

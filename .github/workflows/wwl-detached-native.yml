@@ -1,23 +1,16 @@
-name: WWL actual native spruce whole-feature tick-bearing group player admission
+name: WWL actual native city surface adapter compilation
 on:
-  workflow_dispatch:
   push:
-    branches: [ci/actual-native-spruce-group-player]
+    branches: [ci/actual-native-city-surface]
 permissions:
   contents: read
 jobs:
-  exact-native:
+  compile:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        probe: [player]
-        side: [west, east]
+    timeout-minutes: 15
     env:
       WWL_DESIGNATED_BUILD: '1'
-      WWL_NATIVE_PROBE: ${{ matrix.probe }}
-      WWL_FIRST_VIEW: ${{ matrix.side }}
+      WWL_NATIVE_PROBE: player
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,16 +22,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Compile exact pinned Paper native adapter
-        run: bash tools/native-inventory-detached/ci-build.sh
-      - name: Test public-seed isolated exact native runtime
-        run: python3 tools/native-inventory-detached/player-ci.py
-      - name: Upload exact public cold player-view top visible map
-        uses: actions/upload-artifact@v4
-        with:
-          name: WWL-public-native-spruce-group-map-${{ matrix.side }}
-          retention-days: 14
-          if-no-files-found: error
-          path: |
-            ${{ env.WWL_NATIVE_OUTPUT }}/player-map-artifact/top-block-map.json
-            ${{ env.WWL_NATIVE_OUTPUT }}/player-map-artifact/SHA256SUMS
+      - run: bash tools/native-inventory-detached/ci-build.sh

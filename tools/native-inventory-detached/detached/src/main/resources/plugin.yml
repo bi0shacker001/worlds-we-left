@@ -1,14 +1,8 @@
-name: WWLDetachedTerrainProbe
+name: WWLNativeCityProbe
 version: 0.1.0-alpha.1
-main: com.oniimediaworks.wwlboundary.detached.NativeReferenceProbe
+main: com.oniimediaworks.wwlboundary.detached.NativeCityProbe
 api-version: '1.21'
 load: STARTUP
 commands:
-  wwlvirtual:
-    description: request native-reference scratch target only
-  wwlvirtualprofile:
-    description: read detached prefeature profile only; no native chunk requests
-  wwlvirtualdirect:
-    description: isolated direct native terrain emission proof
-  wwlvirtualfeature:
-    description: isolated registered configured mushroom analytical proof
+  wwlcity:
+    description: isolated actual city native qualification and generation

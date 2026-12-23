@@ -1,0 +1,142 @@
+package com.oniimediaworks.wwlboundary.detached;
+
+import com.google.gson.*;
+import org.bukkit.Bukkit;
+import org.bukkit.craftbukkit.block.data.CraftBlockData;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.chunk.ProtoChunk;
+import net.minecraft.world.level.levelgen.Heightmap;
+import java.nio.file.*;
+import java.util.*;
+import java.nio.charset.StandardCharsets;
+
+/** Bounded exact surface city import for public CI: virtual qualify before
+ * any physical write. Not a player admission or typed metadata adapter. */
+final class NativeCityPlan {
+ record Key(int x,int z){}
+ record Op(int x0,int y0,int z0,int x1,int y1,int z1,String state){}
+ record Slice(int[] grade,List<Op> structure,List<Op> ecology,List<Op> bridge){}
+ record Entry(DetachedTerrain.Snapshot terrain,DetachedTerrain.Snapshot structure,DetachedTerrain.Snapshot output,String pin){}
+ final long seed;
+ final String digest;
+ final Map<Key,Slice> slices;
+ final int maxCutFill;
+ static void need(boolean ok,String why){if(!ok)throw new IllegalArgumentException(why);}
+ static int integer(JsonElement e){String s=e.getAsString();need(s.matches("-?[0-9]+"),"integer required");return Integer.parseInt(s);}
+ static int idx(int x,int y,int z){return (y+64)*256+z*16+x;}
+ static boolean air(String s){return Set.of("minecraft:air","minecraft:cave_air","minecraft:void_air").contains(s);}
+ static boolean fluid(String s){return s.startsWith("minecraft:water")||s.startsWith("minecraft:lava")||s.contains("waterlogged=true");}
+ static String canonical(String s){
+  need(s.startsWith("minecraft:"),"only exact vanilla registry");
+  var data=(CraftBlockData)Bukkit.createBlockData(s);
+  need(!data.getState().hasBlockEntity()&&!fluid(data.getAsString()),"unsupported BE/fluid op "+s);
+  return data.getAsString();
+ }
+ static List<Op> ops(JsonObject c,String field,int[] grades){
+  if(!c.has(field))return List.of();
+  ArrayList<Op> list=new ArrayList<>();long volume=0;
+  for(var raw:c.getAsJsonArray(field)){
+   var a=raw.getAsJsonArray();need(a.size()==7,"operation length");
+   int x=integer(a.get(0)),y=integer(a.get(1)),z=integer(a.get(2)),xx=integer(a.get(3)),yy=integer(a.get(4)),zz=integer(a.get(5));
+   need(x>=0&&xx<=15&&xx>=x&&z>=0&&zz<=15&&zz>=z&&y>=-63&&yy<320&&yy>=y,"invalid local op");
+   for(int iz=z;iz<=zz;iz++)for(int ix=x;ix<=xx;ix++){
+    int g=grades[ix+16*iz];need((g!=Integer.MIN_VALUE&&y>=g)||(field.equals("bridge_operations")&&g==Integer.MIN_VALUE&&y>=63&&yy<=68),"op outside owned grade or bridge permit");
+   }
+   volume+=(long)(xx-x+1)*(yy-y+1)*(zz-z+1);need(volume<=400000,"slice volume bound");
+   list.add(new Op(x,y,z,xx,yy,zz,canonical(a.get(6).getAsString())));
+  }
+  return List.copyOf(list);
+ }
+ NativeCityPlan(Path p)throws Exception{
+  byte[] raw=Files.readAllBytes(p);need(raw.length<80_000_000,"plan size bound");
+  digest=RegistryFingerprint.sha(raw);
+  var d=JsonParser.parseString(new String(raw,StandardCharsets.UTF_8)).getAsJsonObject();
+  need(integer(d.get("schema_version"))==1&&d.get("stage").getAsString().equals("terrain-confirmed"),"confirmed public plan required");
+  maxCutFill=d.has("max_cut_fill")?integer(d.get("max_cut_fill")):12;need(maxCutFill>=0&&maxCutFill<=32,"explicit bounded cut/fill");
+  seed=d.get("world_seed").getAsLong();need(Set.of(42L,123L,20261223L,8675309L).contains(seed),"public test seed only");
+  var chunks=d.getAsJsonObject("chunks");need(chunks.size()>0&&chunks.size()<=1600,"bounded city");
+  Map<Key,Slice> result=new LinkedHashMap<>();
+  for(var e:chunks.entrySet()){
+   String[] xy=e.getKey().split(",",-1);need(xy.length==2,"key");
+   Key k=new Key(Integer.parseInt(xy[0]),Integer.parseInt(xy[1]));
+   need(Math.abs(k.x)<=1024&&Math.abs(k.z)<=1024&&!result.containsKey(k),"coordinate scope");
+   var c=e.getValue().getAsJsonObject();int[] grades=new int[256];Arrays.fill(grades,Integer.MIN_VALUE);
+   need(!c.has("block_entities")||c.getAsJsonArray("block_entities").isEmpty(),"typed BE not in surface qualification");
+   for(var r:c.getAsJsonArray("grade_columns")){
+    var a=r.getAsJsonArray();need(a.size()==5,"grade record");
+    int x=integer(a.get(0)),z=integer(a.get(1)),xx=integer(a.get(2)),zz=integer(a.get(3)),y=integer(a.get(4));
+    need(x>=0&&xx<=15&&xx>=x&&z>=0&&zz<=15&&zz>=z&&y>=-32&&y<=200,"grade rectangle");
+    for(int iz=z;iz<=zz;iz++)for(int ix=x;ix<=xx;ix++){int i=ix+16*iz;need(grades[i]==Integer.MIN_VALUE,"duplicate grade");grades[i]=y;}
+   }
+   var bridge=ops(c,"bridge_operations",grades);
+   need(Arrays.stream(grades).anyMatch(v->v!=Integer.MIN_VALUE)||!bridge.isEmpty(),"empty slice");
+   result.put(k,new Slice(grades,ops(c,"operations",grades),ops(c,"ecology_operations",grades),bridge));
+  }
+  slices=Map.copyOf(result);
+ }
+ static DetachedTerrain.Snapshot blocks(DetachedTerrain.Snapshot s,List<String> b){return new DetachedTerrain.Snapshot(List.copyOf(b),s.biomes(),s.postprocess(),s.airCarvingMask(),0,0,0,0);}
+ static boolean carver(DetachedTerrain.Snapshot s,int i){return i/64<s.airCarvingMask().size()&&(s.airCarvingMask().get(i/64)&(1L<<(i%64)))!=0;}
+ static void edit(List<String> b,DetachedTerrain.Snapshot s,Set<Integer> marks,int i,String next){
+  if(b.get(i).equals(next))return;
+  need(!marks.contains(i)&&!carver(s,i),"write intersects native intent "+i);
+  need(!fluid(b.get(i)),"write intersects native fluid "+i);
+  b.set(i,next);
+ }
+ Entry resolve(VirtualTerrainSource source,Key k){
+  Slice slice=Objects.requireNonNull(slices.get(k),"unowned city slice");
+  var e=source.chunk(k.x,k.z);var old=e.snapshot();var list=new ArrayList<>(old.blocks());
+  Set<Integer> marks=new HashSet<>();
+  for(int section=0;section<24;section++)for(int p:old.postprocess().get(section))marks.add(section*4096+(p&15)+16*((p>>>8)&15)+256*((p>>>4)&15));
+  for(int z=0;z<16;z++)for(int x=0;x<16;x++){
+   int grade=slice.grade[x+16*z];if(grade==Integer.MIN_VALUE)continue;
+   var column=source.sample(k.x*16+x,k.z*16+z).orElseThrow(()->new IllegalArgumentException("unknown terrain substrate"));
+   int ground=column.groundY();
+   need(Math.abs(grade-ground)<=maxCutFill,"grade exceeds explicit city cut/fill bound at "+k+" "+x+","+z+" actual="+ground+" planned="+grade);
+   int support=idx(x,Math.min(grade,ground)-1,z);
+   need(!air(list.get(support))&&!fluid(list.get(support))&&!carver(old,support),"foundation cavity");
+   for(int y=Math.min(grade,ground);y<grade;y++)edit(list,old,marks,idx(x,y,z),"minecraft:dirt");
+   edit(list,old,marks,idx(x,grade,z),"minecraft:grass_block[snowy=false]");
+   for(int y=grade+1;y<320;y++){
+    String a=list.get(idx(x,y,z));if(air(a))continue;
+    need(y<=ground||a.startsWith("minecraft:snow["),"unknown surface obstruction "+a);
+    edit(list,old,marks,idx(x,y,z),"minecraft:air");
+   }
+  }
+  var terrain=blocks(old,list);
+  for(var op:slice.structure)apply(op,list,old,marks);
+  for(var op:slice.bridge){
+   for(int z=op.z0;z<=op.z1;z++)for(int x=op.x0;x<=op.x1;x++)if(slice.grade[x+16*z]==Integer.MIN_VALUE){
+    need(old.blocks().get(idx(x,62,z)).equals("minecraft:water[level=0]"),"bridge wet column missing exact native source water");
+    for(int y=op.y0;y<=op.y1;y++)need(air(old.blocks().get(idx(x,y,z))),"bridge upper native obstruction");
+   }
+   apply(op,list,old,marks);
+  }
+  var structure=blocks(old,list);
+  for(var op:slice.ecology)apply(op,list,old,marks);
+  var finalSlice=blocks(old,list);
+  String pin=RegistryFingerprint.sha((digest+":"+e.digest()+":"+k).getBytes(StandardCharsets.UTF_8));
+  return new Entry(terrain,structure,finalSlice,pin);
+ }
+ static void apply(Op op,List<String> list,DetachedTerrain.Snapshot nativeStates,Set<Integer> marks){
+  for(int y=op.y0;y<=op.y1;y++)for(int z=op.z0;z<=op.z1;z++)for(int x=op.x0;x<=op.x1;x++){
+   int i=idx(x,y,z);edit(list,nativeStates,marks,i,op.state);
+  }
+ }
+ static void physical(ProtoChunk p,Entry e){
+  DirectVirtualEmission.emit(p,e.terrain);
+  delta(p,e.terrain,e.structure);
+  delta(p,e.structure,e.output);
+  Heightmap.primeHeightmaps(p,EnumSet.of(Heightmap.Types.WORLD_SURFACE_WG,Heightmap.Types.OCEAN_FLOOR_WG));
+ }
+ static void delta(ProtoChunk p,DetachedTerrain.Snapshot a,DetachedTerrain.Snapshot b){
+  need(DetachedTerrain.snapshot(p).blocks().equals(a.blocks()),"physical phase preimage");
+  Map<String,net.minecraft.world.level.block.state.BlockState> decoded=new HashMap<>();
+  BlockPos.MutableBlockPos pos=new BlockPos.MutableBlockPos();
+  for(int i=0;i<a.blocks().size();i++){
+   String old=a.blocks().get(i),now=b.blocks().get(i);if(old.equals(now))continue;
+   var nms=decoded.computeIfAbsent(now,s->((CraftBlockData)Bukkit.createBlockData(s)).getState());
+   p.setBlockState(pos.set(p.getPos().getMinBlockX()+i%16,i/256-64,p.getPos().getMinBlockZ()+i/16%16),nms,false);
+  }
+  need(DetachedTerrain.snapshot(p).blocks().equals(b.blocks()),"physical phase exact");
+ }
+}
