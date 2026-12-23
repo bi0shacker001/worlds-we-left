@@ -53,6 +53,51 @@ final class DirectVirtualEmission {
   // from exact resulting geometry rather than stale native pre-carve heightmap.
   Heightmap.primeHeightmaps(p,EnumSet.of(Heightmap.Types.WORLD_SURFACE_WG,Heightmap.Types.OCEAN_FLOOR_WG));
  }
+
+ static void emitIntegrated(ProtoChunk p,IntegratedVirtualFixture.Entry entry,java.util.function.Consumer<String> log){
+  var t=entry.terrain();var b=entry.structure();var f=entry.output();
+  // Qualify ALL immutable intermediate and final states before writing any phase.
+  Map<String,BlockState> decoded=new HashMap<>();
+  for(var snapshot:List.of(t,b,f)){
+   if(snapshot.blocks().size()!=98304||!snapshot.biomes().equals(f.biomes())||
+      !snapshot.postprocess().equals(f.postprocess())||!snapshot.airCarvingMask().equals(f.airCarvingMask())||
+      snapshot.blockTicks()!=0||snapshot.fluidTicks()!=0||snapshot.nativeBlockEntities()!=0||snapshot.nativeEntities()!=0)
+    throw new IllegalArgumentException("integrated stage metadata drift");
+   validateIntents(snapshot);
+   for(String state:new HashSet<>(snapshot.blocks()))if(!decoded.containsKey(state)){
+    var block=(CraftBlockData)Bukkit.createBlockData(state);
+    if(!state.startsWith("minecraft:")||!block.getAsString().equals(state)||block.getState().hasBlockEntity())throw new IllegalArgumentException("unqualified integrated block "+state);
+    decoded.put(state,block.getState());
+   }
+  }
+  emit(p,t);qualifyPhase(p,t);
+  log.accept("WWL INTEGRATED PHYSICAL TERRAIN "+p.getPos()+" states=98304 plan="+entry.planDigest());
+  int structure=applyDelta(p,t,b,decoded);qualifyPhase(p,b);
+  log.accept("WWL INTEGRATED PHYSICAL STRUCTURE "+p.getPos()+" writes="+structure+" plan="+entry.planDigest());
+  int ecology=applyDelta(p,b,f,decoded);qualifyPhase(p,f);
+  log.accept("WWL INTEGRATED PHYSICAL ECOLOGY "+p.getPos()+" writes="+ecology+" plan="+entry.planDigest());
+  Heightmap.primeHeightmaps(p,EnumSet.of(Heightmap.Types.WORLD_SURFACE_WG,Heightmap.Types.OCEAN_FLOOR_WG));
+ }
+ private static void qualifyPhase(ProtoChunk p,DetachedTerrain.Snapshot expected){
+  var current=DetachedTerrain.snapshot(p);
+  if(!current.blocks().equals(expected.blocks())||!current.biomes().equals(expected.biomes())||
+     current.postprocess().stream().anyMatch(v->!v.isEmpty())||!current.airCarvingMask().isEmpty()||
+     current.blockTicks()!=0||current.fluidTicks()!=0||current.nativeBlockEntities()!=0||current.nativeEntities()!=0)
+   throw new IllegalStateException("integrated physical stage differs exact immutable phase");
+ }
+ private static int applyDelta(ProtoChunk p,DetachedTerrain.Snapshot before,DetachedTerrain.Snapshot after,Map<String,BlockState> decoded){
+  qualifyPhase(p,before);int changed=0,x0=p.getPos().getMinBlockX(),z0=p.getPos().getMinBlockZ();
+  BlockPos.MutableBlockPos pos=new BlockPos.MutableBlockPos();
+  for(int i=0;i<before.blocks().size();i++){
+   String old=before.blocks().get(i),now=after.blocks().get(i);if(old.equals(now))continue;
+   int x=i%16,z=(i/16)%16,y=i/256-64;
+   pos.set(x0+x,y,z0+z);
+   if(!p.getBlockState(pos).equals(decoded.get(old)))throw new IllegalStateException("stage preimage drift "+pos);
+   p.setBlockState(pos,decoded.get(now),false);changed++;
+  }
+  if(changed==0)throw new IllegalStateException("empty integrated phase on explicit seam-crossing target");
+  return changed;
+ }
  private static void validateIntents(DetachedTerrain.Snapshot s){
   if(s.postprocess().size()!=24||s.airCarvingMask().size()>1536)throw new IllegalArgumentException("invalid native masks");
   for(var marks:s.postprocess())for(int packed:marks)if(packed<0||packed>4095)throw new IllegalArgumentException("nonlocal packed mark");

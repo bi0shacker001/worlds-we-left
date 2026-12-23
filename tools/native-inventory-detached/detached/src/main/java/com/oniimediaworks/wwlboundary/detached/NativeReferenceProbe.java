@@ -25,12 +25,19 @@ public final class NativeReferenceProbe extends JavaPlugin {
  private volatile DetachedTerrain sampler;
  private volatile VirtualTerrainSource virtualSource;
  private volatile boolean directMode;
+ private volatile boolean integratedMode;
+ private volatile IntegratedVirtualFixture integratedPlan;
  private Set<Target> directTargets=Set.of();
- private final Map<Target,VirtualTerrainSource.ChunkEvidence> directEmitted=new ConcurrentHashMap<>();
+ private final Map<Target,DetachedTerrain.Snapshot> directEmitted=new ConcurrentHashMap<>();
+ private final Map<Target,String> directPins=new ConcurrentHashMap<>();
  private final Set<Target> directValidated=ConcurrentHashMap.newKeySet();
  private final Map<Target,String> fullInitial=new ConcurrentHashMap<>();
  private final java.util.concurrent.atomic.AtomicBoolean directBusy=new java.util.concurrent.atomic.AtomicBoolean();
  private boolean allowExactMarks;
+ private synchronized IntegratedVirtualFixture integrated(CraftWorld world){
+  if(integratedPlan==null)integratedPlan=IntegratedVirtualFixture.prepare(getOrCreateVirtualSource(world),getLogger()::info);
+  return integratedPlan;
+ }
  private boolean isDirect(int x,int z){return directMode&&directTargets.contains(new Target(x,z));}
  private static Set<Target> parseTargets(String spec){
   String[] pairs=spec.split(";",-1);if(pairs.length!=2)throw new IllegalArgumentException("exactly two direct targets");
@@ -57,10 +64,11 @@ public final class NativeReferenceProbe extends JavaPlugin {
   return virtualSource;
  }
  @Override public ChunkGenerator getDefaultWorldGenerator(String name,String id){
-  if(!NAME.equals(name)||!Set.of("detached-reference","detached-direct").contains(id)||!Boolean.getBoolean("wwl.virtual.scratch"))throw new IllegalArgumentException("explicit isolated native reference only");
-  directMode=id.equals("detached-direct");
+  if(!NAME.equals(name)||!Set.of("detached-reference","detached-direct","detached-integrated").contains(id)||!Boolean.getBoolean("wwl.virtual.scratch"))throw new IllegalArgumentException("explicit isolated native reference only");
+  integratedMode=id.equals("detached-integrated");
+  directMode=id.equals("detached-direct")||integratedMode;
   if(directMode){
-   directTargets=parseTargets(System.getProperty("wwl.virtual.direct.targets","-32,31;-31,31"));
+   directTargets=integratedMode?Set.of(new Target(IntegratedVirtualFixture.AX,IntegratedVirtualFixture.CZ),new Target(IntegratedVirtualFixture.BX,IntegratedVirtualFixture.CZ)):parseTargets(System.getProperty("wwl.virtual.direct.targets","-32,31;-31,31"));
    allowExactMarks=Boolean.getBoolean("wwl.virtual.direct.allow-exact-marks");
   }
   return new ChunkGenerator(){
@@ -77,11 +85,21 @@ public final class NativeReferenceProbe extends JavaPlugin {
     try{
      if(!(info instanceof CraftWorld w)||!(data instanceof CraftChunkData cd)||!(cd.getHandle() instanceof ProtoChunk p)||
         !w.getName().equals(NAME)||w.getSeed()!=SEED)throw new IllegalStateException("direct scratch identity");
-     var evidence=getOrCreateVirtualSource(w).chunk(cx,cz);
-     if(!allowExactMarks&&!evidence.dryReplayEligible())throw new IllegalStateException("non-dry direct source; explicit exact-mark scratch trial required");
-     DirectVirtualEmission.emit(p,evidence.snapshot());
-     if(directEmitted.putIfAbsent(target,evidence)!=null)throw new IllegalStateException("duplicate direct noise callback");
-     getLogger().info("WWL VIRTUAL DIRECT NOISE "+cx+","+cz+" digest="+evidence.digest()+" marks="+evidence.markCount()+" fluids="+evidence.nonAirFluidCells());
+     DetachedTerrain.Snapshot exact;
+     String sourcePin;int marks,fluids;
+     if(integratedMode){
+      var planned=integrated(w).entry(cx,cz);
+      exact=planned.output();sourcePin=planned.sourceDigest()+":plan="+planned.planDigest();marks=planned.marks();fluids=planned.fluids();
+      DirectVirtualEmission.emitIntegrated(p,planned,getLogger()::info);
+     }else{
+      var evidence=getOrCreateVirtualSource(w).chunk(cx,cz);
+      if(!allowExactMarks&&!evidence.dryReplayEligible())throw new IllegalStateException("non-dry direct source; explicit exact-mark scratch trial required");
+      exact=evidence.snapshot();sourcePin=evidence.digest();marks=evidence.markCount();fluids=evidence.nonAirFluidCells();
+     }
+     if(!integratedMode)DirectVirtualEmission.emit(p,exact);
+     if(directEmitted.putIfAbsent(target,exact)!=null)throw new IllegalStateException("duplicate direct noise callback");
+     directPins.put(target,sourcePin);
+     getLogger().info("WWL VIRTUAL DIRECT NOISE "+cx+","+cz+" digest="+sourcePin+" marks="+marks+" fluids="+fluids);
     }catch(RuntimeException|Error ex){getLogger().log(java.util.logging.Level.SEVERE,"WWL VIRTUAL DIRECT NOISE FAILED "+target,ex);throw ex;}
    }
    @Override public void generateCaves(WorldInfo info,Random ignored,int cx,int cz,ChunkData data){
@@ -90,9 +108,9 @@ public final class NativeReferenceProbe extends JavaPlugin {
      try{
       if(!(data instanceof CraftChunkData cd)||!(cd.getHandle() instanceof ProtoChunk p))throw new IllegalStateException("expected direct ProtoChunk");
       var source=Objects.requireNonNull(directEmitted.get(target),"missing analytical direct source");
-      DirectVirtualEmission.transferCarverIntents(p,source.snapshot());
+      DirectVirtualEmission.transferCarverIntents(p,source);
       if(!directValidated.add(target))throw new IllegalStateException("duplicate direct cave callback");
-      getLogger().info("WWL VIRTUAL DIRECT PREFEATURE PASS "+cx+","+cz+" states=98304 quarts=1536 exact marks="+source.markCount()+" source="+source.digest());
+      getLogger().info("WWL VIRTUAL DIRECT PREFEATURE PASS "+cx+","+cz+" states=98304 quarts=1536 exact marks="+source.postprocess().stream().mapToInt(List::size).sum()+" source="+directPins.get(target));
      }catch(RuntimeException|Error ex){getLogger().log(java.util.logging.Level.SEVERE,"WWL VIRTUAL DIRECT CARVERS FAILED "+target,ex);throw ex;}
      return;
     }
