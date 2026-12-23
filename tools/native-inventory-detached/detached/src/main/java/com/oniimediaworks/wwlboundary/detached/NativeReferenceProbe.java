@@ -26,6 +26,18 @@ public final class NativeReferenceProbe extends JavaPlugin {
  private volatile VirtualTerrainSource virtualSource;
  private volatile boolean directMode;
  private volatile boolean integratedMode;
+ private volatile boolean playerMode;
+ private NativePlayerGate playerGate;
+ boolean playerMode(){return playerMode;}
+ private boolean isIntegratedTarget(int x,int z){return integratedMode&&z==IntegratedVirtualFixture.CZ&&(x==IntegratedVirtualFixture.AX||x==IntegratedVirtualFixture.BX);}
+ @Override public void onEnable(){
+  if(Boolean.getBoolean("wwl.virtual.player-scratch"))try{
+   Class.forName("ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader$PlayerChunkLoaderData",true,getServer().getClass().getClassLoader());
+   Class.forName("ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder",true,getServer().getClass().getClassLoader());
+  }catch(ClassNotFoundException ex){throw new IllegalStateException("exact startup native agents unavailable",ex);}
+  playerGate=new NativePlayerGate(this);
+  getServer().getPluginManager().registerEvents(playerGate,this);
+ }
  private volatile IntegratedVirtualFixture integratedPlan;
  private Set<Target> directTargets=Set.of();
  private final Map<Target,DetachedTerrain.Snapshot> directEmitted=new ConcurrentHashMap<>();
@@ -35,7 +47,7 @@ public final class NativeReferenceProbe extends JavaPlugin {
  private final java.util.concurrent.atomic.AtomicBoolean directBusy=new java.util.concurrent.atomic.AtomicBoolean();
  private boolean allowExactMarks;
  private synchronized IntegratedVirtualFixture integrated(CraftWorld world){
-  if(integratedPlan==null)integratedPlan=IntegratedVirtualFixture.prepare(getOrCreateVirtualSource(world),getLogger()::info);
+  if(integratedPlan==null)integratedPlan=IntegratedVirtualFixture.prepare(getOrCreateVirtualSource(world),getLogger()::info,playerMode);
   return integratedPlan;
  }
  private boolean isDirect(int x,int z){return directMode&&directTargets.contains(new Target(x,z));}
@@ -57,6 +69,7 @@ public final class NativeReferenceProbe extends JavaPlugin {
  private final java.util.concurrent.atomic.AtomicBoolean profileBusy=new java.util.concurrent.atomic.AtomicBoolean();
  @Override public void onDisable(){
   profileWorker.shutdownNow();
+  if(playerGate!=null)playerGate.close();
   if(directMode){World w=getServer().getWorld(NAME);if(w!=null)w.removePluginChunkTickets(this);}
  }
  private synchronized VirtualTerrainSource getOrCreateVirtualSource(CraftWorld w){
@@ -64,11 +77,12 @@ public final class NativeReferenceProbe extends JavaPlugin {
   return virtualSource;
  }
  @Override public ChunkGenerator getDefaultWorldGenerator(String name,String id){
-  if(!NAME.equals(name)||!Set.of("detached-reference","detached-direct","detached-integrated").contains(id)||!Boolean.getBoolean("wwl.virtual.scratch"))throw new IllegalArgumentException("explicit isolated native reference only");
-  integratedMode=id.equals("detached-integrated");
+  if(!NAME.equals(name)||!Set.of("detached-reference","detached-direct","detached-integrated","detached-integrated-player").contains(id)||!Boolean.getBoolean("wwl.virtual.scratch"))throw new IllegalArgumentException("explicit isolated native reference only");
+  playerMode=id.equals("detached-integrated-player");
+  integratedMode=id.equals("detached-integrated")||playerMode;
   directMode=id.equals("detached-direct")||integratedMode;
   if(directMode){
-   directTargets=integratedMode?Set.of(new Target(IntegratedVirtualFixture.AX,IntegratedVirtualFixture.CZ),new Target(IntegratedVirtualFixture.BX,IntegratedVirtualFixture.CZ)):parseTargets(System.getProperty("wwl.virtual.direct.targets","-32,31;-31,31"));
+   directTargets=playerMode?Set.of(new Target(-21,22),new Target(-20,22),new Target(-32,31)):integratedMode?Set.of(new Target(IntegratedVirtualFixture.AX,IntegratedVirtualFixture.CZ),new Target(IntegratedVirtualFixture.BX,IntegratedVirtualFixture.CZ)):parseTargets(System.getProperty("wwl.virtual.direct.targets","-32,31;-31,31"));
    allowExactMarks=Boolean.getBoolean("wwl.virtual.direct.allow-exact-marks");
   }
   return new ChunkGenerator(){
@@ -87,16 +101,17 @@ public final class NativeReferenceProbe extends JavaPlugin {
         !w.getName().equals(NAME)||w.getSeed()!=SEED)throw new IllegalStateException("direct scratch identity");
      DetachedTerrain.Snapshot exact;
      String sourcePin;int marks,fluids;
-     if(integratedMode){
+     if(isIntegratedTarget(cx,cz)){
       var planned=integrated(w).entry(cx,cz);
       exact=planned.output();sourcePin=planned.sourceDigest()+":plan="+planned.planDigest();marks=planned.marks();fluids=planned.fluids();
+      if(playerMode)playerGate.reserve(cx,cz,sourcePin,exact);
       DirectVirtualEmission.emitIntegrated(p,planned,getLogger()::info);
      }else{
       var evidence=getOrCreateVirtualSource(w).chunk(cx,cz);
-      if(!allowExactMarks&&!evidence.dryReplayEligible())throw new IllegalStateException("non-dry direct source; explicit exact-mark scratch trial required");
+      if((playerMode||!allowExactMarks)&&!evidence.dryReplayEligible())throw new IllegalStateException("non-dry direct source; explicit exact-mark scratch trial required");
       exact=evidence.snapshot();sourcePin=evidence.digest();marks=evidence.markCount();fluids=evidence.nonAirFluidCells();
      }
-     if(!integratedMode)DirectVirtualEmission.emit(p,exact);
+     if(!isIntegratedTarget(cx,cz)){if(playerMode)playerGate.reserve(cx,cz,sourcePin,exact);DirectVirtualEmission.emit(p,exact);}
      if(directEmitted.putIfAbsent(target,exact)!=null)throw new IllegalStateException("duplicate direct noise callback");
      directPins.put(target,sourcePin);
      getLogger().info("WWL VIRTUAL DIRECT NOISE "+cx+","+cz+" digest="+sourcePin+" marks="+marks+" fluids="+fluids);
@@ -110,6 +125,7 @@ public final class NativeReferenceProbe extends JavaPlugin {
       var source=Objects.requireNonNull(directEmitted.get(target),"missing analytical direct source");
       DirectVirtualEmission.transferCarverIntents(p,source);
       if(!directValidated.add(target))throw new IllegalStateException("duplicate direct cave callback");
+      if(playerMode)playerGate.carversVerified(cx,cz);
       getLogger().info("WWL VIRTUAL DIRECT PREFEATURE PASS "+cx+","+cz+" states=98304 quarts=1536 exact marks="+source.postprocess().stream().mapToInt(List::size).sum()+" source="+directPins.get(target));
      }catch(RuntimeException|Error ex){getLogger().log(java.util.logging.Level.SEVERE,"WWL VIRTUAL DIRECT CARVERS FAILED "+target,ex);throw ex;}
      return;
@@ -198,7 +214,7 @@ public final class NativeReferenceProbe extends JavaPlugin {
  }
 
  private boolean directCommand(String[] args){
-  if(!directMode||args.length!=2)throw new IllegalArgumentException("direct fixture only: wwlvirtualdirect <chunk x> <chunk z>");
+  if(!directMode||playerMode||args.length!=2)throw new IllegalArgumentException("direct fixture only: wwlvirtualdirect <chunk x> <chunk z>");
   int x=Integer.parseInt(args[0]),z=Integer.parseInt(args[1]);Target t=new Target(x,z);
   World world=getServer().getWorld(NAME);
   if(!(world instanceof CraftWorld w)||!directTargets.contains(t)||!w.getPlayers().isEmpty())throw new IllegalStateException("direct scratch domain");

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Source-only CI helper. JDK21, ASM 9.7.1 core/tree, exact Paper133 server jar.
 set -euo pipefail
-[[ "${GITHUB_ACTIONS:-}" == true && "${WWL_DESIGNATED_BUILD:-}" == 1 ]] || exit 2
+test "${WWL_DESIGNATED_BUILD:-}" = 1 || { echo "Designated build infrastructure required"; exit 2; }
 cd "$(dirname "$0")"
 : "${PAPER133_JAR:?must supply exact remapped server jar}"
 : "${ASM_JAR:?must supply pinned ASM 9.7.1 core jar}"

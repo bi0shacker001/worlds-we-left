@@ -1,8 +1,8 @@
-name: WWL actual native terrain grade structure and ecology phase integration
+name: WWL actual native graded phased player-view lazy admission
 on:
   workflow_dispatch:
   push:
-    branches: [ci/actual-native-integrated-phases]
+    branches: [ci/actual-native-player-lazy]
 permissions:
   contents: read
 jobs:
@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        probe: [integrated]
+        probe: [player]
     env:
       WWL_DESIGNATED_BUILD: '1'
       WWL_NATIVE_PROBE: ${{ matrix.probe }}
@@ -24,16 +24,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Compile exact pinned Paper native adapter
         run: bash tools/native-inventory-detached/ci-build.sh
       - name: Test public-seed isolated exact native runtime
-        run: python3 tools/native-inventory-detached/run-ci.py
-      - name: Upload exact public top visible block map only
-        uses: actions/upload-artifact@v4
-        with:
-          name: WWL-public-native-integrated-two-chunk-map
-          retention-days: 14
-          if-no-files-found: error
-          path: |
-            ${{ env.WWL_NATIVE_OUTPUT }}/top-map-artifact/top-block-map.json
-            ${{ env.WWL_NATIVE_OUTPUT }}/top-map-artifact/SHA256SUMS
+        run: python3 tools/native-inventory-detached/player-ci.py

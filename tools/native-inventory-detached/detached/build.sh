@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 : "${PAPER_RUNTIME:?Set extracted exact Paper 1.21.1 build133 runtime directory}"
 CP="$(find "$PAPER_RUNTIME/libraries" "$PAPER_RUNTIME/versions" -name '*.jar' -printf '%p:')"
+if [[ -n "${WWL_NATIVE_BRIDGE_CP:-}" ]];then CP="$WWL_NATIVE_BRIDGE_CP:$CP";fi
 mkdir -p build/classes
 sha256sum src/main/java/com/oniimediaworks/wwlboundary/detached/VirtualTerrainSource.java
 grep -n 'Identity' src/main/java/com/oniimediaworks/wwlboundary/detached/VirtualTerrainSource.java

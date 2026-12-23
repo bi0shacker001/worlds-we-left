@@ -25,7 +25,8 @@ final class IntegratedVirtualFixture {
  private IntegratedVirtualFixture(Map<Integer,Entry> entries,int grade,String digest){this.entries=Map.copyOf(entries);this.grade=grade;this.digest=digest;}
  Entry entry(int cx,int cz){if(cz!=CZ||!entries.containsKey(cx))throw new IllegalArgumentException("outside integrated reservation");return entries.get(cx);}
  int grade(){return grade;}String digest(){return digest;}
- static String reservationToken(long seed){return sha(RULE+":"+seed+":"+REGION+":"+PAD+":"+BUILDING+":spruce-root-seam:z"+TREE_Z);}
+ static String reservationToken(long seed){return reservationToken(seed,false);}
+ static String reservationToken(long seed,boolean testRaise){return sha(RULE+":"+seed+":"+REGION+":"+PAD+":"+BUILDING+":spruce-root-seam:z"+TREE_Z+":raise="+testRaise);}
  static boolean in(Rect r,int x,int z){return x>=r.minX()&&x<=r.maxX()&&z>=r.minZ()&&z<=r.maxZ();}
  static boolean air(String s){return s.equals("minecraft:air")||s.equals("minecraft:cave_air")||s.equals("minecraft:void_air");}
  static String sha(String s){return RegistryFingerprint.sha(s.getBytes(StandardCharsets.UTF_8));}
@@ -37,8 +38,9 @@ final class IntegratedVirtualFixture {
  private static String changesDigest(Map<Pos,String> edits){var b=new StringBuilder();edits.entrySet().stream().sorted(Map.Entry.comparingByKey(ORDER)).forEach(e->b.append(e.getKey()).append('=').append(e.getValue()).append('\n'));return sha(b.toString());}
  private static DetachedTerrain.Snapshot withBlocks(DetachedTerrain.Snapshot old,List<String> states){return new DetachedTerrain.Snapshot(states,old.biomes(),old.postprocess(),old.airCarvingMask(),0,0,0,0);}
  private static boolean intersectsCarve(DetachedTerrain.Snapshot s,Pos p){int i=idx(p.x(),p.y(),p.z());return i/64<s.airCarvingMask().size()&&(s.airCarvingMask().get(i/64)&(1L<<(i%64)))!=0;}
- static IntegratedVirtualFixture prepare(VirtualTerrainSource source,java.util.function.Consumer<String> log){
-  long seed=source.identity().seed();String reserved=reservationToken(seed);
+ static IntegratedVirtualFixture prepare(VirtualTerrainSource source,java.util.function.Consumer<String> log){return prepare(source,log,false);}
+ static IntegratedVirtualFixture prepare(VirtualTerrainSource source,java.util.function.Consumer<String> log,boolean testRaise){
+  long seed=source.identity().seed();String reserved=reservationToken(seed,testRaise);
   // Exact horizontal footprints and closed ownership policy have been established
   // BEFORE the first analytical native sample. Absolute Y is resolved from actual terrain.
   log.accept("WWL INTEGRATED RESERVE region="+REGION+" pad="+PAD+" structure="+BUILDING+" pin="+reserved);
@@ -56,7 +58,7 @@ final class IntegratedVirtualFixture {
    if(!"minecraft:snowy_taiga".equals(col.biome(col.groundY())))throw new IllegalArgumentException("fixture biome differs");
    grounds.put(((long)x<<32)|(z&0xffffffffL),col.groundY());samples.add(col.groundY());
   }
-  Collections.sort(samples);int grade=samples.get(samples.size()/2);
+  Collections.sort(samples);int grade=samples.get(samples.size()/2)+(testRaise?1:0);
   Map<Pos,String> graded=new HashMap<>();
   String grass=decode("minecraft:grass_block[snowy=false]");
   for(int z=PAD.minZ();z<=PAD.maxZ();z++)for(int x=PAD.minX();x<=PAD.maxX();x++){
@@ -77,6 +79,7 @@ final class IntegratedVirtualFixture {
    }
   }
   graded.entrySet().removeIf(e->read(data,e.getKey()).equals(e.getValue()));
+  if(testRaise&&graded.isEmpty())throw new IllegalStateException("player fixture requires actual nonzero grading");
   for(var e:graded.entrySet()){
    if(intersectsCarve(nativeChunks.get(Math.floorDiv(e.getKey().x(),16)).snapshot(),e.getKey()))throw new IllegalArgumentException("grade intersects exact native AIR carver bit");
    put(data,e.getKey(),e.getValue());

@@ -62,3 +62,48 @@ UUID, unregistered, durable-ready and error denial. Actual JVM verification,
 real queue lifecycle, multiple concurrent managed/unmanaged players,
 disconnect/timeouts, retries, and native tick/access gate need separate
 controlled dedicated server tests. No live installation.
+
+## v2 managed dry pre-postprocess gate (source only)
+
+This separate revision adds a guard to the original exact loader class
+before ALOAD26 at native offset1055 (postProcessGeneration invocation
+@1057). False takes existing flush/RETURN @1121; original predequeue
+protection at @1091 remains intact. Native FULL admission and ticket-stage
+logic untouched. The new tests verify two exact boolean branch sites and
++23 real instructions. Not compiled or run yet.
+
+Adapter must use
+`Guard.registerDry(worldName, worldUuid, durableReady, exactDrySample, LevelChunk.class)`
+instead of the ordinary registration for the explicit managed dry sample.
+Ordinary registration deliberately does **not** authorize managed native
+postprocessing. Known unmanaged worlds pass unchanged. Exact sample
+eligibility is a fast predicate supplied by the trusted scratch adapter
+(and remains separate from the durable receipt predicate). A receipt before
+required postprocessing is treated as an ordering error and denied.
+Registration performs unique resource-byte pin checks for the following
+original Paper133 classes outside the queue hot path:
+- LevelChunk db5f752d2665bf1ba762e0d6b903aa03c1f0290acf1e6c5ea7b0b70e7dde4eec
+- ChunkAccess 9e4dd04a79afe1a69344fdd46c2579f0e1b86c59b1d6c0c248d473eaf6a3387e
+- UpgradeData 9293dc81bd2db3c23575aae6424c39b67f785cd64726b277bb1083262131a200
+- UpgradeData$BlockFixers a8b3fb81973ac59642a7e73a47f1c29ee52aa59edc90db4977d9db5cc3b64c
+- UpgradeData$BlockFixers$4 343a28a9d84c3102e1c0d4cb9c55bdecec7934da38e6736185462762c9724aab
+- UpgradeData$BlockFixer 5f16b9010c607630c2883edaf28d77dc23b9b9b99f4c4b8f929d634e3e1919b8
+
+For exact known LevelChunk (not subclass) and exact local x/z, the read-only
+empty gate requires all postprocessing section lists null/empty, actual
+pendingBlockEntities empty, UpgradeData index/sides empty plus both private
+neighbor block/fluid tick lists empty, exact singleton native LEAVES fixer
+and all sets in that fixer's current-thread queue empty. The native caller
+has already passed the tick-thread check; ThreadLocal.get may initialize a
+fresh empty list, but does not execute a fixer or mutate world blocks.
+Unexpected classes, reflection issues, malformed/unknown state or missing
+registration fail closed; no marks cleared, no queue mutation, no postprocess
+flag set. Qualified call still executes ordinary native postProcessGeneration
+and its done flag, after which the separate final semantic audit and durable
+receipt must precede packet dequeue. Do not call native postprocessing from
+other paths on managed uncommitted chunks unless separately qualified.
+Resource hash is not proof against an arbitrary competing runtime
+transformer; first scratch scope must exclude such transformers/other plugins.
+Native proof needs actual positive dry-empty case and negative nonempty marks,
+pending BE, both neighbor tick lists, fixer queue and wrong/absent scope.
+Designated CI only; no local builds.

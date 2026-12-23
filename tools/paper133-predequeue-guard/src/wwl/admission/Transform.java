@@ -44,6 +44,26 @@ public final class Transform {
    if(n instanceof LabelNode l&&incoming.contains(l)){require(target==null||target==l,"ambiguous native flush label");target=l;}
   }
   require(target!=null,"missing existing native not-ready branch target");
+  // Native offset1057 calls postProcessGeneration after testing the
+  // done flag. Intercept its ALOAD 26 receiver at 1055 before any effect.
+  List<MethodInsnNode> postCalls=new ArrayList<>();
+  for(AbstractInsnNode n:method.instructions)if(n instanceof MethodInsnNode m&&is(m,"net/minecraft/world/level/chunk/LevelChunk","postProcessGeneration","()V"))postCalls.add(m);
+  require(postCalls.size()==1,"expected one native postprocess call");
+  AbstractInsnNode postAnchor=prev(postCalls.get(0)),doneBranch=prev(postAnchor),doneCall=prev(doneBranch),doneReceiver=prev(doneCall);
+  require(var(postAnchor,ALOAD,26)&&doneBranch instanceof JumpInsnNode j&&j.getOpcode()==IFNE&&
+   doneCall instanceof MethodInsnNode d&&is(d,"ca/spottedleaf/moonrise/patches/chunk_system/level/chunk/ChunkSystemLevelChunk","moonrise$isPostProcessingDone","()Z")&&var(doneReceiver,ALOAD,26),"native pre-postprocess shape changed");
+  InsnList pre=new InsnList();
+  pre.add(new VarInsnNode(ALOAD,0));
+  pre.add(new FieldInsnNode(GETFIELD,TARGET,"world","L"+WORLD+";"));
+  pre.add(new MethodInsnNode(INVOKEVIRTUAL,LEVEL,"getWorld","()L"+CRAFT_WORLD+";",false));
+  pre.add(new InsnNode(DUP));
+  pre.add(new MethodInsnNode(INVOKEVIRTUAL,CRAFT_WORLD,"getName","()Ljava/lang/String;",false));
+  pre.add(new InsnNode(SWAP));
+  pre.add(new MethodInsnNode(INVOKEVIRTUAL,CRAFT_WORLD,"getUID","()Ljava/util/UUID;",false));
+  pre.add(new VarInsnNode(ILOAD,24));pre.add(new VarInsnNode(ILOAD,25));pre.add(new VarInsnNode(ALOAD,26));
+  pre.add(new MethodInsnNode(INVOKESTATIC,GUARD,"canPostprocess","(Ljava/lang/String;Ljava/util/UUID;IILjava/lang/Object;)Z",false));
+  pre.add(new JumpInsnNode(IFEQ,target));
+  method.instructions.insertBefore(postAnchor,pre);
   // At exact offset1091 (after postProcessGeneration and its native queue
   // revalidation), intercept before offset1095 dequeue, with empty operand stack.
   InsnList guard=new InsnList();
