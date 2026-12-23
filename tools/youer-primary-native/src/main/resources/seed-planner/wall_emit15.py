@@ -181,7 +181,7 @@ def run(layout,grade,profile,contour,out,bridge_reservations=None):
    k=(i+j)%n
    if k not in wet_points:continue
    for t in sq(line[k],1):
-    if t in water and t in wallmask and t not in piercols and N[t][4]>=2:candidates.append((abs(j),abs(t[0]-line[k][0])+abs(t[1]-line[k][1]),k,t))
+    if t in water and t in wallmask and t not in piercols and N[t][4]>=2 and (N[t][5] is None or N[t][5].startswith("minecraft:water[")):candidates.append((abs(j),abs(t[0]-line[k][0])+abs(t[1]-line[k][1]),k,t))
   for _,__,k,t in sorted(candidates):
    if preserve_water(t):
     piercols.add(t);pier_stations.append(k);pier_shifts+=t!=q;break

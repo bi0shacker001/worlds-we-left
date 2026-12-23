@@ -46,3 +46,13 @@ normal fresh-world behavior. New held source adds height-state local
 wall reroute and exact small retaining-station alternatives before
 rejecting an otherwise viable site, and verifies the wall truly encloses
 existing parcel, roads, plaza and bridge occupancy.
+
+Actual native frozen-ocean preflight caught a profile/writer ground mismatch
+(ice/packed ice/snow/obsidian classification). Both now use one explicit
+stock native geology classifier shared with Paper. Normal ice is a frozen
+wet surface, not a dry grade or pier target; stable ice/snow geology remains
+actual support. Native survey adds aligned wet-state records without changing
+its seven-column layout. Wet wall piers cannot nominate frozen/vegetation
+columns; suspended wall spans preserve them. No relaxed cut/fill limits.
+Failure diagnostics now use a direct allowed artifact directory (no relative
+parent traversal).

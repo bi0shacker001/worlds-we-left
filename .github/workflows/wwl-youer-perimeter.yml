@@ -55,5 +55,5 @@ jobs:
         if: failure()
         with:
           name: WWL-Youer-perimeter-diagnostics-no-world
-          path: ${{ env.WWL_YOUER_PRIMARY_RUNTIME }}/../perimeter-diagnostics/
+          path: ${{ env.WWL_YOUER_DIAGNOSTICS }}/
           if-no-files-found: ignore

@@ -6,17 +6,7 @@ import java.util.*;
 /** Loader-neutral native evidence adapter on exact Youer detached sampler. */
 final class YouerTerrainSource {
  static final int MIN_Y=-64,MAX_Y=319;
-  private static final Set<String> GEOLOGY=Set.of("bedrock","stone","deepslate","granite","diorite","andesite",
- "tuff","calcite","dripstone_block","gravel","sand","red_sand","sandstone","red_sandstone","dirt","coarse_dirt",
- "grass_block","podzol","mycelium","mud","clay","rooted_dirt","terracotta","white_terracotta","orange_terracotta",
- "yellow_terracotta","brown_terracotta","red_terracotta","light_gray_terracotta","packed_mud","moss_block",
- "snow_block","packed_ice","blue_ice","ice","basalt","smooth_basalt","blackstone","obsidian",
- "coal_ore","iron_ore","copper_ore","gold_ore","redstone_ore","lapis_ore","diamond_ore","emerald_ore",
- "deepslate_coal_ore","deepslate_iron_ore","deepslate_copper_ore","deepslate_gold_ore","deepslate_redstone_ore",
- "deepslate_lapis_ore","deepslate_diamond_ore","deepslate_emerald_ore","raw_iron_block","raw_copper_block");
- private static final Set<String> NON_GROUND=Set.of("air","cave_air","void_air","water","lava","snow","powder_snow");
-
- private final YouerDetachedTerrain source; private final LinkedHashMap<Long,ChunkEvidence> cache=new LinkedHashMap<>(16,.75f,true);
+  private final YouerDetachedTerrain source; private final LinkedHashMap<Long,ChunkEvidence> cache=new LinkedHashMap<>(16,.75f,true);
  YouerTerrainSource(YouerDetachedTerrain source){this.source=source;}
  net.minecraft.world.level.chunk.ProtoChunk surveyProto(int cx,int cz,boolean carvers){return source.surveyProto(cx,cz,carvers);}
  YouerSeedScout.HeightSource scoutHeightSource(){return source.scoutHeightSource();}
@@ -32,7 +22,7 @@ final class YouerTerrainSource {
   List<String> blocks=new ArrayList<>(384);
   for(int y=MIN_Y;y<=MAX_Y;y++)blocks.add(s.blocks().get((y-MIN_Y)*256+lz*16+lx));
   for(int y=MAX_Y;y>=MIN_Y;y--){String v=blocks.get(y-MIN_Y);YouerCityPlan.need(v.startsWith("minecraft:"),"foreign state");int i=v.indexOf('[');String b=v.substring(10,i<0?v.length():i);
-   if(NON_GROUND.contains(b))continue;if(GEOLOGY.contains(b)){ground=y;break;}return Optional.empty();}
+   if(NativeSurfaceKind.skip(v))continue;if(NativeSurfaceKind.geology(b)){ground=y;break;}return Optional.empty();}
   return ground==Integer.MIN_VALUE?Optional.empty():Optional.of(new Column(ground,List.copyOf(blocks)));
  }
  static String digest(YouerDetachedTerrain.Snapshot s){

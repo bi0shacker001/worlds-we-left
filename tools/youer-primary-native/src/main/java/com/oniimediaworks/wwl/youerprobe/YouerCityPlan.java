@@ -154,7 +154,7 @@ final class YouerCityPlan {
    int grade=slice.grade[x+16*z];if(grade==Integer.MIN_VALUE)continue;
    var column=source.sample(k.x*16+x,k.z*16+z).orElseThrow(()->new IllegalArgumentException("unknown terrain substrate"));
    int ground=column.groundY();
-   need(Math.abs(grade-ground)<=maxCutFill,"grade exceeds explicit city cut/fill bound at "+k+" "+x+","+z+" actual="+ground+" planned="+grade);
+   need(Math.abs(grade-ground)<=maxCutFill,"grade exceeds explicit city cut/fill bound at "+k+" "+x+","+z+" actual="+ground+" state="+column.state(ground)+" planned="+grade);
    int sy=Math.min(grade,ground)-1,base=sy;
    int bottom=Math.max(-64,sy-32);
    while(base>=bottom&&air(list.get(idx(x,base,z))))base--;

@@ -8,6 +8,7 @@ export WWL_YOUER_PRIMARY_RUNTIME="$out/runtime"
 echo "WWL_YOUER_PRIMARY_RUNTIME=$out/runtime" >> "$GITHUB_ENV"
 echo "WWL_YOUER_VERIFIED=$out/city-verified" >> "$GITHUB_ENV"
 echo "WWL_YOUER_EVIDENCE=$out/evidence" >> "$GITHUB_ENV"
+echo "WWL_YOUER_DIAGNOSTICS=$out/perimeter-diagnostics" >> "$GITHUB_ENV"
 curl --fail --location --silent --show-error --retry 2 --proto '=https' 'https://mohistmc.com/builds-raw/builds/youer/1.21.1/1055/youer-1.21.1-3b807bbe-server.jar' -o "$out/runtime/youer.jar"
 printf '%s  %s\n' 8ea31bf84f13cb9ecec2d79f9bc6f2296dc886d71f264647b7144e7c4744b1c0 "$out/runtime/youer.jar" | sha256sum --check --strict
 python3 - "$out/runtime/youer.jar" <<'PY'

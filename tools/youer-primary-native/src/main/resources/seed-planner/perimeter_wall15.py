@@ -50,7 +50,8 @@ def native_profile(path):
  d=json.loads(path.read_text());N={}
  for k,c in d['chunks'].items():
   cx,cz=map(int,k.split(','))
-  for x,z,y,s,h,w,dep in c['columns']:N[cx*16+x,cz*16+z]=(y,s,h,w,dep)
+  wet=c.get('surface_wet_states',[None]*len(c['columns']));assert len(wet)==len(c['columns'])
+  for (x,z,y,s,h,w,dep),wetstate in zip(c['columns'],wet):N[cx*16+x,cz*16+z]=(y,s,h,w,dep,wetstate)
  return d,N
 def bounds_for(q,G,N,blocked,max_height=21):
  # 5-wide wall envelope around each point; natural water allowed only as
