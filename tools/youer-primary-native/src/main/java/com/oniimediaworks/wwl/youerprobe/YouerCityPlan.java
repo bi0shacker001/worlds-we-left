@@ -74,15 +74,15 @@ final class YouerCityPlan {
   byte[] raw=Files.readAllBytes(p);need(raw.length<80_000_000,"plan size bound");
   digest=RegistryFingerprint.sha(raw);
   var d=JsonParser.parseString(new String(raw,StandardCharsets.UTF_8)).getAsJsonObject();
-  need(integer(d.get("schema_version"))==1&&d.get("stage").getAsString().equals("terrain-confirmed"),"confirmed public plan required");
+  need(integer(d.get("schema_version"))==1&&d.get("stage").getAsString().equals("terrain-confirmed"),"confirmed world-local plan required");
   maxCutFill=d.has("max_cut_fill")?integer(d.get("max_cut_fill")):12;need(maxCutFill>=0&&maxCutFill<=32,"explicit bounded cut/fill");
-  seed=d.get("world_seed").getAsLong();need(Set.of(42L,123L,20261223L,8675309L).contains(seed),"public test seed only");
+  seed=d.get("world_seed").getAsLong();
   var chunks=d.getAsJsonObject("chunks");need(chunks.size()>0&&chunks.size()<=1600,"bounded city");
   Map<Key,Slice> result=new LinkedHashMap<>();
   for(var e:chunks.entrySet()){
    String[] xy=e.getKey().split(",",-1);need(xy.length==2,"key");
    Key k=new Key(Integer.parseInt(xy[0]),Integer.parseInt(xy[1]));
-   need(Math.abs(k.x)<=1024&&Math.abs(k.z)<=1024&&!result.containsKey(k),"coordinate scope");
+   need(Math.abs((long)k.x)<=1874999&&Math.abs((long)k.z)<=1874999&&!result.containsKey(k),"coordinate scope");
    var c=e.getValue().getAsJsonObject();int[] grades=new int[256];Arrays.fill(grades,Integer.MIN_VALUE);
    need(!c.has("block_entities")||c.getAsJsonArray("block_entities").isEmpty(),"typed BE not in surface qualification");
    for(var r:c.getAsJsonArray("grade_columns")){

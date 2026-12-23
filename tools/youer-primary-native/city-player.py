@@ -3,10 +3,10 @@ import collections,hashlib,json,os,pathlib,re,shutil,subprocess,sys,threading,ti
 assert os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('WWL_DESIGNATED_BUILD')=='1'
 r=pathlib.Path(os.environ['WWL_YOUER_PRIMARY_RUNTIME']).resolve()
 assert r.is_relative_to(pathlib.Path(os.environ['RUNNER_TEMP']).resolve())
-plan=pathlib.Path(os.environ['WWL_CITY_PLAN']).resolve()
-doc=json.loads(plan.read_text());seed=doc['world_seed'];assert seed==8675309
-targets={tuple(map(int,k.split(','))) for k in doc['chunks']};assert len(targets)==905
+seed=int(os.environ.get('WWL_CITY_SEED','123'))
 world='wwl-youer-city-public-scratch'
+plan=r/world/'wwl-generated-city.json'
+doc=None;targets=set()
 assert not (r/world).exists()
 (r/'server.properties').write_text(f'level-name={world}\nlevel-seed={seed}\nserver-ip=127.0.0.1\nserver-port=25593\ngenerate-structures=true\nallow-nether=false\nview-distance=4\nsimulation-distance=3\nenable-rcon=false\nmax-tick-time=-1\nonline-mode=false\nenforce-secure-profile=false\nallow-flight=true\nspawn-protection=0\nlevel-type=minecraft:normal\n')
 (r/'bukkit.yml').write_text('settings:\n  allow-end: false\n')
@@ -15,10 +15,13 @@ subprocess.run(['npm','install','--ignore-scripts','--no-audit','--no-fund','--s
 def absent(k):
  x,z=k;p=r/world/'region'/f'r.{x//32}.{z//32}.mca'
  if not p.exists():return True
- with p.open('rb') as f:f.seek((x%32+32*(z%32))*4);return f.read(4)==bytes(4)
+ with p.open('rb') as f:f.seek((x%32+32*(z%32))*4);header=f.read(4)
+ print('WWL far-slot probe',k,p.name,p.stat().st_size,header.hex(),flush=True)
+ return header in (b'',bytes(4))
 def visit(restart):
+ global doc,targets
  proc=subprocess.Popen(['java','-Xms1G','-Xmx6G','-XX:ActiveProcessorCount=3','-Dterminal.jline=false','-Dterminal.ansi=false',
-   f'-Dwwl.youer.plan={plan}',f'-Dwwl.youer.world-root={r/world}','-jar','youer.jar','nogui'],cwd=r,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
+   '-Dwwl.youer.site-center-x=-64','-Dwwl.youer.site-center-z=128','-Dwwl.youer.survey-width=768','-Dwwl.youer.survey-depth=1024','-Dwwl.youer.site-attempts=2',f'-Dwwl.youer.world-root={r/world}','-jar','youer.jar','nogui'],cwd=r,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
  lines=[];botlogs=[];received=set();fail=[];bot=None
  def reader():
   for l in proc.stdout:
@@ -43,11 +46,16 @@ def visit(restart):
  def cmd(s):proc.stdin.write(s+'\n');proc.stdin.flush()
  def seen(s):return any(s in l for l in lines)
  try:
-  wait(lambda:seen('Done ('),'server startup',1800)
-  assert seen('3b807bbe') and seen('WWL YOUER CITY READY 905')
+  wait(lambda:seen('Done ('),'server startup',3600)
+  doc=json.loads(plan.read_text());assert doc['world_seed']==seed and doc['runtime_planner_version']=='wwl-runtime-plan-v41'
+  targets={tuple(map(int,k.split(','))) for k in doc['chunks']};assert targets and doc['program_counts']['home']>=50
+  assert seen('3b807bbe') and seen('WWL YOUER CITY READY '+str(len(targets)))
   if not restart:assert seen('WWL YOUER CITY PLAZA')
   for rule in ('randomTickSpeed 0','doWeatherCycle false','doDaylightCycle false','doMobSpawning false','spectatorsGenerateChunks true'):cmd('gamerule '+rule)
   sx,sy,sz=doc['spawn'];home=sx//16,sz//16
+  if not restart:
+   far=max(targets,key=lambda k:abs(k[0]-home[0])+abs(k[1]-home[1]))
+   assert absent(far),('far slot already present immediately at startup',far)
   bot=subprocess.Popen(['node','bot.cjs'],cwd=client,env=dict(os.environ,WWL_BOT_SECONDS='4000'),stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
   threading.Thread(target=clientreader,args=(bot,),daemon=True).start()
   wait(lambda:any('BOT_PLAY' in l for l in botlogs),'ordinary player join')
@@ -57,6 +65,7 @@ def visit(restart):
    assert not seen('WWL YOUER CITY APPLIED')
   else:
    far=max(targets,key=lambda k:abs(k[0]-home[0])+abs(k[1]-home[1]))
+   print('WWL far client membership',far,far in received,flush=True)
    assert far not in received and absent(far)
    print('WWL ordinary first join',home,'far slot absent',far,flush=True)
    xmin=min(x for x,z in targets);xmax=max(x for x,z in targets);zmin=min(z for x,z in targets);zmax=max(z for x,z in targets)
@@ -68,7 +77,7 @@ def visit(restart):
     cmd(f'tp WWLCIProbe {a[0]*16+8.5} 200 {a[1]*16+8.5}')
     wait(lambda:want<=received,'player view '+str(a),210)
     print('WWL ordinary demand',a,'delivered',len(received&targets),flush=True)
-   assert seen('WWL YOUER CITY APPLIED 905/905')
+   assert seen('WWL YOUER CITY APPLIED '+str(len(targets))+'/'+str(len(targets)))
    cmd(f'tp WWLCIProbe {sx+0.5} {sy} {sz+0.5}')
    time.sleep(3)
   cmd('save-all flush');wait(lambda:seen('Saved the game'),'save')
@@ -84,7 +93,7 @@ def visit(restart):
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parent.parent/'native-inventory-detached'))
 from cold_city_player import verify
 def audit(label):
- pins=json.loads((r/'youer-preflight.json').read_text());assert pins['plan_sha256']==hashlib.sha256(plan.read_bytes()).hexdigest() and set(pins['chunks'])==set(doc['chunks'])
+ pins=json.loads((r/world/'wwl-generated-city-proof.json').read_text());assert pins['plan_sha256']==hashlib.sha256(plan.read_bytes()).hexdigest() and set(pins['chunks'])==set(doc['chunks'])
  proof=r.parent/label;proof.mkdir();commits={}
  for k,v in pins['chunks'].items():
   x,z=map(int,k.split(','));commits[x,z]={'protected':v['protected_digest'],'marks':v['native_marks']}
@@ -96,7 +105,8 @@ n=visit(False);a=audit('first');m=visit(True);b=audit('restart')
 assert n==len(targets) and a==b
 art=r.parent/'city-verified';art.mkdir()
 (art/'proof.json').write_text(json.dumps({'plan_sha256':hashlib.sha256(plan.read_bytes()).hexdigest(),'first_received':n,'restart_received':m,'before_restart':a,'after_restart':b,'runtime':'public Youer 1055 bare native player qualification'},sort_keys=True)+'\n')
-shutil.copyfile(r/'youer-preflight.json',art/'youer-preflight.json')
+shutil.copyfile(r/world/'wwl-generated-city-proof.json',art/'youer-preflight.json')
+shutil.copyfile(plan,art/'city-plan.json')
 shutil.copyfile(r/'mods'/'WWLYouerNativeCity.jar',art/'WWLYouerNativeCity.jar')
 shutil.copyfile(plan,art/'city-plan.json')
 (art/'SHA256SUMS').write_text(''.join(hashlib.sha256(f.read_bytes()).hexdigest()+'  '+f.name+'\n' for f in sorted(art.iterdir()) if f.is_file()))

@@ -29,20 +29,18 @@ import com.oniimediaworks.wwl.youerprobe.YouerCityPlan.Key;
  * futures. Per-chunk ownership begins after CARVERS and ends before LIGHT. */
 @Mod("wwl_youer_city")
 public final class YouerCityEngine {
- static final String PLAN="f6ffbc1714b2ff2b662b2ef71cf0a71c5fcd879979e671a0bce18d9592eaec1c";
- static final long SEED=8675309L;
+ static volatile long SEED;
  static final boolean HOSTED="true".equals(System.getenv("GITHUB_ACTIONS"))&&"1".equals(System.getenv("WWL_DESIGNATED_BUILD"));
  static final String WORLD=HOSTED?"wwl-youer-city-public-scratch":"world";
- final JsonObject accepted;
- final String certificate;
+ final boolean resume;
  static final Path ROOT=Path.of(System.getProperty("wwl.youer.world-root",WORLD)).toAbsolutePath().normalize();
  static final AtomicInteger completed=new AtomicInteger();
  static final ConcurrentHashMap<Long,ChunkAccess> entered=new ConcurrentHashMap<>();
  static volatile Map<Long,Slice> slices=Map.of();
  static volatile Map<Long,Integer> distance=Map.of();
  static volatile boolean ready;
- final YouerCityPlan plan;
- final BlockPos spawn;
+ YouerCityPlan plan;
+ BlockPos spawn;
  static void need(boolean b,String why){
   if(!b){System.err.println("WWL YOUER CITY FAIL "+why);throw new IllegalStateException("WWL YOUER CITY FAIL "+why);}
  }
@@ -78,31 +76,12 @@ public final class YouerCityEngine {
  public YouerCityEngine()throws Exception {
   need((HOSTED||Boolean.getBoolean("wwl.youer.fresh-test"))&&WORLD.equals(ROOT.getFileName().toString())
        &&ROOT.equals(Path.of(WORLD).toAbsolutePath().normalize())&&!Files.isSymbolicLink(ROOT),"wrong test world binding");
-  if(HOSTED){accepted=null;certificate=PLAN;}
-  else {
-   var cert=Path.of("wwl-city","youer-preflight.json");
-   certificate=RegistryFingerprint.sha(Files.readAllBytes(cert));
-   need(certificate.equals(System.getProperty("wwl.youer.acceptance-sha")),"unbound Youer acceptance");
-   accepted=JsonParser.parseString(Files.readString(cert)).getAsJsonObject();
-   need(PLAN.equals(accepted.get("plan_sha256").getAsString())&&accepted.get("world_seed").getAsLong()==SEED,"foreign acceptance");
-  }
-  Path tag=ROOT.resolve("wwl-youer-city.sha256");
-  if(Files.exists(tag))need(!Files.isSymbolicLink(tag)&&certificate.equals(Files.readString(tag).trim()),"changed world acceptance");
-  else {
-   need(!Files.exists(ROOT.resolve("region"))&&!Files.exists(ROOT.resolve("level.dat")),"refusing existing world without WWL identity");
-   Files.createDirectories(ROOT);
-   Files.writeString(tag,certificate+"\n",StandardOpenOption.CREATE_NEW);
-  }
-  Path file=Path.of(System.getProperty("wwl.youer.plan")).toRealPath();
-  need(PLAN.equals(RegistryFingerprint.sha(Files.readAllBytes(file))),"public plan hash");
-  plan=new YouerCityPlan(file);
-  need(plan.seed==SEED&&plan.digest.equals(PLAN)&&plan.slices.size()==905,"plan identity");
-  var xyz=JsonParser.parseString(Files.readString(file)).getAsJsonObject().getAsJsonArray("spawn");
-  spawn=new BlockPos(xyz.get(0).getAsInt(),xyz.get(1).getAsInt(),xyz.get(2).getAsInt());
-  need(plan.slices.containsKey(new Key(spawn.getX()>>4,spawn.getZ()>>4)),"unowned spawn");
+  Path cache=ROOT.resolve("wwl-generated-city.json");
+  resume=Files.exists(cache);
+  if(!resume)need(!Files.exists(ROOT.resolve("region"))&&!Files.exists(ROOT.resolve("level.dat")),"refusing existing world without WWL generated identity");
   NeoForge.EVENT_BUS.addListener(this::preflight);
   NeoForge.EVENT_BUS.addListener(this::spawnEvent);
-  System.out.println("WWL YOUER CITY ENGINE registered "+plan.digest);
+  System.out.println("WWL YOUER CITY ENGINE registered seed-derived planner");
  }
  void spawnEvent(net.neoforged.neoforge.event.level.LevelEvent.CreateSpawnPosition event){
   if(!(event.getLevel() instanceof ServerLevel level)||!level.dimension().equals(Level.OVERWORLD))return;
@@ -114,14 +93,27 @@ public final class YouerCityEngine {
  private void preflight(ServerAboutToStartEvent event){
   var server=event.getServer();var reg=server.registryAccess();var options=server.getWorldData().worldGenOptions();
   need(!ready&&server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().equals(ROOT),"world root mismatch");
-  need(options.seed()==SEED&&options.generateStructures()&&!options.generateBonusChest(),"world options");
+  SEED=options.seed();need(options.generateStructures()&&!options.generateBonusChest(),"world options");
   var gen=reg.registryOrThrow(Registries.LEVEL_STEM).getOrThrow(LevelStem.OVERWORLD).generator();
   need(gen instanceof NoiseBasedChunkGenerator,"stock overworld generator required");
-  OverworldPolicy.bind(reg,(NoiseBasedChunkGenerator)gen,accepted==null?null:accepted.getAsJsonObject("native_schedules"));
+  OverworldPolicy.bind(reg,(NoiseBasedChunkGenerator)gen,null);
   var sampler=new YouerDetachedTerrain((NoiseBasedChunkGenerator)gen,reg,SEED,false,false);
   System.out.println("WWL YOUER CITY REGISTRY "+sampler.fingerprint());
-  if(accepted!=null)need(sampler.fingerprint().equals(accepted.get("registry").getAsString()),"predecessor schedules");
-  var src=new YouerTerrainSource(sampler);var support=new ArrayList<YouerCityPlan.Support>();
+  var src=new YouerTerrainSource(sampler);
+  try {
+   Path pins=ROOT.resolve("wwl-generated-city-proof.json");
+   JsonObject accepted=resume?JsonParser.parseString(Files.readString(pins)).getAsJsonObject():null;
+   if(resume)need(sampler.fingerprint().equals(accepted.get("registry").getAsString()),"world registry identity changed");
+   YouerSeedBootstrap.prepare(ROOT,SEED,src,sampler.fingerprint(),resume,candidate->{
+    plan=candidate.plan();spawn=new BlockPos(candidate.x(),candidate.y(),candidate.z());
+    qualify(src,sampler.fingerprint(),accepted);
+   });
+   ready=true;
+   System.out.println("WWL YOUER CITY READY "+slices.size()+" exact seed-derived preflight; no physical region requests");
+  }catch(Exception ex){throw new IllegalStateException("WWL seed planning declined",ex);}
+ }
+ private void qualify(YouerTerrainSource src,String fingerprint,JsonObject accepted)throws Exception{
+  var support=new ArrayList<YouerCityPlan.Support>();
   Map<Long,Slice> work=new HashMap<>();Map<Long,Integer> dist=new HashMap<>();JsonObject pins=new JsonObject();
   var order=new ArrayList<>(plan.slices.keySet());order.sort(Comparator.comparingInt(Key::z).thenComparingInt(Key::x));
   for(var k:order){
@@ -146,15 +138,14 @@ public final class YouerCityEngine {
    if(work.size()%64==0)System.out.println("WWL YOUER CITY detached "+work.size()+"/"+order.size());
   }
   var proof=YouerCityPlan.verifySupport(support,src);plan.verifyIrrigation(src);
-  need(support.size()==111825,"unexpected ground count");
+  need(!support.isEmpty(),"empty native ground support");
   JsonObject doc=new JsonObject();doc.addProperty("world_seed",SEED);doc.addProperty("plan_sha256",plan.digest);
-  doc.addProperty("registry",sampler.fingerprint());doc.addProperty("support_proof",proof);doc.add("chunks",pins);
+  doc.addProperty("registry",fingerprint);doc.addProperty("support_proof",proof);doc.add("chunks",pins);
   doc.add("native_schedules",OverworldPolicy.rules);
   if(accepted!=null)need(accepted.equals(doc),"changed native admission proof");
-  else try{Files.writeString(Path.of("youer-preflight.json"),doc.toString());}
-  catch(Exception ex){throw new IllegalStateException(ex);}
-  distance=Map.copyOf(dist);slices=Map.copyOf(work);ready=true;
-  System.out.println("WWL YOUER CITY READY "+slices.size()+" "+proof+" exact native preflight; no physical region requests");
+  else Files.writeString(ROOT.resolve("wwl-generated-city-proof.json"),doc.toString());
+  distance=Map.copyOf(dist);slices=Map.copyOf(work);
+  System.out.println("WWL YOUER CITY QUALIFIED "+slices.size()+" "+proof);
  }
  public static void identity(ServerLevel level){
   need(ready&&level.getSeed()==SEED&&level.getServer().getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().equals(ROOT),"world identity");

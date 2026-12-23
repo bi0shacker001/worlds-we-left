@@ -1,4 +1,4 @@
-name: WWL exact stable Youer full92 native city player and cold restart 1055
+name: WWL exact stable Youer seed-derived native city player and cold restart 1055
 on:
   push:
     branches: [ci/youer-city-surface-1055]
@@ -8,9 +8,10 @@ permissions:
 jobs:
   actual:
     runs-on: ubuntu-24.04
-    timeout-minutes: 100
+    timeout-minutes: 120
     env:
       WWL_DESIGNATED_BUILD: '1'
+      WWL_CITY_SEED: '123'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,17 +23,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - uses: actions/download-artifact@v4
-        with:
-          name: WWL-public-full92-plan-source-qualified-only
-          path: ${{ runner.temp }}/public-city
-          run-id: 51362648507
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Verify exact previously source-qualified public plan
-        run: |
-          p="$RUNNER_TEMP/public-city/city-plan.json"
-          printf '%s  %s\n' f6ffbc1714b2ff2b662b2ef71cf0a71c5fcd879979e671a0bce18d9592eaec1c "$p" | sha256sum --check --strict
-          echo "WWL_CITY_PLAN=$p" >> "$GITHUB_ENV"
       - run: bash tools/youer-primary-native/build-ci.sh
       - run: python3 tools/youer-primary-native/city-player.py
       - uses: actions/upload-artifact@v4
