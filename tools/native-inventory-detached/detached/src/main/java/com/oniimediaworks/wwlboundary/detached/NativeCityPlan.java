@@ -2,6 +2,7 @@ package com.oniimediaworks.wwlboundary.detached;
 
 import com.google.gson.*;
 import com.oniimediaworks.wwlboundary.NativeEdgeAdmission;
+import com.oniimediaworks.wwlboundary.NativeFenceAdmission;
 import org.bukkit.Bukkit;
 import org.bukkit.craftbukkit.block.data.CraftBlockData;
 import net.minecraft.core.BlockPos;
@@ -291,6 +292,7 @@ final class NativeCityPlan {
   var structure=blocks(old,list,mask,obsolete);
   for(var op:slice.ecology)apply(op,list,old,marks,mask);
   var finalSlice=blocks(old,list,mask,obsolete);
+  verifyFences(source,k,slice,terrain,finalSlice);
   if(originAnchored)for(int z=0;z<16;z++)for(int x=0;x<16;x++){
    int wx=k.x*16+x,wz=k.z*16+z;
    if(wx<plazaBounds[0]||wx>plazaBounds[1]||wz<plazaBounds[2]||wz>plazaBounds[3])continue;
@@ -317,6 +319,28 @@ final class NativeCityPlan {
   for(var ops:List.of(slice.structure,slice.ecology,slice.bridge))for(var op:ops)
    for(int y=op.y0;y<=op.y1;y++)for(int z=op.z0;z<=op.z1;z++)for(int x=op.x0;x<=op.x1;x++)protectedCells.set(idx(x,y,z));
   return new Entry(terrain,structure,finalSlice,pin,List.copyOf(supports),protectedCells);
+ }
+ /** Verify final authored fence occupancy against prepared terrain before any
+  * physical mutation. Fixed neighboring ownership is already reserved; an
+  * unowned or no-op/submerged apron neighbor must use exact retained terrain.
+  * Do not recursively resolve/admit a neighboring chunk from this proof. */
+ void verifyFences(VirtualTerrainSource source,Key k,Slice slice,DetachedTerrain.Snapshot terrain,DetachedTerrain.Snapshot output){
+  BitSet fences=new BitSet(98304);
+  for(var ops:List.of(slice.structure,slice.bridge,slice.ecology))for(var op:ops)
+   NativeFenceAdmission.markFence(fences,op.x0,op.y0,op.z0,op.x1,op.y1,op.z1,op.state);
+  if(fences.isEmpty())return;
+  Map<Key,VirtualTerrainSource.ChunkEvidence> nearby=new HashMap<>();
+  NativeFenceAdmission.verifyFences(k.x,k.z,terrain.blocks(),output.blocks(),fences,(wx,wz)->{
+   var nk=new Key(wx>>4,wz>>4);int x=wx&15,z=wz&15;var neighbor=slices.get(nk);
+   int fixed=neighbor==null?Integer.MIN_VALUE:neighbor.grade[x+16*z];
+   if(fixed!=Integer.MIN_VALUE)return fixed;
+   var nativeChunk=nearby.computeIfAbsent(nk,q->source.chunk(q.x,q.z));
+   if(coarseOrigin&&apron.containsKey(columnKey(wx,wz))){
+    var projected=coarseEdgeColumn(nk,nativeChunk,x,z);
+    if(projected.authoredDry())return projected.finalSurface();
+   }
+   return NativeFenceAdmission.terrainTop(nativeChunk.snapshot().blocks(),x,z);
+  });
  }
  /** Local proof across the immutable reservation and untouched native edge.
   * Fixed-owned edges require only the plan; edge columns with native evidence

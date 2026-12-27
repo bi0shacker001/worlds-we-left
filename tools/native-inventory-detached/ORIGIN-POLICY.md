@@ -62,3 +62,40 @@ provide an admissible apron/grade reservation instead. The pure Java
 NativeEdgeAdmissionTest participates in core and designated native fixture
 checks; full loader runtime parity and real player first-spawn acceptance
 remain separate gates.
+
+### Fence and foundation reservation review
+
+A one-block terrace step may satisfy the ordinary authored grade rule while
+defeating a fence at the lower parcel's edge. Before physical admission,
+the final authored fence or fence gate is compared against the exact prepared
+pre-structure terrain in its own chunk plus the four adjacent columns.
+Cross-chunk owned fixed grades use their reserved target (the neighboring
+virgin chunk must itself qualify before publication); unowned/native or
+retained submerged columns use exact immutable terrain evidence. For Paper
+coarse apron dry columns use the same resolved target as the writer. Ground,
+retained wet surfaces or snow at the fence block height or higher are
+rejected, even if the height difference is an ordinary one-block step.
+Final replaced fences are not checked, and neighboring authored walls are
+not misclassified as terrain. No recursive chunk admission or extra regional
+pregeneration is introduced.
+
+A fixed building operation must lie at or above its owned grade; the virtual
+terrain pass writes the grade and clears or explicitly rejects native
+obstructions above it before architecture. The exact physical predecessor/
+output witnesses and publication policy remain authoritative. The real
+fast-origin synthetic plan test now audits the complete parcel grade
+footprint, full ground-floor building slab, paired lower/upper door or gate
+states, matching road landings and no authored obstruction in their headroom.
+Actual native terrain/metadata/player acceptance still requires designated
+loader CI. Existing committed chunks and player-created modifications are
+not regraded by this generation-time proof.
+
+The v45 fast-origin planner also rejects a candidate parcel before any
+architecture is emitted unless its whole immediate exterior ring is owned
+by the same planned terrain field and is at most the pad height and no more
+than one block lower. This prevents a terrace from rising against a house
+facade or fence while preserving ordinary one-block downward slopes. The
+final combined grade map rechecks the ring after all roads and plots are
+reserved. Do not substitute post-build terrain carving. This affects new
+coarse reservations only; it does not relocate or silently regrade an existing
+persisted plan.

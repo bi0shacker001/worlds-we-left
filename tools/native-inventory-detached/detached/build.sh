@@ -9,10 +9,12 @@ mkdir -p build/classes
 sha256sum src/main/java/com/oniimediaworks/wwlboundary/detached/VirtualTerrainSource.java
 grep -n 'Identity' src/main/java/com/oniimediaworks/wwlboundary/detached/VirtualTerrainSource.java
 edge="../../../core/src/main/java/com/oniimediaworks/wwlboundary/NativeEdgeAdmission.java"
-javac --release 21 -proc:none -cp "$CP" -d build/classes $(find src/main/java core-snapshot -name '*.java') "$edge"
+fence="../../../core/src/main/java/com/oniimediaworks/wwlboundary/NativeFenceAdmission.java"
+javac --release 21 -proc:none -cp "$CP" -d build/classes $(find src/main/java core-snapshot -name '*.java') "$edge" "$fence"
 mkdir -p build/edge-tests
-javac --release 21 -proc:none -cp build/classes -d build/edge-tests ../../../core/tests/NativeEdgeAdmissionTest.java
+javac --release 21 -proc:none -cp build/classes -d build/edge-tests ../../../core/tests/NativeEdgeAdmissionTest.java ../../../core/tests/NativeFenceAdmissionTest.java
 java -cp build/classes:build/edge-tests com.oniimediaworks.wwlboundary.NativeEdgeAdmissionTest
+java -cp build/classes:build/edge-tests com.oniimediaworks.wwlboundary.NativeFenceAdmissionTest
 python3 - <<'PY'
 import pathlib,zipfile,hashlib
 p=pathlib.Path('build/WWLDetachedTerrainProbe.jar')
