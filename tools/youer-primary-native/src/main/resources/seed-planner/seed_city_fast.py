@@ -7,6 +7,15 @@ from irregular_features12 import farm as reserve_farm
 from emit_parcels13 import building as emit_building,is_tile,pack
 from runtime_plan41 import validate
 Q=rect([-24,24,-22,22]);PLAZA=[-24,24,-22,22]
+def exterior_ring_fits(bounds,grade,height,radius):
+ # Reserve the immediate surroundings before selecting the architecture.
+ # H is the shared terrain field, not a per-building grading exception.
+ # Ring must be wholly owned and no terrace step may rise beside a facade
+ # or fence. A one-block downward step remains a valid supported apron.
+ x,X,z,Z=bounds
+ if not all(grade-1<=height(q)<=grade for q in range(z-1,Z+2)):return False
+ return max((abs(a)/radius)**4+(abs(b)/radius)**4
+            for a in (x-1,X+1) for b in (z-1,Z+1))<=1
 def plan(profile,spawn_profile,settings):
  start=time.monotonic();raw=profile.read_bytes();p=json.loads(raw)
  assert p['schema_version']==1 and p['profile_kind']=='native-noise-coarse-v1' and p['step']>=16
@@ -75,6 +84,7 @@ def plan(profile,spawn_profile,settings):
    for q,dx,dz,tx,tz,y in candidates:
     dist=rng.randint(3,7);off=rng.randint(3,ww-4);first=(q[0]+dx*dist,q[1]+dz*dist);last=(first[0]+dx*(dd-1),first[1]+dz*(dd-1));a=(first[0]-tx*off,first[1]-tz*off);b=(last[0]+tx*(ww-off-1),last[1]+tz*(ww-off-1));B=[min(a[0],b[0]),max(a[0],b[0]),min(a[1],b[1]),max(a[1],b[1])]
     if max(map(abs,B))>radius-4 or H(B[2])!=y or H(B[3])!=y:continue
+    if not exterior_ring_fits(B,y,H,radius):continue
     # Shape envelope: reserve diagonal corner greens instead of packing a square.
     if max((abs(x)/radius)**4+(abs(z)/radius)**4 for x in B[:2] for z in B[2:])>.98:continue
     M=rect(B);buf=rect([B[0]-3,B[1]+3,B[2]-3,B[3]+3]);C={(q[0]+dx*j+tx*k,q[1]+dz*j+tz*k) for j in range(1,dist) for k in (-1,0,1,2)}
@@ -99,6 +109,14 @@ def plan(profile,spawn_profile,settings):
  G={q:H(q[1]) for q in rect([-radius,radius,-radius,radius]) if (abs(q[0])/radius)**4+(abs(q[1])/radius)**4<=1}
  G.update(R);G.update({q:datum for q in Q});G.update({q:p['ground_y'] for p,_,_ in plots for q in rect(p['bounds'])})
  assert all(abs(y-G[t])<=1 for q,y in G.items() for t in adj(q) if t in G)
+ # Recheck the final shared field after all plot and road reservations.
+ # No later phase may silently raise or remove a parcel's exterior ring.
+ exterior_ring_columns=0
+ for p,_,_ in plots:
+  a,A,b,B=p['bounds'];g=p['ground_y']
+  ring=rect([a-1,A+1,b-1,B+1])-rect(p['bounds'])
+  assert all(q in G and g-1<=G[q]<=g for q in ring),(p['name'],'exterior terrain ring')
+  exterior_ring_columns+=len(ring)
  # Exact road surface ownership and stair direction, square always paved.
  M3={}
  for q,y in sorted((R|{q:datum for q in Q}).items()):
@@ -115,7 +133,7 @@ def plan(profile,spawn_profile,settings):
   chunks[f'{cx},{cz}']['grade_columns'].append([a,z,b,z,y])
  for k,v in pack(M3).items():chunks[k]['operations']=v
  layout={'seed':seed,'plaza':{'bounds':PLAZA,'ground_y':datum},'plots':[p for p,_,_ in plots],'grade_bands':list(zip(rows,levels)),'transitions_z':stepz,'roads':[[x,z,y] for (x,z),y in sorted(R.items())]}
- D=sha(canonical(layout));return {'schema_version':1,'world_seed':seed,'stage':'coarse-reserved','source_profile_sha256':sha(raw),'plan_digest':D,'runtime_planner_version':'wwl-runtime-plan-v44-coarse','settings':settings,'spawn':[0,datum+1,0],'origin_anchored':True,'origin_policy':{'anchor':[0,0],'plaza_bounds':PLAZA,'terrain_mode':'coarse-native-v1','actual_source_profile_sha256':sha(raw),'spawn_source_sha256':sha(exact_raw),'max_engineered_cut_fill':64},'max_cut_fill':settings['max_cut_fill'],'program_counts':dict(collections.Counter(p['kind'] for p,_,_ in plots)),'connected_walk_columns':len(set(R)|Q),'chunks':dict(chunks),'coarse_layout':layout,'transition_intent':{'width':settings['transition_width'],'requires_native_exact_halo':True,'ownership':'outside dry grade mask; never overwrite existing chunks'},'source_audit':{'stage':'immutable reservation only; exact native source, local support, fluid and edge gates required','geometry_qualification':True,'parcel_audits':[a for _,_,a in plots],'planned_grade_columns':len(G),'planned_surface_voxels':len(M3),'road_stair_count':len(stairs)}}
+ D=sha(canonical(layout));return {'schema_version':1,'world_seed':seed,'stage':'coarse-reserved','source_profile_sha256':sha(raw),'plan_digest':D,'runtime_planner_version':'wwl-runtime-plan-v45-coarse-exterior','settings':settings,'spawn':[0,datum+1,0],'origin_anchored':True,'origin_policy':{'anchor':[0,0],'plaza_bounds':PLAZA,'terrain_mode':'coarse-native-v1','actual_source_profile_sha256':sha(raw),'spawn_source_sha256':sha(exact_raw),'max_engineered_cut_fill':64},'max_cut_fill':settings['max_cut_fill'],'program_counts':dict(collections.Counter(p['kind'] for p,_,_ in plots)),'connected_walk_columns':len(set(R)|Q),'chunks':dict(chunks),'coarse_layout':layout,'transition_intent':{'width':settings['transition_width'],'requires_native_exact_halo':True,'ownership':'outside dry grade mask; never overwrite existing chunks'},'source_audit':{'stage':'immutable reservation only; exact native source, local support, fluid and edge gates required','geometry_qualification':True,'parcel_audits':[a for _,_,a in plots],'planned_grade_columns':len(G),'planned_surface_voxels':len(M3),'road_stair_count':len(stairs),'exterior_ring_columns':exterior_ring_columns}}
 def main():
  import sys
  p=argparse.ArgumentParser();p.add_argument('--profile',type=pathlib.Path,required=True);p.add_argument('--spawn-profile',type=pathlib.Path,required=True);p.add_argument('--settings',type=pathlib.Path);p.add_argument('--out',type=pathlib.Path,required=True);a=p.parse_args();C=validate(json.loads(a.settings.read_text()) if a.settings else {});assert C['server_mode'] and C['spawn_gen'];start=time.monotonic();d=plan(a.profile,a.spawn_profile,C);a.out.mkdir();f=a.out/'city-plan.json';f.write_bytes(canonical(d));print('WWL_COARSE_PLAN_PASS',d['program_counts'],len(d['chunks']),sha(f.read_bytes()),'seconds',round(time.monotonic()-start,3),flush=True)

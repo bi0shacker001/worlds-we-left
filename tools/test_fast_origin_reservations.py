@@ -72,9 +72,34 @@ def audit(plan, program):
     plots = plan["coarse_layout"]["plots"]
     assert len(plots) == sum(program.values())
     landings = 0
+    footprint = set()
+    exterior_ring_columns = 0
+    building_floor = {}
+    watched = {}
+    wanted = {}
+    def watch(x, z, y):
+        wanted.setdefault((x,z),set()).add(y)
     for plot in plots:
-        for landing in plot["exterior_landing"]:
-            assert road[tuple(landing)] == plot["ground_y"]
+        x,X,z,Z=plot["bounds"];g=plot["ground_y"]
+        coords={(a,b) for a in range(x,X+1) for b in range(z,Z+1)}
+        assert not footprint & coords, ("overlapping parcels", plot["name"])
+        footprint.update(coords)
+        assert all(grades.get(q)==g for q in coords), ("unprepared footprint", plot["name"])
+        ring={(a,b) for a in range(x-1,X+2) for b in range(z-1,Z+2)}-coords
+        assert all(q in grades and g-1<=grades[q]<=g for q in ring), ("raised or unowned exterior terrain",plot["name"])
+        exterior_ring_columns += len(ring)
+        if plot["kind"] in ("home","civic"):
+            for a,b in coords:
+                building_floor[a,b]=g
+                watch(a,b,g)
+        doors=plot["gate_or_door"]; outside=plot["exterior_landing"]
+        assert len(doors)==len(outside)==2
+        dx,dz={"east":(1,0),"west":(-1,0),"north":(0,-1),"south":(0,1)}[plot["entrance_side"]]
+        for (a,b),(c,d) in zip(doors,outside):
+            assert (a,b) in coords and (c,d) not in coords and (c,d)==(a+dx,b+dz)
+            assert road[c,d]==g and grades[c,d]==g
+            for h in (g,g+1,g+2):
+                watch(a,b,h);watch(c,d,h)
             landings += 1
     fences = set()
     operations = 0
@@ -86,9 +111,28 @@ def audit(plan, program):
                 for j in range(z, Z + 1):
                     q = cx * 16 + i, cz * 16 + j
                     assert grades[q] <= y, ("operation buried", q, grades[q], y)
+                    for h in wanted.get(q,()):
+                        if y<=h<=Y:watched[q[0],h,q[1]]=state
                     base = state.split("[", 1)[0]
                     if base.endswith(("_fence", "_fence_gate")):
                         fences.add((*q, y))
+    assert exterior_ring_columns==plan["source_audit"]["exterior_ring_columns"]
+    # Full building pad is physically specified at the reserved grade, not
+    # just a bounding box. Outside landings may rely on future native air,
+    # but no authored obstruction is permitted in their two-block headroom.
+    for (x,z),g in building_floor.items():
+        assert watched.get((x,g,z)) in ("minecraft:stone_bricks","minecraft:glowstone"), ("missing building floor",x,g,z)
+    for plot in plots:
+        g=plot["ground_y"];face=plot["entrance_side"]
+        for (x,z),(a,b) in zip(plot["gate_or_door"],plot["exterior_landing"]):
+            lower=watched.get((x,g+1,z),""); upper=watched.get((x,g+2,z),"minecraft:air")
+            if plot["kind"] in ("home","civic"):
+                assert lower.split("[")[0].endswith("_door") and "half=lower" in lower and f"facing={face}" in lower
+                assert upper.split("[")[0]==lower.split("[")[0] and "half=upper" in upper and f"facing={face}" in upper
+            else:
+                assert lower.split("[")[0].endswith("_fence_gate") and f"facing={face}" in lower
+            assert watched.get((a,g,b)) in ("minecraft:stone_bricks","minecraft:polished_andesite")
+            assert all(watched.get((a,h,b),"minecraft:air")=="minecraft:air" for h in (g+1,g+2)), ("authored entrance obstruction",plot["name"])
     fence_steps = 0
     for x, z, y in fences:
         for q in ((x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)):
@@ -98,7 +142,8 @@ def audit(plan, program):
     print("WWL_SYNTHETIC_RESERVATION_AUDIT", plan["world_seed"],
           "plots", len(plots), "grades", len(grades), "authored_edges", edges,
           "operations", operations, "entrance_landings", landings,
-          "fence_neighbors", fence_steps, flush=True)
+          "prepared_footprint_columns",len(footprint),"building_floor_columns",len(building_floor),
+          "exterior_ring_columns",exterior_ring_columns,"fence_neighbors", fence_steps, flush=True)
 
 
 def main():

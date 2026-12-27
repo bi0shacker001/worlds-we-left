@@ -2,6 +2,7 @@ package com.oniimediaworks.wwl.youerprobe;
 
 import com.google.gson.*;
 import com.oniimediaworks.wwlboundary.NativeEdgeAdmission;
+import com.oniimediaworks.wwlboundary.NativeFenceAdmission;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.block.state.BlockState;
@@ -249,6 +250,7 @@ final class YouerCityPlan {
   var structure=blocks(old,list,mask,obsolete);
   for(var op:slice.ecology)apply(op,list,old,marks,mask);
   var finalSlice=blocks(old,list,mask,obsolete);
+  verifyFences(source,k,slice,terrain,finalSlice);
   String pin=RegistryFingerprint.sha((digest+":"+e.digest()+":"+k).getBytes(StandardCharsets.UTF_8));
   BitSet protectedCells=new BitSet(98304);
   for(int i=0;i<list.size();i++)if(!old.blocks().get(i).equals(list.get(i)))protectedCells.set(i);
@@ -270,6 +272,23 @@ final class YouerCityPlan {
   for(var ops:List.of(slice.structure,slice.ecology,slice.bridge))for(var op:ops)
    for(int y=op.y0;y<=op.y1;y++)for(int z=op.z0;z<=op.z1;z++)for(int x=op.x0;x<=op.x1;x++)protectedCells.set(idx(x,y,z));
   return new Entry(old,terrain,structure,finalSlice,pin,List.copyOf(supports),List.copyOf(refinements),protectedCells);
+ }
+ /** Verify final authored fences in the virtual slice before the native
+  * predecessor/terrain/structure application. Exact external terrain is
+  * sampled only if no fixed grade owns that neighbor. A submerged engineered
+  * bank retains the upper native water. */
+ void verifyFences(YouerTerrainSource source,Key k,Slice slice,YouerDetachedTerrain.Snapshot terrain,YouerDetachedTerrain.Snapshot output){
+  BitSet fences=new BitSet(98304);
+  for(var ops:List.of(slice.structure,slice.bridge,slice.ecology))for(var op:ops)
+   NativeFenceAdmission.markFence(fences,op.x0,op.y0,op.z0,op.x1,op.y1,op.z1,op.state);
+  if(fences.isEmpty())return;
+  Map<Key,YouerTerrainSource.ChunkEvidence> nearby=new HashMap<>();
+  NativeFenceAdmission.verifyFences(k.x,k.z,terrain.blocks(),output.blocks(),fences,(wx,wz)->{
+   Integer fixed=gradeAt(wx,wz);if(fixed!=null)return fixed;
+   var nk=new Key(wx>>4,wz>>4);
+   var nativeChunk=nearby.computeIfAbsent(nk,q->source.chunk(q.x,q.z));
+   return NativeFenceAdmission.terrainTop(nativeChunk.snapshot().blocks(),wx&15,wz&15);
+  });
  }
  static long columnKey(int x,int z){return ((long)x<<32)|(z&0xffffffffL);}
  static String verifySupport(Collection<Support> support,YouerTerrainSource source){return verifySupport(support,source,(x,z)->false);}
