@@ -99,3 +99,19 @@ final combined grade map rechecks the ring after all roads and plots are
 reserved. Do not substitute post-build terrain carving. This affects new
 coarse reservations only; it does not relocate or silently regrade an existing
 persisted plan.
+
+### Optional exact apron repair (new plans only)
+
+Actual Paper native qualification on v45 declined seed 123 at (244,-16)
+to (245,-16): proposed authored dry grades 70 and 67. Seed -987654321
+declined a submerged apron over a hollow native bed. For new plans carrying
+`paper_apron_policy=bounded-dry-rise-retain-unsupported-v1`, the optional
+dry apron is projected through a deterministic four-column upper envelope
+before block preparation, bounded by nearby fixed reservations and the
+original displacement limit. A submerged optional bank without an exact
+solid bed and underbed remains native. The exact local edge, fluid,
+support and fence proofs remain mandatory. This bounded correction does
+not guarantee that an arbitrary native cliff is admissible; unresolved
+cases still decline. Persisted plans without the policy retain their
+original projection and support behavior. Native whole-city/player
+qualification is still required for this new path.

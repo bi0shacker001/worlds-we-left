@@ -2,6 +2,7 @@ package com.oniimediaworks.wwlboundary;
 
 import java.util.Set;
 import java.util.function.IntFunction;
+import java.util.function.IntBinaryOperator;
 
 /** Loader-independent admission of exact local terrain edges. Grades are
  * solid block Y coordinates, not air standing height. Native visible surface
@@ -63,6 +64,40 @@ public final class NativeEdgeAdmission {
         int top = retained.nativeSurface();
         return target == nativeGround || top > nativeGround && target < top
             ? retained : dryColumn(top, target);
+    }
+
+    /** Optional dry-apron fill: raise a low authored target towards the
+     * adjacent authored terrain before preparing blocks. This bounded upper
+     * envelope is calculated solely from immutable raw targets, not from
+     * already generated chunks. It cannot change fixed ground. The exact
+     * edge verifier still rejects an unresolved step or any wet hazard.
+     * Unknown, retained, or submerged candidates use NO_RETAINED_WET. */
+    public static int raisedApronTarget(int x, int z, int raw, int upper,
+                                       IntBinaryOperator authoredRaw,
+                                       IntBinaryOperator fixedGrade) {
+        int raised = raw, cap = upper;
+        final int radius = 4;
+        for (int dz = -radius; dz <= radius; dz++) {
+            for (int dx = -radius; dx <= radius; dx++) {
+                int distance = Math.abs(dx) + Math.abs(dz);
+                if (distance == 0 || distance > radius) continue;
+                int a = authoredRaw.applyAsInt(x + dx, z + dz);
+                if (a != NO_RETAINED_WET)
+                    raised = Math.max(raised, a - 2 * distance);
+                int fixed = fixedGrade.applyAsInt(x + dx, z + dz);
+                if (fixed != NO_RETAINED_WET)
+                    cap = Math.min(cap, fixed + 2 * distance);
+            }
+        }
+        // Do not lower the original reservation merely to satisfy the
+        // optional repair. Admission will decline if its cap is insufficient.
+        return Math.max(raw, Math.min(raised, cap));
+    }
+
+    /** Optional submerged apron soil must not be built over a hollow bed.
+     * In this case the caller retains native terrain, not an invented anchor. */
+    public static boolean optionalSubmergedBed(int ground, boolean bedSolid, boolean belowSolid) {
+        return ground > -64 && bedSolid && belowSolid;
     }
 
     // The frozen planner permits one-block steps between fixed grades.

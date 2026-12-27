@@ -86,6 +86,27 @@ public final class NativeEdgeAdmissionTest {
         // under the old absolute difference test; explicit fluid gate wins.
         reject("below retained", () -> verify(dryColumn(63,61),
             nativeColumn(62,"minecraft:water[level=0]"), "tiny cut"));
+        // Actual Paper seed123 failure, native surface 69/63, proposed
+        // dry apron 70/67. Repair through terrain preparation, never by
+        // admitting the existing 3-block authored cliff.
+        java.util.function.IntBinaryOperator absent=(x,z)->NO_RETAINED_WET;
+        java.util.function.IntBinaryOperator witness=(x,z)->z!=-16?NO_RETAINED_WET:
+                x==244?70:x==245?67:NO_RETAINED_WET;
+        reject("cliff",()->verify(dryColumn(69,70),dryColumn(63,67),"seed123 prior"));
+        int fixedHigh=raisedApronTarget(244,-16,70,319,witness,absent);
+        int fixedLow=raisedApronTarget(245,-16,67,319,witness,absent);
+        expect(fixedHigh==70&&fixedLow==68);
+        ok(()->verify(dryColumn(69,fixedHigh),dryColumn(63,fixedLow),"seed123 prepared"));
+        expect(raisedApronTarget(245,-16,67,67,witness,absent)==67);
+        expect(raisedApronTarget(245,-16,67,319,witness,
+                (x,z)->x==246&&z==-16?65:NO_RETAINED_WET)==67);
+        expect(raisedApronTarget(245,-16,67,319,absent,absent)==67);
+        // Optional submerged bank with unsupported bed becomes native no-op,
+        // not a fabricated anchor or a relaxed wet-boundary gate.
+        expect(!optionalSubmergedBed(53,true,false));
+        expect(!optionalSubmergedBed(-64,true,true));
+        expect(optionalSubmergedBed(53,true,true));
+        reject("below retained",()->verify(dryColumn(67,61),lake,"retained unsupported bank"));
         System.out.println("WWL_NATIVE_EDGE_ADMISSION_PASS checks=" + checks);
     }
 }

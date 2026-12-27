@@ -33,6 +33,7 @@ final class NativeCityPlan {
  record Apron(int distance,int anchorGrade){}
  final Map<Long,Apron> apron;
  final int apronWidth;
+ final boolean apronRepair;
  private volatile boolean startupSupportQualified;
  void markStartupSupportQualified(){startupSupportQualified=true;}
  private final Map<Key,Entry> startupWitness=new java.util.concurrent.ConcurrentHashMap<>();
@@ -139,10 +140,13 @@ final class NativeCityPlan {
    need(Arrays.stream(grades).anyMatch(v->v!=Integer.MIN_VALUE)||!bridge.isEmpty()||!engineering.isEmpty(),"empty slice");
    result.put(k,new Slice(grades,ops(c,"operations",grades),ops(c,"ecology_operations",grades),bridge,Map.copyOf(engineering)));
   }
-  int width=0;Map<Long,Apron> edge=new HashMap<>();
+  int width=0;boolean repair=false;Map<Long,Apron> edge=new HashMap<>();
   if(coarseOrigin){
    var intent=d.getAsJsonObject("transition_intent");
    width=integer(intent.get("width"));need(width>=16&&width<=64,"bounded immutable coarse transition");
+   if(intent.has("paper_apron_policy")){
+    need(intent.get("paper_apron_policy").getAsString().equals("bounded-dry-rise-retain-unsupported-v1"),"unknown Paper apron policy");repair=true;
+   }
    // Reserve the whole apron before any publication. Multi-source BFS is
    // ordered by global integer coordinates; tie ownership independent of
    // native chunk-request order.
@@ -163,7 +167,7 @@ final class NativeCityPlan {
    }
    need(result.size()<=4096,"bounded origin apron chunks");
   }
-  apron=Map.copyOf(edge);apronWidth=width;slices=Map.copyOf(result);
+  apron=Map.copyOf(edge);apronWidth=width;apronRepair=repair;slices=Map.copyOf(result);
   if(originAnchored)for(int z=plazaBounds[2];z<=plazaBounds[3];z++)for(int x=plazaBounds[0];x<=plazaBounds[1];x++){
    var slice=slices.get(new Key(x>>4,z>>4));
    need(slice!=null&&slice.grade[(x&15)+16*(z&15)]==plazaGround,"origin square has unowned or nonlevel grade at "+x+","+z);
@@ -195,6 +199,7 @@ final class NativeCityPlan {
   var known=startupWitness.get(k);if(known!=null)return known;
   Slice slice=Objects.requireNonNull(slices.get(k),"unowned city slice");
   var e=source.chunk(k.x,k.z);var old=e.snapshot();var list=new ArrayList<>(old.blocks());
+  var coarse=coarseOrigin?new CoarseColumns(source,k,e):null;
   List<Support> supports=new ArrayList<>();Set<Integer> marks=new HashSet<>(),obsolete=new HashSet<>();var mask=BitSet.valueOf(old.airCarvingMask().stream().mapToLong(Long::longValue).toArray());
   for(int section=0;section<24;section++)for(int p:old.postprocess().get(section))marks.add(section*4096+(p&15)+16*((p>>>8)&15)+256*((p>>>4)&15));
   for(int z=0;z<16;z++)for(int x=0;x<16;x++){
@@ -202,11 +207,17 @@ final class NativeCityPlan {
    var design=slice.engineered.get(x+16*z);
    var blend=apron.get(columnKey(k.x*16+x,k.z*16+z));
    if(blend!=null){
-    int ground=VirtualTerrainSource.groundY(e,x,z).orElseThrow(()->new IllegalArgumentException("unknown apron substrate"));
-    int top=surface(e,x,z);int target=blendTarget(ground,top,blend);
+    var raw=coarse.raw(k.x*16+x,k.z*16+z);
+    need(raw!=null,"unknown apron substrate");
+    int ground=raw.ground(),top=raw.top(),target=coarse.target(k.x*16+x,k.z*16+z,raw);
     if(target==ground)continue;
     if(top>ground&&target<top){
-     // Submerged slope retains ordinary source water above the bed.
+     // Optional submerged transition banks do not authorize filling a
+     // hollow native bed. Retain the entire original column instead; the
+     // exact edge/wet proof still runs against that retained water.
+     if(apronRepair&&!NativeEdgeAdmission.optionalSubmergedBed(ground,
+          solid(old.blocks().get(idx(x,ground,z))),
+          ground>-64&&solid(old.blocks().get(idx(x,ground-1,z)))))continue;
      design=new Engineered(ground,top,target,"submerged-bank");
     }else{grade=target;design=new Engineered(ground,top>ground?top:null,target,top>ground?"reclaimed-bank":"dry-core");}
    }
@@ -279,7 +290,7 @@ final class NativeCityPlan {
    }
    supports.add(new Support(k.x*16+x,k.z*16+z,low,grade,anchored));
   }
-  if(coarseOrigin)verifyCoarseEdges(source,k,e,slice);
+  if(coarseOrigin)verifyCoarseEdges(coarse,k,slice);
   var terrain=blocks(old,list,mask,obsolete);
   for(var op:slice.structure)apply(op,list,old,marks,mask);
   for(var op:slice.bridge){
@@ -292,7 +303,7 @@ final class NativeCityPlan {
   var structure=blocks(old,list,mask,obsolete);
   for(var op:slice.ecology)apply(op,list,old,marks,mask);
   var finalSlice=blocks(old,list,mask,obsolete);
-  verifyFences(source,k,slice,terrain,finalSlice);
+  verifyFences(source,coarse,k,slice,terrain,finalSlice);
   if(originAnchored)for(int z=0;z<16;z++)for(int x=0;x<16;x++){
    int wx=k.x*16+x,wz=k.z*16+z;
    if(wx<plazaBounds[0]||wx>plazaBounds[1]||wz<plazaBounds[2]||wz>plazaBounds[3])continue;
@@ -324,7 +335,7 @@ final class NativeCityPlan {
   * physical mutation. Fixed neighboring ownership is already reserved; an
   * unowned or no-op/submerged apron neighbor must use exact retained terrain.
   * Do not recursively resolve/admit a neighboring chunk from this proof. */
- void verifyFences(VirtualTerrainSource source,Key k,Slice slice,DetachedTerrain.Snapshot terrain,DetachedTerrain.Snapshot output){
+ void verifyFences(VirtualTerrainSource source,CoarseColumns coarse,Key k,Slice slice,DetachedTerrain.Snapshot terrain,DetachedTerrain.Snapshot output){
   BitSet fences=new BitSet(98304);
   for(var ops:List.of(slice.structure,slice.bridge,slice.ecology))for(var op:ops)
    NativeFenceAdmission.markFence(fences,op.x0,op.y0,op.z0,op.x1,op.y1,op.z1,op.state);
@@ -336,7 +347,7 @@ final class NativeCityPlan {
    if(fixed!=Integer.MIN_VALUE)return fixed;
    var nativeChunk=nearby.computeIfAbsent(nk,q->source.chunk(q.x,q.z));
    if(coarseOrigin&&apron.containsKey(columnKey(wx,wz))){
-    var projected=coarseEdgeColumn(nk,nativeChunk,x,z);
+    var projected=coarse.column(wx,wz);
     if(projected.authoredDry())return projected.finalSurface();
    }
    return NativeFenceAdmission.terrainTop(nativeChunk.snapshot().blocks(),x,z);
@@ -345,9 +356,7 @@ final class NativeCityPlan {
  /** Local proof across the immutable reservation and untouched native edge.
   * Fixed-owned edges require only the plan; edge columns with native evidence
   * retain surface wetness separately from the final visible elevation. */
- void verifyCoarseEdges(VirtualTerrainSource source,Key k,VirtualTerrainSource.ChunkEvidence own,Slice slice){
-  Map<Key,VirtualTerrainSource.ChunkEvidence> nearby=new HashMap<>();nearby.put(k,own);
-  Map<Long,NativeEdgeAdmission.Column> columns=new HashMap<>();
+ void verifyCoarseEdges(CoarseColumns coarse,Key k,Slice slice){
   for(int z=0;z<16;z++)for(int x=0;x<16;x++){
    int wx=k.x*16+x,wz=k.z*16+z;
    int fixed=slice.grade[x+16*z];
@@ -361,10 +370,8 @@ final class NativeCityPlan {
     if(fixed!=Integer.MIN_VALUE&&next!=Integer.MIN_VALUE){
      NativeEdgeAdmission.verifyFixed(fixed,next,edge);continue;
     }
-    final int lx=x,lz=z;
-    var a=columns.computeIfAbsent(columnKey(wx,wz),q->coarseEdgeColumn(k,own,lx,lz));
-    var other=nearby.computeIfAbsent(nk,q->source.chunk(q.x,q.z));
-    var bb=columns.computeIfAbsent(columnKey(nx,nz),q->coarseEdgeColumn(nk,other,nx&15,nz&15));
+    var a=coarse.column(wx,wz);
+    var bb=coarse.column(nx,nz);
     NativeEdgeAdmission.verify(a,bb,edge+" "+a+" / "+bb);
    }
   }
@@ -375,18 +382,55 @@ final class NativeCityPlan {
   need(Math.abs(target-ground)<=64,"native apron exceeds explicit local displacement");
   return target;
  }
- NativeEdgeAdmission.Column coarseEdgeColumn(Key k,VirtualTerrainSource.ChunkEvidence e,int x,int z){
-  var slice=slices.get(k);int grade=slice==null?Integer.MIN_VALUE:slice.grade[x+16*z];
-  int top=surface(e,x,z);
-  if(grade!=Integer.MIN_VALUE)return NativeEdgeAdmission.dryColumn(top,grade);
-  var nativeColumn=NativeEdgeAdmission.nativeColumn(top,-64,y->e.snapshot().blocks().get(idx(x,y,z)));
-  var a=apron.get(columnKey(k.x*16+x,k.z*16+z));
-  if(a==null)return nativeColumn;
-  int ground=VirtualTerrainSource.groundY(e,x,z).orElseThrow();
-  int target=blendTarget(ground,top,a);
-  // Mirror the actual resolve() write: untouched or submerged apron cells
-  // retain their visible native upper surface, never represent it as dry.
-  return NativeEdgeAdmission.projectApron(ground,target,nativeColumn);
+ record RawApron(int ground,int top,int target){}
+ /** An exact writer and its edge/terrain checks use the same deterministic
+  * per-column projection. The four-column optional correction halo shares
+  * detached native chunk evidence, never recursively resolves a slice. */
+ final class CoarseColumns {
+  final VirtualTerrainSource source;
+  final Map<Key,VirtualTerrainSource.ChunkEvidence> chunks=new HashMap<>();
+  final Map<Long,RawApron> raw=new HashMap<>();
+  final Map<Long,NativeEdgeAdmission.Column> columns=new HashMap<>();
+  CoarseColumns(VirtualTerrainSource source,Key k,VirtualTerrainSource.ChunkEvidence own){
+   this.source=source;chunks.put(k,own);
+  }
+  VirtualTerrainSource.ChunkEvidence chunk(int wx,int wz){
+   return chunks.computeIfAbsent(new Key(wx>>4,wz>>4),q->source.chunk(q.x,q.z));
+  }
+  int fixed(int wx,int wz){
+   var s=slices.get(new Key(wx>>4,wz>>4));
+   return s==null?Integer.MIN_VALUE:s.grade[(wx&15)+16*(wz&15)];
+  }
+  RawApron raw(int wx,int wz){
+   long key=columnKey(wx,wz);
+   if(raw.containsKey(key))return raw.get(key);
+   var a=apron.get(key);if(a==null)return null;
+   var e=chunk(wx,wz);int x=wx&15,z=wz&15;
+   var ground=VirtualTerrainSource.groundY(e,x,z);
+   if(ground.isEmpty()){raw.put(key,null);return null;}
+   int top=surface(e,x,z),g=ground.getAsInt();
+   var r=new RawApron(g,top,blendTarget(g,top,a));raw.put(key,r);return r;
+  }
+  boolean dry(RawApron r){return r!=null&&r.target()!=r.ground()&&!(r.top()>r.ground()&&r.target()<r.top());}
+  int authoredRaw(int wx,int wz){
+   int g=fixed(wx,wz);if(g!=Integer.MIN_VALUE)return g;
+   var r=raw(wx,wz);return dry(r)?r.target():Integer.MIN_VALUE;
+  }
+  int target(int wx,int wz,RawApron r){
+   if(!apronRepair||!dry(r))return r.target();
+   return NativeEdgeAdmission.raisedApronTarget(wx,wz,r.target(),Math.min(319,r.ground()+64),this::authoredRaw,this::fixed);
+  }
+  NativeEdgeAdmission.Column column(int wx,int wz){
+   return columns.computeIfAbsent(columnKey(wx,wz),ignored->{
+    var e=chunk(wx,wz);int x=wx&15,z=wz&15,top=surface(e,x,z);
+    int grade=fixed(wx,wz);
+    if(grade!=Integer.MIN_VALUE)return NativeEdgeAdmission.dryColumn(top,grade);
+    var nativeColumn=NativeEdgeAdmission.nativeColumn(top,-64,y->e.snapshot().blocks().get(idx(x,y,z)));
+    if(!apron.containsKey(columnKey(wx,wz)))return nativeColumn;
+    var r=raw(wx,wz);need(r!=null,"unknown apron substrate");
+    return NativeEdgeAdmission.projectApron(r.ground(),target(wx,wz,r),nativeColumn);
+   });
+  }
  }
  static int surface(VirtualTerrainSource.ChunkEvidence e,int x,int z){
   for(int y=319;y>=-64;y--){String s=e.snapshot().blocks().get(idx(x,y,z));if(!air(s)&&!s.startsWith("minecraft:snow["))return y;}
