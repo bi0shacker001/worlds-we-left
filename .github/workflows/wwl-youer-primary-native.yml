@@ -1,7 +1,7 @@
 name: WWL exact Youer fast origin ordinary login benchmark
 on:
   push:
-    branches: [ci/youer-fast-origin]
+    branches: [ci/youer-fast-origin, ci/wwl-v45-youer-qualification]
 permissions:
   contents: read
   actions: read
@@ -27,6 +27,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: python3 -B tools/youer-primary-native/test-verify-candidate.py
       - run: bash tools/youer-primary-native/build-ci.sh
       - name: Bare native baseline + fast origin actual login + cold restart
         run: python3 -B tools/youer-primary-native/fast-login.py
@@ -36,3 +37,16 @@ jobs:
           name: WWL-Youer-fast-login-proof-${{ matrix.seed }}
           path: ${{ env.WWL_YOUER_VERIFIED }}/
           if-no-files-found: warn
+      - name: Stage only tested native candidate (not a public release)
+        if: success()
+        run: |
+          out="$RUNNER_TEMP/wwl-tested-candidate"
+          mkdir -p "$out"
+          cp "$WWL_YOUER_PRIMARY_RUNTIME/mods/WWLYouerNativeCity.jar" "$out/"
+          python3 tools/youer-primary-native/verify-candidate.py "$out/WWLYouerNativeCity.jar" "$WWL_YOUER_VERIFIED/fast-login-proof.json" "$GITHUB_SHA" "$out/qualification.json"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: WWL-Youer-tested-candidate-${{ matrix.seed }}
+          path: ${{ runner.temp }}/wwl-tested-candidate/
+          if-no-files-found: error
