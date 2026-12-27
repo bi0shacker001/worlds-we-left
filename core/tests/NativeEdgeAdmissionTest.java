@@ -1,0 +1,91 @@
+package com.oniimediaworks.wwlboundary;
+
+import static com.oniimediaworks.wwlboundary.NativeEdgeAdmission.*;
+
+/** Synthetic pre-feature columns; run without Minecraft or a world directory. */
+public final class NativeEdgeAdmissionTest {
+    private static int checks;
+    private static void ok(Runnable proof) { proof.run(); checks++; }
+    private static void reject(String reason, Runnable proof) {
+        try { proof.run(); } catch (IllegalArgumentException bad) {
+            if (!bad.getMessage().contains(reason)) throw new AssertionError(bad);
+            checks++;
+            return;
+        }
+        throw new AssertionError("unsafe edge admitted: " + reason);
+    }
+    private static void expect(boolean result) {
+        if (!result) throw new AssertionError("unexpected surface classification");
+        checks++;
+    }
+
+    public static void main(String[] args) {
+        // Exact fixed grades: independent of native sampling or old cliffs.
+        for (int x : new int[]{-17,-16,-1,0,15,16}) {
+            String edge = x + ",0 -> " + (x+1) + ",0";
+            ok(() -> verifyFixed(70, 70, edge));
+            ok(() -> verifyFixed(70, 71, edge));
+            reject("fixed authored", () -> verifyFixed(70, 72, edge));
+            reject("fixed authored", () -> verifyFixed(90, 70, edge));
+        }
+        // Old 30-block native cliff must not authorize a new fixed/apron or
+        // apron/apron cliff, even when the final grade gap shrank.
+        var low = dryColumn(50, 65);
+        var high = dryColumn(80, 70);
+        reject("authored cliff", () -> verify(low, high, "apron edge"));
+        reject("authored cliff", () -> verify(high, low, "reverse apron edge"));
+        ok(() -> verify(low, dryColumn(80, 67), "two-block apron slope"));
+
+        // Surface liquid must be classified from the actual retained voxel,
+        // excluding subterranean fluids and dry geology.
+        for (String state : new String[]{
+             "minecraft:water[level=0]", "minecraft:water[level=5]",
+             "minecraft:lava[level=0]", "minecraft:kelp[age=4]",
+             "minecraft:seagrass", "minecraft:stone_stairs[waterlogged=true]",
+             "minecraft:ice", "minecraft:frosted_ice[age=1]"}) {
+            var wet = nativeColumn(62, state);
+            expect(wet.retainedWetSurface() == 62);
+            var cut = dryColumn(70, 61);
+            reject("below retained", () -> verify(cut, wet, "retained wet edge"));
+            reject("below retained", () -> verify(wet, cut, "reverse wet edge"));
+            ok(() -> verify(dryColumn(70, 62), wet, "level bank"));
+            ok(() -> verify(dryColumn(70, 63), wet, "higher dry bank"));
+        }
+        for (String state : new String[]{"minecraft:stone", "minecraft:grass_block[snowy=false]",
+            "minecraft:stone_stairs[waterlogged=false]", "minecraft:water_cauldron[level=1]",
+            "minecraft:packed_ice", "minecraft:blue_ice"}) {
+            expect(nativeColumn(62, state).retainedWetSurface()==NO_RETAINED_WET);
+        }
+        reject("unqualified", () -> nativeColumn(62, "other:unknown"));
+        // Projection uses the writer's actual submerged/no-op branches.
+        var lake=nativeColumn(62,"minecraft:water[level=0]");
+        expect(!projectApron(55,55,lake).authoredDry());
+        expect(projectApron(55,60,lake).retainedWetSurface()==62);
+        expect(projectApron(55,63,lake).authoredDry());
+        reject("below retained", () -> verify(dryColumn(67,61),
+            projectApron(55,60,lake), "submerged fill keeps water"));
+        ok(() -> verify(dryColumn(65,63),projectApron(55,64,lake),
+            "reclaimed bank"));
+        var bluff=nativeColumn(90,-64,y->y==72?"minecraft:water[level=0]":"minecraft:stone");
+        expect(bluff.retainedWetSurface()==72);
+        reject("below retained", () -> verify(dryColumn(70,70),bluff,"hidden wet bluff"));
+        ok(() -> verify(dryColumn(72,72),bluff,"dry land at pocket height"));
+        var deep=nativeColumn(90,-64,y->y==30?"minecraft:lava[level=0]":"minecraft:stone");
+        ok(() -> verify(dryColumn(70,70),deep,"deep fluid below dry grade"));
+        reject("invalid", () -> nativeColumn(400,-64,y->"minecraft:stone"));
+        reject("invalid", () -> nativeColumn(Integer.MIN_VALUE,Integer.MIN_VALUE,y->"minecraft:stone"));
+        // Native-to-native edges remain intact; ordinary untouched exterior
+        // escarpments must not cause arbitrary world regrading.
+        ok(() -> verify(nativeColumn(60,"minecraft:stone"),
+                        nativeColumn(90,"minecraft:stone"), "untouched cliff"));
+        ok(() -> verify(dryColumn(70, 70), nativeColumn(90,"minecraft:stone"),
+                        "unchanged dry/native cliff"));
+        reject("add", () -> verify(dryColumn(70, 67), nativeColumn(90,"minecraft:stone"),
+                                    "worsened dry/native cliff"));
+        // The classical flood hole: a one-block authored cut looked fine
+        // under the old absolute difference test; explicit fluid gate wins.
+        reject("below retained", () -> verify(dryColumn(63,61),
+            nativeColumn(62,"minecraft:water[level=0]"), "tiny cut"));
+        System.out.println("WWL_NATIVE_EDGE_ADMISSION_PASS checks=" + checks);
+    }
+}

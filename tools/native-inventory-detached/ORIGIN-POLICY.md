@@ -41,3 +41,24 @@ This source is not a live rollout. Hosted actual seed-city generation, normal
 player traversal, saved-state comparison, and restart must pass before calling
 it usable. Existing non-origin plans must not be silently rewritten or
 repositioned; use explicit migration/reset authority as applicable.
+
+### Exact lazy native edge admission
+
+A coarse reservation is not a permission to write. Each loader checks fixed
+authored edge grades before sampling native terrain (one-block maximum). A
+resolved dry apron uses the same target/no-op/submerged distinction as the
+virtual writer. Two authored dry columns cannot inherit a native cliff
+(two-block maximum for an apron edge). For authored-to-retained terrain, the
+previous non-worsening native cliff rule still applies, but dry authored
+ground strictly below a retained native wet voxel is rejected regardless of
+the original height difference. The check is symmetric and covers exact
+stock surface water, lava, waterlogged/aquatic blocks, frozen exterior water,
+and a retained fluid pocket exposed below the top of an unowned bluff.
+Submerged apron columns retain their upper native water; a dry reclamation
+continues to require the separate exact writer's contiguous source-water and
+solid support proofs. No rejection moves the frozen plan or grants a world
+write. Do not weaken the policy to pass a failing seed: the planner must
+provide an admissible apron/grade reservation instead. The pure Java
+NativeEdgeAdmissionTest participates in core and designated native fixture
+checks; full loader runtime parity and real player first-spawn acceptance
+remain separate gates.

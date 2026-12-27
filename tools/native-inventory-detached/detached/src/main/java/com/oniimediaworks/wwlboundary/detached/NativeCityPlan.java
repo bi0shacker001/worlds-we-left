@@ -1,6 +1,7 @@
 package com.oniimediaworks.wwlboundary.detached;
 
 import com.google.gson.*;
+import com.oniimediaworks.wwlboundary.NativeEdgeAdmission;
 import org.bukkit.Bukkit;
 import org.bukkit.craftbukkit.block.data.CraftBlockData;
 import net.minecraft.core.BlockPos;
@@ -318,21 +319,29 @@ final class NativeCityPlan {
   return new Entry(terrain,structure,finalSlice,pin,List.copyOf(supports),protectedCells);
  }
  /** Local proof across the immutable reservation and untouched native edge.
-  * A coarse guess never permits a new cliff or a dry ledge below its water. */
+  * Fixed-owned edges require only the plan; edge columns with native evidence
+  * retain surface wetness separately from the final visible elevation. */
  void verifyCoarseEdges(VirtualTerrainSource source,Key k,VirtualTerrainSource.ChunkEvidence own,Slice slice){
   Map<Key,VirtualTerrainSource.ChunkEvidence> nearby=new HashMap<>();nearby.put(k,own);
+  Map<Long,NativeEdgeAdmission.Column> columns=new HashMap<>();
   for(int z=0;z<16;z++)for(int x=0;x<16;x++){
    int wx=k.x*16+x,wz=k.z*16+z;
-   int grade=coarseSurface(k,own,x,z);
-   if(slice.grade[x+16*z]==Integer.MIN_VALUE&&!apron.containsKey(columnKey(wx,wz)))continue;
-   for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){
+   int fixed=slice.grade[x+16*z];
+   if(fixed==Integer.MIN_VALUE&&!apron.containsKey(columnKey(wx,wz)))continue;
+   for(int[] d:DIRS){
     int nx=wx+d[0],nz=wz+d[1];var nk=new Key(nx>>4,nz>>4);var neighbor=slices.get(nk);
     int next=neighbor==null?Integer.MIN_VALUE:neighbor.grade[(nx&15)+16*(nz&15)];
-    if(next!=Integer.MIN_VALUE&&Math.abs(grade-next)<=2)continue;
+    String edge=wx+","+wz+" -> "+nx+","+nz;
+    // The immutable fixed grades are already exact; never sample native
+    // terrain to admit an excessive step between them.
+    if(fixed!=Integer.MIN_VALUE&&next!=Integer.MIN_VALUE){
+     NativeEdgeAdmission.verifyFixed(fixed,next,edge);continue;
+    }
+    final int lx=x,lz=z;
+    var a=columns.computeIfAbsent(columnKey(wx,wz),q->coarseEdgeColumn(k,own,lx,lz));
     var other=nearby.computeIfAbsent(nk,q->source.chunk(q.x,q.z));
-    int nativeA=surface(own,x,z),nativeB=surface(other,nx&15,nz&15);
-    int finalB=neighbor==null?nativeB:coarseSurface(nk,other,nx&15,nz&15);
-    need(Math.abs(grade-finalB)<=Math.max(2,Math.abs(nativeA-nativeB)),"coarse local boundary would add cliff at "+wx+","+wz+" -> "+nx+","+nz+" "+grade+"/"+finalB+" native "+nativeA+"/"+nativeB);
+    var bb=columns.computeIfAbsent(columnKey(nx,nz),q->coarseEdgeColumn(nk,other,nx&15,nz&15));
+    NativeEdgeAdmission.verify(a,bb,edge+" "+a+" / "+bb);
    }
   }
  }
@@ -342,12 +351,18 @@ final class NativeCityPlan {
   need(Math.abs(target-ground)<=64,"native apron exceeds explicit local displacement");
   return target;
  }
- int coarseSurface(Key k,VirtualTerrainSource.ChunkEvidence e,int x,int z){
-  var s=slices.get(k);int grade=s==null?Integer.MIN_VALUE:s.grade[x+16*z];if(grade!=Integer.MIN_VALUE)return grade;
-  int top=surface(e,x,z);var a=apron.get(columnKey(k.x*16+x,k.z*16+z));
-  if(a==null)return top;
+ NativeEdgeAdmission.Column coarseEdgeColumn(Key k,VirtualTerrainSource.ChunkEvidence e,int x,int z){
+  var slice=slices.get(k);int grade=slice==null?Integer.MIN_VALUE:slice.grade[x+16*z];
+  int top=surface(e,x,z);
+  if(grade!=Integer.MIN_VALUE)return NativeEdgeAdmission.dryColumn(top,grade);
+  var nativeColumn=NativeEdgeAdmission.nativeColumn(top,-64,y->e.snapshot().blocks().get(idx(x,y,z)));
+  var a=apron.get(columnKey(k.x*16+x,k.z*16+z));
+  if(a==null)return nativeColumn;
   int ground=VirtualTerrainSource.groundY(e,x,z).orElseThrow();
-  int target=blendTarget(ground,top,a);return top>ground&&target<top?top:target;
+  int target=blendTarget(ground,top,a);
+  // Mirror the actual resolve() write: untouched or submerged apron cells
+  // retain their visible native upper surface, never represent it as dry.
+  return NativeEdgeAdmission.projectApron(ground,target,nativeColumn);
  }
  static int surface(VirtualTerrainSource.ChunkEvidence e,int x,int z){
   for(int y=319;y>=-64;y--){String s=e.snapshot().blocks().get(idx(x,y,z));if(!air(s)&&!s.startsWith("minecraft:snow["))return y;}
