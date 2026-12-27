@@ -1,7 +1,6 @@
 name: WWL exact Youer fast origin ordinary login benchmark
 on:
-  push:
-    branches: [develop, ci/youer-fast-origin, ci/wwl-v45-youer-qualification]
+  workflow_dispatch:
 permissions:
   contents: read
   actions: read

@@ -1,7 +1,6 @@
 name: WWL actual detached exact CARVERS parallel parity
 on:
-  push:
-    branches: [develop, ci/wwl-exact-parallel, ci/wwl-v45-paper-qualification]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -24,7 +23,7 @@ jobs:
       - name: Actual native serial versus exact clone concurrent parity
         run: python3 tools/native-inventory-detached/parallel-exact-ci.py
   actual-city:
-    if: github.ref == 'refs/heads/ci/wwl-v45-paper-qualification' || github.ref == 'refs/heads/develop'
+    if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:

@@ -13,10 +13,12 @@ Do not advertise compatibility with ordinary NeoForge clients or servers.
 
 ## Designated public CI
 
-First commit to the canonical Forgejo project and mirror the exact branch
-`ci/wwl-v45-youer-qualification` to GitHub, where the existing hosted
-`WWL exact Youer fast origin ordinary login benchmark` workflow runs from
-its own checkout. The existing workflow downloads the checksum-pinned
+Commit to canonical Forgejo develop, mirror that exact revision to GitHub,
+then explicitly dispatch the hosted `WWL exact Youer fast origin ordinary
+login benchmark` workflow on develop. GitHub requires the dispatch workflow
+to exist on the default branch; the current main contains no workflows, so
+this requires an owner decision before manual dispatch. Never add a push
+trigger or alter main/default branch simply to work around this requirement. The existing workflow downloads the checksum-pinned
 native server; never commit it. It uses a disposable loopback-only test
 world and synthetic protocol client. No actual world or player data is
 needed. Hosted-runner guards are deliberate, not setup suggestions.
