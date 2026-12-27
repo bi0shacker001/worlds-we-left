@@ -62,3 +62,11 @@ Before publication:
   compatibility notes after qualification. No upstream server binaries,
   sample worlds, or borrowed jars. Establish the owner-controlled
   CurseForge project ID and upload access; a new project requires review.
+
+The manual qualification accepts an optional branch, tag, or commit SHA
+(`target_ref`). Leave it blank to test the workflow's selected ref. The
+checkout itself determines the immutable tested SHA, which is recorded in
+the test artifact; the workflow ref is not substituted for the source
+revision. Older revisions without the required current native qualification
+entrypoints fail rather than emit a falsely qualified artifact. This is
+qualification only, not a release workflow.

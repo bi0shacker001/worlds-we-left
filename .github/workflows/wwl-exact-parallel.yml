@@ -1,6 +1,12 @@
 name: WWL actual detached exact CARVERS parallel parity
 on:
   workflow_dispatch:
+    inputs:
+      target_ref:
+        description: Branch, tag, or full commit SHA to qualify (blank = selected workflow ref)
+        type: string
+        required: false
+        default: ''
 permissions:
   contents: read
 jobs:
@@ -14,6 +20,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: ${{ inputs.target_ref || github.ref }}
+      - name: Record immutable checkout identity
+        shell: bash
+        run: |
+          tested="$(git rev-parse HEAD)"
+          echo "WWL_TESTED_SHA=$tested" >> "$GITHUB_ENV"
+          echo "Qualifying exact source $tested"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -23,7 +36,6 @@ jobs:
       - name: Actual native serial versus exact clone concurrent parity
         run: python3 tools/native-inventory-detached/parallel-exact-ci.py
   actual-city:
-    if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -39,6 +51,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: ${{ inputs.target_ref || github.ref }}
+      - name: Record immutable checkout identity
+        shell: bash
+        run: |
+          tested="$(git rev-parse HEAD)"
+          echo "WWL_TESTED_SHA=$tested" >> "$GITHUB_ENV"
+          echo "Qualifying exact source $tested"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -50,6 +69,9 @@ jobs:
         run: bash tools/native-inventory-detached/ci-build.sh
       - name: Actual normal player demand and restart with cold audit
         run: python3 -B tools/native-inventory-detached/engine-seed-player-ci.py
+      - name: Record tested source for stage
+        if: success()
+        run: printf '%s\n' "$WWL_TESTED_SHA" > "$WWL_NATIVE_OUTPUT/city-player-artifact/tested-revision.txt"
       - uses: actions/upload-artifact@v4
         if: success()
         with:
