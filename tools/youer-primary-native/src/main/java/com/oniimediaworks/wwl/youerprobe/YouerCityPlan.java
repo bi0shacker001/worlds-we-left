@@ -1,6 +1,7 @@
 package com.oniimediaworks.wwl.youerprobe;
 
 import com.google.gson.*;
+import com.oniimediaworks.wwlboundary.NativeEdgeAdmission;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.block.state.BlockState;
@@ -309,12 +310,21 @@ final class YouerCityPlan {
  record WorldPos(int x,int y,int z){}
  Integer gradeAt(int x,int z){var s=slices.get(new Key(Math.floorDiv(x,16),Math.floorDiv(z,16)));if(s==null)return null;int g=s.grade[Math.floorMod(x,16)+16*Math.floorMod(z,16)];return g==Integer.MIN_VALUE?null:g;}
  void verifyCoarseEdges(YouerTerrainSource source,Key key){
-  var s=slices.get(key);for(int z=0;z<16;z++)for(int x=0;x<16;x++){
-   int g=s.grade[x+16*z];if(g==Integer.MIN_VALUE)continue;int wx=key.x*16+x,wz=key.z*16+z;
-   for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){int a=wx+d[0],b=wz+d[1];Integer target=gradeAt(a,b);
-    if(target!=null){need(Math.abs(g-target)<=1,"coarse fixed grade discontinuity");continue;}
-    var nativeA=source.sample(wx,wz).orElseThrow();var nativeB=source.sample(a,b).orElseThrow();
-    int original=visible(nativeA),outer=visible(nativeB);need(Math.abs(g-outer)<=Math.max(2,Math.abs(original-outer)),"coarse native edge requires confirmed apron at "+wx+","+wz+" desired="+g+" native="+outer);
+  Map<Long,NativeEdgeAdmission.Column> columns=new HashMap<>();
+  var slice=slices.get(key);for(int z=0;z<16;z++)for(int x=0;x<16;x++){
+   int g=slice.grade[x+16*z];if(g==Integer.MIN_VALUE)continue;int wx=key.x*16+x,wz=key.z*16+z;
+   for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){
+    int a=wx+d[0],b=wz+d[1];Integer target=gradeAt(a,b);String edge=wx+","+wz+" -> "+a+","+b;
+    if(target!=null){NativeEdgeAdmission.verifyFixed(g,target,edge);continue;}
+    var authored=columns.computeIfAbsent(columnKey(wx,wz),q->{
+     var nativeA=source.sample(wx,wz).orElseThrow();
+     return NativeEdgeAdmission.dryColumn(visible(nativeA),g);
+    });
+    var retained=columns.computeIfAbsent(columnKey(a,b),q->{
+     var nativeB=source.sample(a,b).orElseThrow();int outer=visible(nativeB);
+     return NativeEdgeAdmission.nativeColumn(outer,YouerTerrainSource.MIN_Y,nativeB::state);
+    });
+    NativeEdgeAdmission.verify(authored,retained,edge+" "+authored+" / "+retained);
    }
   }
  }

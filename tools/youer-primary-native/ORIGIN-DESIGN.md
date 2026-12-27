@@ -41,3 +41,21 @@ unsupported cavity, or out-of-bound terrain declines with explicit evidence.
 No claim of universal arbitrary-seed support before native validation of dry,
 coastal, ocean, high-relief and frozen cases; engineered city biome quart
 selection is a separate needed stage from native donor-evidence retention.
+
+### Exact lazy edge admission
+
+The coarse planner freezes grades, not permission to write. Adjacent fixed
+grades permit one-block steps, checked without sampling native terrain. The
+shared native edge policy forbids a dry authored grade below adjacent retained
+wet voxels, even where the original native cliff was higher. A retained native
+bluff is checked for actual exposed fluid pockets below its visible top;
+submerged engineered banks retain their upper water. Keep the original
+non-worsening cliff bound at the authored-to-native edge. This proof cannot
+replace the separate exact writer support and contiguous ordinary-water
+checks, and does not authorize regrading the unowned neighbor.
+
+The dependency-free shared Java regression is executed by the core tests and
+the exact native fixture build. Synthetic deterministic fast-origin planner
+tests run via scripts/build.sh planners, including grade ownership, entrance
+landings and fence-side heights. They do not claim genuine native world or
+player acceptance.

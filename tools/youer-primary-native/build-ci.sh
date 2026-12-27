@@ -36,7 +36,11 @@ PY
 javap -classpath "$cp" -p net.minecraft.world.level.chunk.status.ChunkStatusTasks | grep 'generateFeatures'
 javap -classpath "$cp" -p net.minecraft.world.level.GameRules | grep "SPAWN" ; javap -classpath "$cp" -p "net.neoforged.neoforge.event.level.LevelEvent\$CreateSpawnPosition" || true
 mapfile -t src < <(find src/main/java -name '*.java' | sort)
-javac --release 21 -proc:none -cp "$cp" -d "$out/classes" "${src[@]}"
+edge="../../core/src/main/java/com/oniimediaworks/wwlboundary/NativeEdgeAdmission.java"
+javac --release 21 -proc:none -cp "$cp" -d "$out/classes" "${src[@]}" "$edge"
+mkdir -p "$out/edge-tests"
+javac --release 21 -proc:none -cp "$out/classes" -d "$out/edge-tests" ../../core/tests/NativeEdgeAdmissionTest.java
+java -cp "$out/classes:$out/edge-tests" com.oniimediaworks.wwlboundary.NativeEdgeAdmissionTest
 java -cp "$out/classes:$cp" com.oniimediaworks.wwl.youerprobe.NativeRefinementTest
 cp -r src/main/resources/. "$out/classes/"
 jar --create --file "$out/runtime/mods/WWLYouerNativeCity.jar" -C "$out/classes" .
