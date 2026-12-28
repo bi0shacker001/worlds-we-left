@@ -110,3 +110,35 @@ before support halos). Only the disposable fast-origin trial now admits
 unchanged. Actual clone parity verifies revisiting the original native
 witnesses after >16 exact witnesses does not reconstruct them. Cache hit
 counts and preparation timing are reported for real demand.
+
+### Native demand and optional retention (fresh test policy v5)
+
+The v4 actual startup diagnostic measured both seed 123 deep fixed columns
+as permitted nonparcel land, native ground -4/-6 with ordinary retained
+water at 62, planned grade 67. The full native column was not contiguous
+water. The v5 deck retains those native water/air pockets untouched;
+only the actual dry three-block slab above the observed wet surface is
+eligible, with the same parcel exclusion, exact geometry and four-step
+lateral support gate. Earlier v4 reservations retain their old behavior.
+
+The same v4 run passed six ordinary player views (213 received / 181
+ticking) before strict authored grades 67/64 at -109,234 -> -109,235
+failed. v5 may leave a reclaimed optional wet fill entirely native if and
+only if the proposed authored edge is a cliff and the exact retained
+column passes every adjacent provisional edge. All final adjacent edge,
+fence and support checks still run. No fixed grade is moved and the native
+wet column is not edited.
+
+The negative seed's trial cache reduced first join to 74.83 seconds,
+native constructions to 236, target resolution to 0.56 seconds; however
+the ordinary distant teleport still caused a synchronous main-thread
+chunk wait and client timeout. The trial engine now defers only already
+authorized cold command destinations using Paper 1.21.1's
+[asynchronous chunk load API](https://jd.papermc.io/paper/1.21.1/org/bukkit/World.html).
+It checks the same managed-admission policy before requesting the single
+destination and again before resuming the original cause on the server
+thread; new commands/disconnect/shutdown invalidate stale pending requests.
+The qualification still uses ordinary player teleport/view demand,
+unchanged timeout and distant-unclaimed checks, and requires the actual
+async destination completion. There are no additional physical pregen
+requests or artificial test generation commands.

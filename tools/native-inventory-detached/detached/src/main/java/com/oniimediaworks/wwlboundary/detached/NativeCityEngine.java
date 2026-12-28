@@ -52,6 +52,9 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
   committed=ConcurrentHashMap.newKeySet(),sendReady=ConcurrentHashMap.newKeySet(),failed=ConcurrentHashMap.newKeySet();
  private String worldName,registry,manifestDigest;
  private int sx,sy,sz;
+ // Main-thread only, one accepted cold-command request per player.
+ private record DeferredTeleport(Location destination,UUID fromWorld,PlayerTeleportEvent.TeleportCause cause){}
+ private final Map<UUID,DeferredTeleport> deferredTeleports=new HashMap<>();
  static void need(boolean condition,String why){if(!condition)throw new IllegalStateException(why);}
  @Override public void onEnable(){
   try{
@@ -253,7 +256,36 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
  }
  private boolean canMove(Location to){return to!=null&&to.getWorld()!=null&&(!to.getWorld().getName().equals(worldName)||!managed(to.getBlockX()>>4,to.getBlockZ()>>4)||sendReady.contains(new NativeCityPlan.Key(to.getBlockX()>>4,to.getBlockZ()>>4)));}
  @EventHandler(priority=EventPriority.HIGHEST) public void move(PlayerMoveEvent e){if(!canMove(e.getTo()))e.setCancelled(true);}
- @EventHandler(priority=EventPriority.HIGHEST) public void teleport(PlayerTeleportEvent e){if(!canMove(e.getTo()))e.setCancelled(true);}
+ @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void teleport(PlayerTeleportEvent e){
+  var p=e.getPlayer();var id=p.getUniqueId();deferredTeleports.remove(id);
+  var to=e.getTo();
+  // This guard remains authoritative before asynchronous work and again when
+  // the accepted command is resumed. Never load an unadmitted managed target.
+  if(!canMove(to)){e.setCancelled(true);return;}
+  if(!ready||e.getCause()!=PlayerTeleportEvent.TeleportCause.COMMAND||!to.getWorld().getName().equals(worldName))return;
+  int cx=to.getBlockX()>>4,cz=to.getBlockZ()>>4;
+  if(to.getWorld().isChunkLoaded(cx,cz))return;
+  // The command has already been authorized by the ordinary server path.
+  // Paper 1.21.1 getChunkAtAsync completes on its main thread; do not join it
+  // or issue any generation/ticket request except this accepted destination.
+  e.setCancelled(true);
+  var request=new DeferredTeleport(to.clone(),p.getWorld().getUID(),e.getCause());
+  deferredTeleports.put(id,request);
+  if(trial)getLogger().info("WWL async command destination requested "+cx+","+cz);
+  to.getWorld().getChunkAtAsync(cx,cz,true,true).whenComplete((chunk,error)->{
+   if(!Bukkit.isPrimaryThread()){getLogger().warning("WWL cold command callback was not on server thread");return;}
+   if(!deferredTeleports.remove(id,request))return;
+   if(!ready||!p.isOnline()||!p.getWorld().getUID().equals(request.fromWorld())||!canMove(request.destination()))return;
+   if(error!=null||chunk==null||chunk.getX()!=cx||chunk.getZ()!=cz||!request.destination().getWorld().isChunkLoaded(cx,cz)){
+    getLogger().warning("WWL async command destination unavailable "+cx+","+cz);return;
+   }
+   // Resume through the ordinary teleport event, now with the exact
+   // destination already loaded. Other event subscribers may still deny it.
+   boolean moved=p.teleport(request.destination(),request.cause());
+   if(trial)getLogger().info("WWL async command destination completed "+cx+","+cz+" moved="+moved);
+  });
+ }
+ @EventHandler public void quit(PlayerQuitEvent e){deferredTeleports.remove(e.getPlayer().getUniqueId());}
  void publish(){
   if(!ready)return;
   for(var k:awaitTick){var h=level.moonrise$getChunkTaskScheduler().chunkHolderManager.getChunkHolder(k.x(),k.z());if(h!=null&&h.isTickingReady()&&h.isEntityTickingReady()){awaitTick.remove(k);getLogger().info("WWL ENGINE TICK RELEASE "+k.x()+","+k.z());}}
@@ -457,5 +489,5 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
    return ticks.count();
   }catch(IllegalAccessException ex){throw new IllegalStateException(ex);}
  }
- @Override public void onDisable(){ready=false;try{if(registration!=null)registration.close();}catch(Exception e){throw new IllegalStateException(e);}finally{if(source!=null)source.closeExactWorkers();}}
+ @Override public void onDisable(){ready=false;deferredTeleports.clear();try{if(registration!=null)registration.close();}catch(Exception e){throw new IllegalStateException(e);}finally{if(source!=null)source.closeExactWorkers();}}
 }

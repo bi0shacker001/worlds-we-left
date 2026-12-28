@@ -33,7 +33,7 @@ final class NativeCityPlan {
  record Apron(int distance,int anchorGrade){}
  final Map<Long,Apron> apron;
  final int apronWidth;
- final boolean apronRepair,coastRepair,spanRepair,wetSpanRepair;
+ final boolean apronRepair,coastRepair,spanRepair,wetSpanRepair,retentionRepair;
  private final List<int[]> spanExcludedParcels;
  private volatile boolean startupSupportQualified;
  void markStartupSupportQualified(){startupSupportQualified=true;}
@@ -147,13 +147,14 @@ final class NativeCityPlan {
    need(Arrays.stream(grades).anyMatch(v->v!=Integer.MIN_VALUE)||!bridge.isEmpty()||!engineering.isEmpty(),"empty slice");
    result.put(k,new Slice(grades,ops(c,"operations",grades),ops(c,"ecology_operations",grades),bridge,Map.copyOf(engineering)));
   }
-  int width=0;boolean repair=false,coast=false,span=false,wetSpan=false;Map<Long,Apron> edge=new HashMap<>();
+  int width=0;boolean repair=false,coast=false,span=false,wetSpan=false,retain=false;Map<Long,Apron> edge=new HashMap<>();
   if(coarseOrigin){
    var intent=d.getAsJsonObject("transition_intent");
    width=integer(intent.get("width"));need(width>=16&&width<=64,"bounded immutable coarse transition");
    if(intent.has("paper_apron_policy")){
     String policy=intent.get("paper_apron_policy").getAsString();
-    wetSpan=policy.equals("bounded-coast-and-local-span-v4");
+    retain=policy.equals("bounded-coast-and-local-span-v5");
+    wetSpan=retain||policy.equals("bounded-coast-and-local-span-v4");
     span=wetSpan||policy.equals("bounded-coast-and-local-span-v3");
     coast=span||policy.equals("bounded-dry-rise-coast-v2");
     need(coast||policy.equals("bounded-dry-rise-retain-unsupported-v1"),"unknown Paper apron policy");repair=true;
@@ -178,7 +179,7 @@ final class NativeCityPlan {
    }
    need(result.size()<=4096,"bounded origin apron chunks");
   }
-  apron=Map.copyOf(edge);apronWidth=width;apronRepair=repair;coastRepair=coast;spanRepair=span;wetSpanRepair=wetSpan;slices=Map.copyOf(result);
+  apron=Map.copyOf(edge);apronWidth=width;apronRepair=repair;coastRepair=coast;spanRepair=span;wetSpanRepair=wetSpan;retentionRepair=retain;slices=Map.copyOf(result);
   var excluded=new ArrayList<int[]>();
   if(wetSpan){
    var plots=d.getAsJsonObject("coarse_layout").getAsJsonArray("plots");
@@ -313,8 +314,10 @@ final class NativeCityPlan {
     boolean clear=true;
     for(int y=ground+1;y<320;y++){
      String actual=old.blocks().get(idx(x,y,z));
-     clear&=design.water!=null&&y<=design.water?actual.equals("minecraft:water[level=0]"):
-      air(actual)||actual.startsWith("minecraft:snow[");
+     boolean ordinaryDry=air(actual)||actual.startsWith("minecraft:snow[");
+     // v5 keeps every native below-slab voxel. Actual ordinary source
+     // water/air pockets need not be contiguous when nothing is reclaimed.
+     clear&=design.water!=null&&y<=design.water?actual.equals("minecraft:water[level=0]")||retentionRepair&&ordinaryDry:ordinaryDry;
     }
     boolean qualified=design.water==null?NativeEdgeAdmission.elevatedDrySpan(ground,grade,permitted,true,clear):
       NativeEdgeAdmission.elevatedWetSpan(ground,grade,design.water,permitted,clear);
@@ -429,12 +432,16 @@ final class NativeCityPlan {
   var g=VirtualTerrainSource.groundY(e,x,z);if(g.isEmpty())return "coord="+wx+","+wz+" no qualified native ground";
   int ground=g.getAsInt(),wet=Integer.MIN_VALUE;var b=e.snapshot().blocks();
   for(int y=ground+1;y<320;y++)if(b.get(idx(x,y,z)).equals("minecraft:water[level=0]"))wet=y;
-  boolean clear=true;
+  boolean contiguous=true,deckClear=true;
   for(int y=ground+1;y<320;y++){
-   String actual=b.get(idx(x,y,z));clear&=y<=wet?actual.equals("minecraft:water[level=0]"):air(actual)||actual.startsWith("minecraft:snow[");
+   String actual=b.get(idx(x,y,z));boolean dry=air(actual)||actual.startsWith("minecraft:snow[");
+   contiguous&=y<=wet?actual.equals("minecraft:water[level=0]"):dry;
+   deckClear&=y<=wet?actual.equals("minecraft:water[level=0]")||dry:dry;
   }
   return "coord="+wx+","+wz+" native-ground="+ground+" retained-water="+wet+" planned="+grade+
-     " fixed="+(grade!=Integer.MIN_VALUE)+" span-permitted="+spanEligible(k,slice,x,z,grade)+" exact-clearance="+clear;
+     " fixed="+(grade!=Integer.MIN_VALUE)+" span-permitted="+spanEligible(k,slice,x,z,grade)+
+     " contiguous-water-clearance="+contiguous+" untouched-under-deck-clearance="+deckClear;
+
  }
  /** Verify final authored fence occupancy against prepared terrain before any
   * physical mutation. Fixed neighboring ownership is already reserved; an
@@ -497,7 +504,7 @@ final class NativeCityPlan {
   final Map<Long,RawApron> raw=new HashMap<>();
   final Map<Long,NativeEdgeAdmission.Column> columns=new HashMap<>(),nativeColumns=new HashMap<>();
   final Map<Long,CoastBounds> coastBounds=new HashMap<>();
-  final Map<Long,Integer> coastCeilings=new HashMap<>();
+  final Map<Long,Integer> coastCeilings=new HashMap<>(),provisionalTargets=new HashMap<>(),targets=new HashMap<>();
   CoarseColumns(VirtualTerrainSource source,Key k,VirtualTerrainSource.ChunkEvidence own){
    this.source=source;chunks.put(k,own);
    // A real demand that intersects optional transition terrain can inspect
@@ -572,12 +579,32 @@ final class NativeCityPlan {
    int b=coastRepair?NativeEdgeAdmission.coastalApronBase(r.ground(),r.top(),r.target(),c.wetFloor(),c.ceiling()):r.target();
    return b==r.ground()?Integer.MIN_VALUE:b;
   }
+  int provisionalTarget(int wx,int wz,RawApron r){
+   return provisionalTargets.computeIfAbsent(columnKey(wx,wz),ignored->{
+    if(!apronRepair||!dry(r))return r.target();
+    int b=base(wx,wz,r);
+    if(b==r.ground())return b;
+    int cap=Math.min(Math.min(319,r.ground()+64),coastCeiling(wx,wz));
+    return NativeEdgeAdmission.raisedApronTarget(wx,wz,b,cap,this::authoredRaw,this::fixed);
+   });
+  }
+  NativeEdgeAdmission.Column provisionalColumn(int wx,int wz){
+   int g=fixed(wx,wz);if(g!=Integer.MIN_VALUE)return NativeEdgeAdmission.dryColumn(surface(chunk(wx,wz),wx&15,wz&15),g);
+   var n=nativeColumn(wx,wz);var r=raw(wx,wz);
+   return r==null?n:NativeEdgeAdmission.projectApron(r.ground(),provisionalTarget(wx,wz,r),n);
+  }
   int target(int wx,int wz,RawApron r){
-   if(!apronRepair||!dry(r))return r.target();
-   int b=base(wx,wz,r);
-   if(b==r.ground())return b;
-   int cap=Math.min(Math.min(319,r.ground()+64),coastCeiling(wx,wz));
-   return NativeEdgeAdmission.raisedApronTarget(wx,wz,b,cap,this::authoredRaw,this::fixed);
+   return targets.computeIfAbsent(columnKey(wx,wz),ignored->{
+    int proposed=provisionalTarget(wx,wz,r);
+    if(retentionRepair&&r.top()>r.ground()&&proposed>r.top()){
+     var nativeWet=nativeColumn(wx,wz);
+     var authored=NativeEdgeAdmission.projectApron(r.ground(),proposed,nativeWet);
+     var neighbors=new ArrayList<NativeEdgeAdmission.Column>(4);
+     for(var d:DIRS)neighbors.add(provisionalColumn(wx+d[0],wz+d[1]));
+     if(NativeEdgeAdmission.safeRetainedWetApron(authored,nativeWet,neighbors))return r.ground();
+    }
+    return proposed;
+   });
   }
   NativeEdgeAdmission.Column column(int wx,int wz){
    return columns.computeIfAbsent(columnKey(wx,wz),ignored->{

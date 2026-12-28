@@ -155,6 +155,24 @@ public final class NativeEdgeAdmission {
         require(distance >= 0 && distance <= 4, "elevated dry span lacks bounded lateral anchor", column);
     }
 
+    /** An optional reclaimed wet apron may be retained unchanged instead
+     * of authoring an illegal cliff. Require an actual authored-cliff witness
+     * and prove the exact retained column against every provisional neighbor.
+     * The final edge verifier still runs on the final per-column projections. */
+    public static boolean safeRetainedWetApron(Column proposed, Column retained, Iterable<Column> neighbors) {
+        if (!proposed.authoredDry() || retained.authoredDry() ||
+                retained.retainedWetSurface() == NO_RETAINED_WET ||
+                proposed.finalSurface() <= retained.nativeSurface()) return false;
+        boolean cliff = false;
+        for (Column neighbor : neighbors) {
+            if (neighbor.authoredDry() && delta(proposed.finalSurface(), neighbor.finalSurface()) > 2)
+                cliff = true;
+            try { verify(retained, neighbor, "optional retained wet apron"); }
+            catch (IllegalArgumentException unsafe) { return false; }
+        }
+        return cliff;
+    }
+
     /** Optional submerged apron soil must not be built over a hollow bed.
      * In this case the caller retains native terrain, not an invented anchor. */
     public static boolean optionalSubmergedBed(int ground, boolean bedSolid, boolean belowSolid) {

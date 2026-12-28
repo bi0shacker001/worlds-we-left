@@ -146,6 +146,19 @@ public final class NativeEdgeAdmissionTest {
         ok(()->verifyElevatedSpanDistance(4,"four-step slab"));
         reject("bounded lateral anchor",()->verifyElevatedSpanDistance(5,"unsupported span"));
         reject("bounded lateral anchor",()->verifyElevatedSpanDistance(-1,"no anchor"));
+        // Actual seed123 v4 witness: 67 vs optional reclaimed 64, native
+        // surfaces 68/62. Preserve the native wet bay only when every
+        // adjacent provisional edge passes; do not allow an authored cliff.
+        var highBank=dryColumn(68,67);
+        var reclaimedBank=dryColumn(62,64);
+        var wetBay=nativeColumn(62,"minecraft:water[level=0]");
+        reject("cliff",()->verify(highBank,reclaimedBank,"-109,234 -> -109,235"));
+        expect(safeRetainedWetApron(reclaimedBank,wetBay,java.util.List.of(highBank)));
+        ok(()->verify(highBank,wetBay,"retained wet bay"));
+        expect(!safeRetainedWetApron(reclaimedBank,wetBay,java.util.List.of(highBank,dryColumn(62,66))));
+        expect(!safeRetainedWetApron(reclaimedBank,wetBay,java.util.List.of(highBank,dryColumn(65,61))));
+        expect(!safeRetainedWetApron(reclaimedBank,wetBay,java.util.List.of(dryColumn(62,64))));
+        expect(!safeRetainedWetApron(reclaimedBank,nativeColumn(62,"minecraft:stone"),java.util.List.of(highBank)));
         // Optional submerged bank with unsupported bed becomes native no-op,
         // not a fabricated anchor or a relaxed wet-boundary gate.
         expect(!optionalSubmergedBed(53,true,false));
