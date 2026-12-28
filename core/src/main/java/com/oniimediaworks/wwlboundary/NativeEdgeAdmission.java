@@ -204,21 +204,27 @@ public final class NativeEdgeAdmission {
      * common envelopes; both envelopes and their integer midpoint are
      * two-Lipschitz wherever all influencing constraints overlap. The actual
      * final edge verifier still refuses any unresolved horizon/conflict. */
+    public record FitResult(int target, int lower, int upper, String lowerAt, String upperAt, boolean conflict) {}
     public static int fitOptional(int x, int z, int proposed, BiFunction<Integer,Integer,FitBounds> bounds) {
+        return fitOptionalEvidence(x,z,proposed,bounds).target();
+    }
+    public static FitResult fitOptionalEvidence(int x, int z, int proposed, BiFunction<Integer,Integer,FitBounds> bounds) {
         final int radius=12;
         var first=bounds.apply(x,z);
-        if(first==null || first.fixed())return proposed;
+        String lowerAt=x+","+z,upperAt=lowerAt;
+        if(first==null || first.fixed())return new FitResult(proposed,proposed,proposed,lowerAt,upperAt,false);
         int lower=first.lower(),upper=first.upper();
-        if(lower>upper)return proposed;
+        if(lower>upper)return new FitResult(proposed,lower,upper,lowerAt,upperAt,true);
         var seen=new HashSet<Long>();var queue=new ArrayDeque<FitNode>();
         seen.add(((long)x<<32)|(z&0xffffffffL));queue.add(new FitNode(x,z,0));
         final int[][] dirs={{1,0},{-1,0},{0,1},{0,-1}};
         while(!queue.isEmpty()){
             var n=queue.removeFirst();
             var b=bounds.apply(n.x(),n.z());
-            lower=Math.max(lower,b.lower()-2*n.distance());
-            upper=Math.min(upper,b.upper()+2*n.distance());
-            if(lower>upper)return proposed; // strict admission remains authoritative
+            int lo=b.lower()-2*n.distance(),hi=b.upper()+2*n.distance();
+            if(lo>lower){lower=lo;lowerAt=n.x()+","+n.z();}
+            if(hi<upper){upper=hi;upperAt=n.x()+","+n.z();}
+            if(lower>upper)return new FitResult(proposed,lower,upper,lowerAt,upperAt,true);
             if(n.distance()==radius||b.fixed())continue;
             for(var d:dirs){
                 int nx=n.x()+d[0],nz=n.z()+d[1];
@@ -226,7 +232,7 @@ public final class NativeEdgeAdmission {
                 if(seen.add(key)&&bounds.apply(nx,nz)!=null)queue.addLast(new FitNode(nx,nz,n.distance()+1));
             }
         }
-        return lower+(upper-lower)/2;
+        return new FitResult(lower+(upper-lower)/2,lower,upper,lowerAt,upperAt,false);
     }
 
     /** An optional reclaimed wet apron may be retained unchanged instead

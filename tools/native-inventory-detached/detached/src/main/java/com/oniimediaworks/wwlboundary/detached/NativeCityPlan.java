@@ -449,6 +449,10 @@ final class NativeCityPlan {
      " contiguous-water-clearance="+contiguous+" untouched-under-deck-clearance="+deckClear;
 
  }
+ String fitDiagnostic(VirtualTerrainSource source,int wx,int wz){
+  var k=new Key(wx>>4,wz>>4);var coarse=new CoarseColumns(source,k,source.chunk(k.x,k.z));
+  return coarse.fitDiagnostic(wx,wz);
+ }
  /** Verify final authored fence occupancy against prepared terrain before any
   * physical mutation. Fixed neighboring ownership is already reserved; an
   * unowned or no-op/submerged apron neighbor must use exact retained terrain.
@@ -490,7 +494,11 @@ final class NativeCityPlan {
     }
     var a=coarse.column(wx,wz);
     var bb=coarse.column(nx,nz);
-    NativeEdgeAdmission.verify(a,bb,edge+" "+a+" / "+bb);
+    try{NativeEdgeAdmission.verify(a,bb,edge+" "+a+" / "+bb);}
+    catch(IllegalArgumentException unsafe){
+     if(!commonFit)throw unsafe;
+     throw new IllegalArgumentException(unsafe.getMessage()+" fit-a="+coarse.fitDiagnostic(wx,wz)+" fit-b="+coarse.fitDiagnostic(nx,nz),unsafe);
+    }
    }
   }
  }
@@ -640,6 +648,12 @@ final class NativeCityPlan {
     }
    }
    fitIntervals.put(key,b);return b;
+  }
+  String fitDiagnostic(int wx,int wz){
+   var candidate=fitCandidate(wx,wz);var interval=fitInterval(wx,wz);var r=raw(wx,wz);
+   var result=interval==null?null:NativeEdgeAdmission.fitOptionalEvidence(wx,wz,candidate.finalSurface(),this::fitInterval);
+   return "coord="+wx+","+wz+" fixed="+fixed(wx,wz)+" apron="+apron.get(columnKey(wx,wz))+" raw="+r+
+      " candidate="+candidate+" local-interval="+interval+" result="+result+" final="+column(wx,wz);
   }
   int target(int wx,int wz,RawApron r){
    return targets.computeIfAbsent(columnKey(wx,wz),ignored->{

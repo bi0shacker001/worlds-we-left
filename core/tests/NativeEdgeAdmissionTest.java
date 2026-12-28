@@ -196,6 +196,10 @@ public final class NativeEdgeAdmissionTest {
         for(int i=0;i<5;i++){int a=fitted[i],b=fitted[i+1];ok(()->verify(dryColumn(58,a),dryColumn(58,b),"common interval ripple"));}
         for(int x=26;x>=21;x--)expect(fitted[x-21]==fitOptional(x,264,x==21?60:67,chain));
         expect(fitOptional(0,0,60,(x,z)->x==0&&z==0?new FitBounds(61,59,false):null)==60);
+        var impossible=fitOptionalEvidence(0,0,60,(x,z)->z!=0?null:x==0?new FitBounds(58,62,false):
+            x==1?new FitBounds(66,66,true):null);
+        expect(impossible.conflict()&&impossible.target()==60&&impossible.lower()==64&&impossible.upper()==62);
+        expect(impossible.lowerAt().equals("1,0")&&impossible.upperAt().equals("0,0"));
         // Optional submerged bank with unsupported bed becomes native no-op,
         // not a fabricated anchor or a relaxed wet-boundary gate.
         expect(!optionalSubmergedBed(53,true,false));
