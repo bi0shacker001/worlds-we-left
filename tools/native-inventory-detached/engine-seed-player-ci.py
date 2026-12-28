@@ -39,7 +39,7 @@ def reader():
   t=re.search(r'WWL ENGINE TICK RELEASE (-?\d+),(-?\d+)',line)
   if t:ticked.add((int(t.group(1)),int(t.group(2))))
   if 'Thread dump' in line or 'ERROR' in line and 'WWL' not in line and not 'Exception' in line and 'has not responded' not in line:continue
-  if any(s in line for s in ('WWL ENGINE RESUMED','Caused by','WWL seed','WWL fast','WWL async','WWL DIRECT PROFILE','WWL GROUND PROJECTION','WWL NATIVE GROUND CLASSIFIER','WWL PARALLEL PRECARVER','WWLNativeCityEngine] Enabling','WWLNativeCityEngine] Disabling','WWL ENGINE lazy','WWL ENGINE FAILED','WWL ENGINE native intent FAILED','WWL ENGINE publication failed','WWL ENGINE startup failed','Done (','ERROR','Exception','Stopping server')):print(line.rstrip(),flush=True)
+  if any(s in line for s in ('WWL ENGINE RESUMED','Caused by','WWL seed','WWL fast','WWL common immutable fit','WWL async','WWL DIRECT PROFILE','WWL GROUND PROJECTION','WWL NATIVE GROUND CLASSIFIER','WWL PARALLEL PRECARVER','WWLNativeCityEngine] Enabling','WWLNativeCityEngine] Disabling','WWL ENGINE lazy','WWL ENGINE FAILED','WWL ENGINE native intent FAILED','WWL ENGINE publication failed','WWL ENGINE startup failed','Done (','ERROR','Exception','Stopping server')):print(line.rstrip(),flush=True)
 def bot_reader(p):
  for line in p.stdout:
   botlogs.append(line)
@@ -158,7 +158,7 @@ try:
   cmd(f'tp WWLCIProbe {xx} 200 {zz}')
   wait(lambda:any(abs(x-xx)<0.01 and abs(z-zz)<0.01 for x,y,z in positions[position_start:]),'actual console teleport packet acknowledged '+str(a),30)
   print('ACKNOWLEDGED PLAYER POSITION',a,flush=True)
-  if step==1 and fast and doc.get('transition_intent',{}).get('paper_apron_policy')in ('bounded-coast-and-local-span-v5','bounded-coast-and-local-span-v6','bounded-coast-and-local-span-v7','bounded-coast-and-local-span-v8'):
+  if step==1 and fast and doc.get('transition_intent',{}).get('paper_apron_policy')in ('bounded-coast-and-local-span-v5','bounded-coast-and-local-span-v6','bounded-coast-and-local-span-v7','bounded-coast-and-local-span-v8','bounded-coast-and-local-span-v9'):
    wait(lambda:any('WWL async command destination completed '+str(a[0])+','+str(a[1])+' moved=true' in l for l in lines),
         'actual authorized asynchronous cold destination',10)
   wait(lambda:want.issubset(received) and want.issubset(ticked),'ordinary player view '+str(a),120)

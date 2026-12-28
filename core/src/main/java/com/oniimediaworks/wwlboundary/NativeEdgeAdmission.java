@@ -185,7 +185,20 @@ public final class NativeEdgeAdmission {
     /** An immutable interval for an authored candidate. Fixed candidates
      * terminate traversal because their grade is already exact. Null means
      * a retained/non-authored column and is not traversed. */
-    public record FitBounds(int lower, int upper, boolean fixed) {}
+    public record FitBounds(int lower, int upper, boolean fixed, int preferred) {
+        public FitBounds(int lower,int upper,boolean fixed){this(lower,upper,fixed,lower+(upper-lower)/2);}
+    }
+    /** The coarse blend is a preference, not a physical safety bound. For
+     * an already-reserved authored optional column keep the native edit
+     * direction, existing displacement cap and every independent proof. */
+    public static FitBounds optionalPhysicalBounds(int ground,int top,int preferred) {
+        if(ground< -64||top<ground||top>319||preferred==ground||Math.abs((long)preferred-ground)>64)
+            throw new IllegalArgumentException("invalid reserved optional grade");
+        int lower=preferred<ground?Math.max(-64,ground-64):ground;
+        int upper=preferred<ground?ground:Math.min(319,ground+64);
+        if(top>ground)lower=Math.max(lower,top+1);
+        return new FitBounds(lower,upper,false,preferred);
+    }
     private record FitNode(int x, int z, int distance) {}
 
     /** Exact retained-neighbor interval from the unchanged strict edge rule.
@@ -194,7 +207,7 @@ public final class NativeEdgeAdmission {
         if (adjacent.authoredDry()) throw new IllegalArgumentException("expected retained neighbor");
         int limit = Math.toIntExact(Math.max(2L, delta(nativeSurface, adjacent.nativeSurface())));
         return new FitBounds(Math.max(Math.max(b.lower(), adjacent.finalSurface()-limit), adjacent.retainedWetSurface()),
-            Math.min(b.upper(), adjacent.finalSurface()+limit), b.fixed());
+            Math.min(b.upper(), adjacent.finalSurface()+limit), b.fixed(),b.preferred());
     }
 
     /** Two-sided simultaneous interval fit on a bounded cardinal graph.
@@ -209,11 +222,17 @@ public final class NativeEdgeAdmission {
         return fitOptionalEvidence(x,z,proposed,bounds).target();
     }
     public static FitResult fitOptionalEvidence(int x, int z, int proposed, BiFunction<Integer,Integer,FitBounds> bounds) {
+        return fitEvidence(x,z,proposed,bounds,false);
+    }
+    public static FitResult fitPreferredEvidence(int x, int z, int proposed, BiFunction<Integer,Integer,FitBounds> bounds) {
+        return fitEvidence(x,z,proposed,bounds,true);
+    }
+    private static FitResult fitEvidence(int x, int z, int proposed, BiFunction<Integer,Integer,FitBounds> bounds, boolean soft) {
         final int radius=12;
         var first=bounds.apply(x,z);
         String lowerAt=x+","+z,upperAt=lowerAt;
         if(first==null || first.fixed())return new FitResult(proposed,proposed,proposed,lowerAt,upperAt,false);
-        int lower=first.lower(),upper=first.upper();
+        int lower=first.lower(),upper=first.upper(),preferredLow=first.preferred(),preferredHigh=first.preferred();
         if(lower>upper)return new FitResult(proposed,lower,upper,lowerAt,upperAt,true);
         var seen=new HashSet<Long>();var queue=new ArrayDeque<FitNode>();
         seen.add(((long)x<<32)|(z&0xffffffffL));queue.add(new FitNode(x,z,0));
@@ -222,6 +241,10 @@ public final class NativeEdgeAdmission {
             var n=queue.removeFirst();
             var b=bounds.apply(n.x(),n.z());
             int lo=b.lower()-2*n.distance(),hi=b.upper()+2*n.distance();
+            if(soft){
+                preferredLow=Math.max(preferredLow,b.preferred()-2*n.distance());
+                preferredHigh=Math.min(preferredHigh,b.preferred()+2*n.distance());
+            }
             if(lo>lower){lower=lo;lowerAt=n.x()+","+n.z();}
             if(hi<upper){upper=hi;upperAt=n.x()+","+n.z();}
             if(lower>upper)return new FitResult(proposed,lower,upper,lowerAt,upperAt,true);
@@ -232,7 +255,12 @@ public final class NativeEdgeAdmission {
                 if(seen.add(key)&&bounds.apply(nx,nz)!=null)queue.addLast(new FitNode(nx,nz,n.distance()+1));
             }
         }
-        return new FitResult(lower+(upper-lower)/2,lower,upper,lowerAt,upperAt,false);
+        // The two preferred envelopes are independently two-Lipschitz. Their
+        // floor midpoint distributes the slope deviation symmetrically,
+        // even if the preferred interval is inverted. Clamping to the hard
+        // feasible envelopes preserves the physical constraints.
+        int fitted=soft?Math.max(lower,Math.min(upper,Math.floorDiv(preferredLow+preferredHigh,2))):lower+(upper-lower)/2;
+        return new FitResult(fitted,lower,upper,lowerAt,upperAt,false);
     }
 
     /** An optional reclaimed wet apron may be retained unchanged instead

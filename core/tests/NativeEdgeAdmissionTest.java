@@ -200,6 +200,30 @@ public final class NativeEdgeAdmissionTest {
             x==1?new FitBounds(66,66,true):null);
         expect(impossible.conflict()&&impossible.target()==60&&impossible.lower()==64&&impossible.upper()==62);
         expect(impossible.lowerAt().equals("1,0")&&impossible.upperAt().equals("0,0"));
+        // Exact v8 native conflict: the raw preference of 60 is not an
+        // engineering limit. Within the reserved direction/displacement,
+        // a 61/63 transition is physically possible.
+        var lowSoft=optionalPhysicalBounds(58,58,60);var highSoft=optionalPhysicalBounds(58,58,63);
+        java.util.function.BiFunction<Integer,Integer,FitBounds> softPair=(x,z)->z!=264?null:
+          x==21?lowSoft:x==22?highSoft:x==23?new FitBounds(65,65,true,65):null;
+        var aSoft=fitPreferredEvidence(21,264,60,softPair);var bSoft=fitPreferredEvidence(22,264,63,softPair);
+        expect(!aSoft.conflict()&&!bSoft.conflict()&&aSoft.target()==61&&bSoft.target()==63);
+        ok(()->verify(dryColumn(58,aSoft.target()),dryColumn(58,bSoft.target()),"soft negative native pair"));
+        // Exact positive wet reclamation preference64, adjacent dry cut68;
+        // retained border can cap the wet side to64 so the dry cut must
+        // extend to66, inside the previously established physical limit.
+        var wetSoft=constrainRetained(optionalPhysicalBounds(52,62,64),62,nativeColumn(62,"minecraft:water[level=0]"));
+        var drySoft=optionalPhysicalBounds(69,69,68);
+        java.util.function.BiFunction<Integer,Integer,FitBounds> softCoast=(x,z)->z!=235?null:
+          x==-108?wetSoft:x==-107?drySoft:null;
+        var wetFit=fitPreferredEvidence(-108,235,64,softCoast);var dryFit=fitPreferredEvidence(-107,235,68,softCoast);
+        expect(!wetFit.conflict()&&!dryFit.conflict()&&wetFit.target()==64&&dryFit.target()==66);
+        ok(()->verify(dryColumn(62,wetFit.target()),dryColumn(69,dryFit.target()),"soft coast native pair"));
+        expect(wetSoft.lower()==63&&wetSoft.upper()==64&&drySoft.upper()==69);
+        expect(optionalPhysicalBounds(58,58,60).upper()==122);
+        expect(optionalPhysicalBounds(-60,-60,-61).lower()==-64);
+        reject("invalid reserved",()->optionalPhysicalBounds(58,58,123));
+        expect(fitPreferredEvidence(0,0,60,(x,z)->x==0&&z==0?new FitBounds(61,59,false,60):null).conflict());
         // Optional submerged bank with unsupported bed becomes native no-op,
         // not a fabricated anchor or a relaxed wet-boundary gate.
         expect(!optionalSubmergedBed(53,true,false));
