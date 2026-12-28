@@ -101,6 +101,33 @@ public final class NativeEdgeAdmissionTest {
         expect(raisedApronTarget(245,-16,67,319,witness,
                 (x,z)->x==246&&z==-16?65:NO_RETAINED_WET)==67);
         expect(raisedApronTarget(245,-16,67,319,absent,absent)==67);
+        // Exact failure witnesses from Paper whole-city seeds 123 and
+        // -987654321. Native wet 62 against dry targets 66/65 must fail;
+        // native coast ceiling 64 repairs only the optional authored column.
+        var coast = nativeColumn(62, "minecraft:water[level=0]");
+        reject("cliff",()->verify(coast,dryColumn(64,66),"Paper 251,-64"));
+        int coastCap = retainedCoastCeiling(64,coast);
+        expect(coastCap==64);
+        int coastBase = coastalApronBase(64,64,66,62,coastCap);
+        expect(coastBase==64);
+        ok(()->verify(coast,projectApron(64,coastBase,nativeColumn(64,"minecraft:grass_block")),"Paper 251,-64 prepared"));
+        reject("cliff",()->verify(coast,dryColumn(62,65),"Paper 238,-13"));
+        int reclaimed=coastalApronBase(58,62,65,62,retainedCoastCeiling(62,coast));
+        expect(reclaimed==64);
+        ok(()->verify(coast,projectApron(58,reclaimed,coast),"Paper 238,-13 prepared"));
+        expect(raisedApronTarget(238,-13,reclaimed,64,(x,z)->70,absent)==64);
+        int inlandCap=coastalApronCeiling(239,-13,(x,z)->x==238&&z==-13?64:Integer.MAX_VALUE);
+        expect(inlandCap==66);
+        int inland=coastalApronBase(64,64,70,Integer.MIN_VALUE,inlandCap);
+        expect(inland==66);
+        ok(()->verify(dryColumn(62,reclaimed),dryColumn(64,inland),"coast halo"));
+        expect(coastalApronCeiling(244,-13,(x,z)->x==238&&z==-13?64:Integer.MAX_VALUE)==Integer.MAX_VALUE);
+
+        expect(retainedCoastCeiling(64,nativeColumn(62,"minecraft:stone"))==Integer.MAX_VALUE);
+        expect(coastalApronBase(65,65,66,62,64)==66); // no deeper excavation
+        expect(coastalApronBase(58,62,65,62,62)==65); // refuse submergence
+        expect(coastalApronBase(58,62,65,65,64)==65); // refuse flooding
+        reject("below retained",()->verify(dryColumn(65,63),nativeColumn(65,"minecraft:water[level=0]"),"guard still strict"));
         // Optional submerged bank with unsupported bed becomes native no-op,
         // not a fabricated anchor or a relaxed wet-boundary gate.
         expect(!optionalSubmergedBed(53,true,false));

@@ -31,6 +31,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Synthetic strict native edge regression
+        run: |
+          mkdir -p "$RUNNER_TEMP/wwl-edge-tests"
+          javac --release 21 -d "$RUNNER_TEMP/wwl-edge-tests" core/src/main/java/com/oniimediaworks/wwlboundary/NativeEdgeAdmission.java core/tests/NativeEdgeAdmissionTest.java
+          java -cp "$RUNNER_TEMP/wwl-edge-tests" com.oniimediaworks.wwlboundary.NativeEdgeAdmissionTest
       - name: Compile exact native fixture
         run: bash tools/native-inventory-detached/ci-build.sh
       - name: Actual native serial versus exact clone concurrent parity

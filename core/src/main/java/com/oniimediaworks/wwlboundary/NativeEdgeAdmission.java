@@ -94,6 +94,45 @@ public final class NativeEdgeAdmission {
         return Math.max(raw, Math.min(raised, cap));
     }
 
+    /** Upper bound from an adjacent actually retained wet column, using the
+     * same exact native-edge allowance as admission. No bound for dry native
+     * terrain; this is a repair of optional coast fill, not a relaxed guard. */
+    public static int retainedCoastCeiling(int nativeSurface, Column adjacent) {
+        if (adjacent.retainedWetSurface() == NO_RETAINED_WET)
+            return Integer.MAX_VALUE;
+        return Math.toIntExact(adjacent.finalSurface() +
+                Math.max(2L, delta(nativeSurface, adjacent.nativeSurface())));
+    }
+
+    /** Propagate the retained-coast upper constraint into optional dry
+     * apron targets within the same bounded immutable four-column halo as
+     * the existing rise correction. Unowned/fixed columns are never written. */
+    public static int coastalApronCeiling(int x, int z, IntBinaryOperator directCap) {
+        int ceiling = Integer.MAX_VALUE;
+        for (int dz = -4; dz <= 4; dz++) {
+            for (int dx = -4; dx <= 4; dx++) {
+                int distance = Math.abs(dx) + Math.abs(dz);
+                if (distance > 4) continue;
+                int cap = directCap.applyAsInt(x + dx, z + dz);
+                if (cap != Integer.MAX_VALUE)
+                    ceiling = Math.min(ceiling, cap + 2 * distance);
+            }
+        }
+        return ceiling;
+    }
+
+    /** Only lower optional fill, never deepen an authored cut, touch fixed
+     * ownership or turn a reclaimed dry bank back into a submerged one.
+     * If the bounds are incompatible, preserve the original target; the
+     * strict final admission must reject any unresolved edge. */
+    public static int coastalApronBase(int ground, int nativeSurface, int raw,
+                                      int wetFloor, int ceiling) {
+        int floor = Math.max(Math.min(ground, raw), wetFloor);
+        if (nativeSurface > ground) floor = Math.max(floor, nativeSurface + 1);
+        if (floor > ceiling || floor > raw) return raw;
+        return Math.max(floor, Math.min(raw, ceiling));
+    }
+
     /** Optional submerged apron soil must not be built over a hollow bed.
      * In this case the caller retains native terrain, not an invented anchor. */
     public static boolean optionalSubmergedBed(int ground, boolean bedSolid, boolean belowSolid) {

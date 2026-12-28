@@ -42,3 +42,24 @@ alone. Both proposed lazy modes are fail-closed in this adapter; only FULL mode 
 Future NeoForge/native Paper adapters must supply exact chunk-stream admission or prove generation
 stage finality, registry and world seed provenance, and separately qualify boundary-first generation
 ordering dependencies. Unknown context does not silently become native-empty context.
+
+### Optional exact Paper coast projection (test-only v2)
+
+The previous whole-city Paper qualification failed seed 123 on retained wet
+62 versus authored dry 66 (native surfaces 62/64), and seed -987654321
+on retained wet 62 versus authored dry 65 (native surfaces 62/62).
+Those failure witnesses remain explicit strict edge regressions. The fresh
+reservation policy `bounded-dry-rise-coast-v2` computes the optional fill
+ceiling from exact retained native wet columns, with the same native edge
+step allowance already required by the verifier. That ceiling propagates
+through the existing bounded four-column dry-apron correction halo.
+It never changes fixed grades, edits unowned columns, lowers a dry bank
+below retained wetness, deepens an authored cut, or converts a reclaimed
+bank into submerged terrain. Infeasible constraints remain a refusal,
+not an exception to wet, step, support or fence admission. Both exact
+admission and the virtual writer share the same native evidence projection.
+The earlier v1 policy remains recognized without applying the new coast
+correction to its preexisting reservation; no existing world was changed.
+The synthetic native-edge tests precede designated manual Paper qualification.
+Do not publish an artifact until actual native parity, both whole-city
+seeds, normal-player demand and restart/cold admission all pass.

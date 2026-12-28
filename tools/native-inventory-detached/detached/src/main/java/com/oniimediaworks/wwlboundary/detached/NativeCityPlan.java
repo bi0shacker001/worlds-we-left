@@ -33,7 +33,7 @@ final class NativeCityPlan {
  record Apron(int distance,int anchorGrade){}
  final Map<Long,Apron> apron;
  final int apronWidth;
- final boolean apronRepair;
+ final boolean apronRepair,coastRepair;
  private volatile boolean startupSupportQualified;
  void markStartupSupportQualified(){startupSupportQualified=true;}
  private final Map<Key,Entry> startupWitness=new java.util.concurrent.ConcurrentHashMap<>();
@@ -140,12 +140,14 @@ final class NativeCityPlan {
    need(Arrays.stream(grades).anyMatch(v->v!=Integer.MIN_VALUE)||!bridge.isEmpty()||!engineering.isEmpty(),"empty slice");
    result.put(k,new Slice(grades,ops(c,"operations",grades),ops(c,"ecology_operations",grades),bridge,Map.copyOf(engineering)));
   }
-  int width=0;boolean repair=false;Map<Long,Apron> edge=new HashMap<>();
+  int width=0;boolean repair=false,coast=false;Map<Long,Apron> edge=new HashMap<>();
   if(coarseOrigin){
    var intent=d.getAsJsonObject("transition_intent");
    width=integer(intent.get("width"));need(width>=16&&width<=64,"bounded immutable coarse transition");
    if(intent.has("paper_apron_policy")){
-    need(intent.get("paper_apron_policy").getAsString().equals("bounded-dry-rise-retain-unsupported-v1"),"unknown Paper apron policy");repair=true;
+    String policy=intent.get("paper_apron_policy").getAsString();
+    coast=policy.equals("bounded-dry-rise-coast-v2");
+    need(coast||policy.equals("bounded-dry-rise-retain-unsupported-v1"),"unknown Paper apron policy");repair=true;
    }
    // Reserve the whole apron before any publication. Multi-source BFS is
    // ordered by global integer coordinates; tie ownership independent of
@@ -167,7 +169,7 @@ final class NativeCityPlan {
    }
    need(result.size()<=4096,"bounded origin apron chunks");
   }
-  apron=Map.copyOf(edge);apronWidth=width;apronRepair=repair;slices=Map.copyOf(result);
+  apron=Map.copyOf(edge);apronWidth=width;apronRepair=repair;coastRepair=coast;slices=Map.copyOf(result);
   if(originAnchored)for(int z=plazaBounds[2];z<=plazaBounds[3];z++)for(int x=plazaBounds[0];x<=plazaBounds[1];x++){
    var slice=slices.get(new Key(x>>4,z>>4));
    need(slice!=null&&slice.grade[(x&15)+16*(z&15)]==plazaGround,"origin square has unowned or nonlevel grade at "+x+","+z);
@@ -390,7 +392,9 @@ final class NativeCityPlan {
   final VirtualTerrainSource source;
   final Map<Key,VirtualTerrainSource.ChunkEvidence> chunks=new HashMap<>();
   final Map<Long,RawApron> raw=new HashMap<>();
-  final Map<Long,NativeEdgeAdmission.Column> columns=new HashMap<>();
+  final Map<Long,NativeEdgeAdmission.Column> columns=new HashMap<>(),nativeColumns=new HashMap<>();
+  final Map<Long,CoastBounds> coastBounds=new HashMap<>();
+  final Map<Long,Integer> coastCeilings=new HashMap<>();
   CoarseColumns(VirtualTerrainSource source,Key k,VirtualTerrainSource.ChunkEvidence own){
    this.source=source;chunks.put(k,own);
   }
@@ -412,20 +416,65 @@ final class NativeCityPlan {
    var r=new RawApron(g,top,blendTarget(g,top,a));raw.put(key,r);return r;
   }
   boolean dry(RawApron r){return r!=null&&r.target()!=r.ground()&&!(r.top()>r.ground()&&r.target()<r.top());}
+  NativeEdgeAdmission.Column nativeColumn(int wx,int wz){
+   return nativeColumns.computeIfAbsent(columnKey(wx,wz),ignored->{
+    var e=chunk(wx,wz);int x=wx&15,z=wz&15,top=surface(e,x,z);
+    return NativeEdgeAdmission.nativeColumn(top,-64,y->e.snapshot().blocks().get(idx(x,y,z)));
+   });
+  }
+  record CoastBounds(int ceiling,int wetFloor){}
+  CoastBounds coast(int wx,int wz,RawApron r){
+   return coastBounds.computeIfAbsent(columnKey(wx,wz),ignored->{
+    int ceiling=Integer.MAX_VALUE,floor=Integer.MIN_VALUE;
+    if(coastRepair&&dry(r))for(var d:DIRS){
+     int nx=wx+d[0],nz=wz+d[1];
+     if(fixed(nx,nz)!=Integer.MIN_VALUE||dry(raw(nx,nz)))continue;
+     var retained=nativeColumn(nx,nz);
+     ceiling=Math.min(ceiling,NativeEdgeAdmission.retainedCoastCeiling(r.top(),retained));
+     floor=Math.max(floor,retained.retainedWetSurface());
+    }
+    return new CoastBounds(ceiling,floor);
+   });
+  }
+  int directCap(int wx,int wz){
+   if(fixed(wx,wz)!=Integer.MIN_VALUE)return Integer.MAX_VALUE;
+   var r=raw(wx,wz);
+   return dry(r)?coast(wx,wz,r).ceiling():Integer.MAX_VALUE;
+  }
+  int coastCeiling(int wx,int wz){
+   return coastRepair?coastCeilings.computeIfAbsent(columnKey(wx,wz),
+       ignored->NativeEdgeAdmission.coastalApronCeiling(wx,wz,this::directCap)):Integer.MAX_VALUE;
+  }
+  int base(int wx,int wz,RawApron r){
+   if(!coastRepair||!dry(r))return r.target();
+   var bounds=coast(wx,wz,r);
+   return NativeEdgeAdmission.coastalApronBase(r.ground(),r.top(),r.target(),bounds.wetFloor(),coastCeiling(wx,wz));
+  }
   int authoredRaw(int wx,int wz){
    int g=fixed(wx,wz);if(g!=Integer.MIN_VALUE)return g;
-   var r=raw(wx,wz);return dry(r)?r.target():Integer.MIN_VALUE;
+   var r=raw(wx,wz);if(!dry(r))return Integer.MIN_VALUE;
+   int b=base(wx,wz,r);
+   return b==r.ground()?Integer.MIN_VALUE:b;
+  }
+  int optionalUpper(int wx,int wz){
+   int g=fixed(wx,wz);if(g!=Integer.MIN_VALUE||!coastRepair)return g;
+   var r=raw(wx,wz);if(!dry(r))return Integer.MIN_VALUE;
+   int cap=coast(wx,wz,r).ceiling();
+   return cap==Integer.MAX_VALUE?Integer.MIN_VALUE:cap;
   }
   int target(int wx,int wz,RawApron r){
    if(!apronRepair||!dry(r))return r.target();
-   return NativeEdgeAdmission.raisedApronTarget(wx,wz,r.target(),Math.min(319,r.ground()+64),this::authoredRaw,this::fixed);
+   int b=base(wx,wz,r);
+   if(b==r.ground())return b;
+   int cap=Math.min(Math.min(319,r.ground()+64),coastCeiling(wx,wz));
+   return NativeEdgeAdmission.raisedApronTarget(wx,wz,b,cap,this::authoredRaw,this::optionalUpper);
   }
   NativeEdgeAdmission.Column column(int wx,int wz){
    return columns.computeIfAbsent(columnKey(wx,wz),ignored->{
     var e=chunk(wx,wz);int x=wx&15,z=wz&15,top=surface(e,x,z);
     int grade=fixed(wx,wz);
     if(grade!=Integer.MIN_VALUE)return NativeEdgeAdmission.dryColumn(top,grade);
-    var nativeColumn=NativeEdgeAdmission.nativeColumn(top,-64,y->e.snapshot().blocks().get(idx(x,y,z)));
+    var nativeColumn=nativeColumn(wx,wz);
     if(!apron.containsKey(columnKey(wx,wz)))return nativeColumn;
     var r=raw(wx,wz);need(r!=null,"unknown apron substrate");
     return NativeEdgeAdmission.projectApron(r.ground(),target(wx,wz,r),nativeColumn);
