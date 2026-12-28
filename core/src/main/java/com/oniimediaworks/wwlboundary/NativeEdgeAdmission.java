@@ -1,8 +1,11 @@
 package com.oniimediaworks.wwlboundary;
 
 import java.util.Set;
+import java.util.ArrayDeque;
+import java.util.HashSet;
 import java.util.function.IntFunction;
 import java.util.function.IntBinaryOperator;
+import java.util.function.BiFunction;
 
 /** Loader-independent admission of exact local terrain edges. Grades are
  * solid block Y coordinates, not air standing height. Native visible surface
@@ -177,6 +180,53 @@ public final class NativeEdgeAdmission {
         if (adjacent.authoredDry() || adjacent.retainedWetSurface() != NO_RETAINED_WET)
             return Integer.MAX_VALUE;
         return Math.toIntExact(adjacent.finalSurface() + Math.max(2L, delta(nativeSurface, adjacent.nativeSurface())));
+    }
+
+    /** An immutable interval for an authored candidate. Fixed candidates
+     * terminate traversal because their grade is already exact. Null means
+     * a retained/non-authored column and is not traversed. */
+    public record FitBounds(int lower, int upper, boolean fixed) {}
+    private record FitNode(int x, int z, int distance) {}
+
+    /** Exact retained-neighbor interval from the unchanged strict edge rule.
+     * Edits remain inside their old native-to-proposed displacement interval. */
+    public static FitBounds constrainRetained(FitBounds b, int nativeSurface, Column adjacent) {
+        if (adjacent.authoredDry()) throw new IllegalArgumentException("expected retained neighbor");
+        int limit = Math.toIntExact(Math.max(2L, delta(nativeSurface, adjacent.nativeSurface())));
+        return new FitBounds(Math.max(Math.max(b.lower(), adjacent.finalSurface()-limit), adjacent.retainedWetSurface()),
+            Math.min(b.upper(), adjacent.finalSurface()+limit), b.fixed());
+    }
+
+    /** Two-sided simultaneous interval fit on a bounded cardinal graph.
+     * Every candidate contributes its immutable lower/upper constraints,
+     * propagated by the unchanged two-block authored step. No provisional
+     * fitted value feeds back into the graph. Choose the midpoint of the
+     * common envelopes; both envelopes and their integer midpoint are
+     * two-Lipschitz wherever all influencing constraints overlap. The actual
+     * final edge verifier still refuses any unresolved horizon/conflict. */
+    public static int fitOptional(int x, int z, int proposed, BiFunction<Integer,Integer,FitBounds> bounds) {
+        final int radius=12;
+        var first=bounds.apply(x,z);
+        if(first==null || first.fixed())return proposed;
+        int lower=first.lower(),upper=first.upper();
+        if(lower>upper)return proposed;
+        var seen=new HashSet<Long>();var queue=new ArrayDeque<FitNode>();
+        seen.add(((long)x<<32)|(z&0xffffffffL));queue.add(new FitNode(x,z,0));
+        final int[][] dirs={{1,0},{-1,0},{0,1},{0,-1}};
+        while(!queue.isEmpty()){
+            var n=queue.removeFirst();
+            var b=bounds.apply(n.x(),n.z());
+            lower=Math.max(lower,b.lower()-2*n.distance());
+            upper=Math.min(upper,b.upper()+2*n.distance());
+            if(lower>upper)return proposed; // strict admission remains authoritative
+            if(n.distance()==radius||b.fixed())continue;
+            for(var d:dirs){
+                int nx=n.x()+d[0],nz=n.z()+d[1];
+                long key=((long)nx<<32)|(nz&0xffffffffL);
+                if(seen.add(key)&&bounds.apply(nx,nz)!=null)queue.addLast(new FitNode(nx,nz,n.distance()+1));
+            }
+        }
+        return lower+(upper-lower)/2;
     }
 
     /** An optional reclaimed wet apron may be retained unchanged instead

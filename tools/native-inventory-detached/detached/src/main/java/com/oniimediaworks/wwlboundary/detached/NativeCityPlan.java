@@ -33,7 +33,7 @@ final class NativeCityPlan {
  record Apron(int distance,int anchorGrade){}
  final Map<Long,Apron> apron;
  final int apronWidth;
- final boolean apronRepair,coastRepair,spanRepair,wetSpanRepair,retentionRepair,smoothRepair,dryEdgeRepair;
+ final boolean apronRepair,coastRepair,spanRepair,wetSpanRepair,retentionRepair,smoothRepair,dryEdgeRepair,commonFit;
  private final List<int[]> spanExcludedParcels;
  private volatile boolean startupSupportQualified;
  void markStartupSupportQualified(){startupSupportQualified=true;}
@@ -147,13 +147,14 @@ final class NativeCityPlan {
    need(Arrays.stream(grades).anyMatch(v->v!=Integer.MIN_VALUE)||!bridge.isEmpty()||!engineering.isEmpty(),"empty slice");
    result.put(k,new Slice(grades,ops(c,"operations",grades),ops(c,"ecology_operations",grades),bridge,Map.copyOf(engineering)));
   }
-  int width=0;boolean repair=false,coast=false,span=false,wetSpan=false,retain=false,smooth=false,dryEdge=false;Map<Long,Apron> edge=new HashMap<>();
+  int width=0;boolean repair=false,coast=false,span=false,wetSpan=false,retain=false,smooth=false,dryEdge=false,fit=false;Map<Long,Apron> edge=new HashMap<>();
   if(coarseOrigin){
    var intent=d.getAsJsonObject("transition_intent");
    width=integer(intent.get("width"));need(width>=16&&width<=64,"bounded immutable coarse transition");
    if(intent.has("paper_apron_policy")){
     String policy=intent.get("paper_apron_policy").getAsString();
-    dryEdge=policy.equals("bounded-coast-and-local-span-v7");
+    fit=policy.equals("bounded-coast-and-local-span-v8");
+    dryEdge=fit||policy.equals("bounded-coast-and-local-span-v7");
     smooth=dryEdge||policy.equals("bounded-coast-and-local-span-v6");
     retain=smooth||policy.equals("bounded-coast-and-local-span-v5");
     wetSpan=retain||policy.equals("bounded-coast-and-local-span-v4");
@@ -181,7 +182,7 @@ final class NativeCityPlan {
    }
    need(result.size()<=4096,"bounded origin apron chunks");
   }
-  apron=Map.copyOf(edge);apronWidth=width;apronRepair=repair;coastRepair=coast;spanRepair=span;wetSpanRepair=wetSpan;retentionRepair=retain;smoothRepair=smooth;dryEdgeRepair=dryEdge;slices=Map.copyOf(result);
+  apron=Map.copyOf(edge);apronWidth=width;apronRepair=repair;coastRepair=coast;spanRepair=span;wetSpanRepair=wetSpan;retentionRepair=retain;smoothRepair=smooth;dryEdgeRepair=dryEdge;commonFit=fit;slices=Map.copyOf(result);
   var excluded=new ArrayList<int[]>();
   if(wetSpan){
    var plots=d.getAsJsonObject("coarse_layout").getAsJsonArray("plots");
@@ -509,6 +510,8 @@ final class NativeCityPlan {
   final Map<Long,RawApron> raw=new HashMap<>();
   final Map<Long,NativeEdgeAdmission.Column> columns=new HashMap<>(),nativeColumns=new HashMap<>();
   final Map<Long,CoastBounds> coastBounds=new HashMap<>();
+  final Map<Long,NativeEdgeAdmission.Column> fitCandidates=new HashMap<>();
+  final Map<Long,NativeEdgeAdmission.FitBounds> fitIntervals=new HashMap<>();
   final Map<Long,Integer> coastCeilings=new HashMap<>(),provisionalTargets=new HashMap<>(),targets=new HashMap<>();
   CoarseColumns(VirtualTerrainSource source,Key k,VirtualTerrainSource.ChunkEvidence own){
    this.source=source;chunks.put(k,own);
@@ -598,9 +601,54 @@ final class NativeCityPlan {
    var n=nativeColumn(wx,wz);var r=raw(wx,wz);
    return r==null?n:NativeEdgeAdmission.projectApron(r.ground(),provisionalTarget(wx,wz,r),n);
   }
+  NativeEdgeAdmission.Column fitCandidate(int wx,int wz){
+   return fitCandidates.computeIfAbsent(columnKey(wx,wz),ignored->{
+    var candidate=provisionalColumn(wx,wz);var r=raw(wx,wz);
+    if(fixed(wx,wz)!=Integer.MIN_VALUE||r==null||!candidate.authoredDry())return candidate;
+    // Existing safe-retained wet decision uses immutable provisional inputs,
+    // before any final fitting; never author a submerged reclamation.
+    if(r.top()>r.ground()&&candidate.finalSurface()>r.top()){
+     var retained=nativeColumn(wx,wz);var neighbors=new ArrayList<NativeEdgeAdmission.Column>(4);
+     for(var d:DIRS)neighbors.add(provisionalColumn(wx+d[0],wz+d[1]));
+     if(NativeEdgeAdmission.safeRetainedWetApron(candidate,retained,neighbors))return retained;
+    }
+    return candidate;
+   });
+  }
+  NativeEdgeAdmission.FitBounds fitInterval(int wx,int wz){
+   long key=columnKey(wx,wz);
+   if(fitIntervals.containsKey(key))return fitIntervals.get(key);
+   int fixed=fixed(wx,wz);NativeEdgeAdmission.FitBounds b=null;
+   if(fixed!=Integer.MIN_VALUE)b=new NativeEdgeAdmission.FitBounds(fixed,fixed,true);
+   else{
+    var r=raw(wx,wz);var candidate=fitCandidate(wx,wz);
+    if(r!=null&&candidate.authoredDry()){
+     int preferred=candidate.finalSurface(),lower=Math.min(r.ground(),preferred),upper=Math.max(r.ground(),preferred);
+     if(r.top()>r.ground())lower=Math.max(lower,r.top()+1);
+     b=new NativeEdgeAdmission.FitBounds(lower,upper,false);
+     for(var d:DIRS){
+      int nx=wx+d[0],nz=wz+d[1];var adjacent=fitCandidate(nx,nz);
+      if(!adjacent.authoredDry())b=NativeEdgeAdmission.constrainRetained(b,r.top(),adjacent);
+      else if(fixed(nx,nz)==Integer.MIN_VALUE){
+       var nr=raw(nx,nz);var retained=nativeColumn(nx,nz);
+       // The neighbor may fit exactly back to native dry ground. A real
+       // below-surface water pocket then remains; protect its floor now.
+       if(nr!=null&&nr.top()==nr.ground())b=new NativeEdgeAdmission.FitBounds(
+         Math.max(b.lower(),retained.retainedWetSurface()),b.upper(),false);
+      }
+     }
+    }
+   }
+   fitIntervals.put(key,b);return b;
+  }
   int target(int wx,int wz,RawApron r){
    return targets.computeIfAbsent(columnKey(wx,wz),ignored->{
     int proposed=provisionalTarget(wx,wz,r);
+    if(commonFit){
+     var candidate=fitCandidate(wx,wz);
+     if(!candidate.authoredDry())return NativeEdgeAdmission.projectApron(r.ground(),proposed,nativeColumn(wx,wz)).authoredDry()?r.ground():proposed;
+     return NativeEdgeAdmission.fitOptional(wx,wz,candidate.finalSurface(),this::fitInterval);
+    }
     if(smoothRepair&&proposed>r.ground()&&NativeEdgeAdmission.projectApron(r.ground(),proposed,nativeColumn(wx,wz)).authoredDry()){
      int cap=NativeEdgeAdmission.optionalFillCeiling(wx,wz,proposed,(x,z)->{
       var candidate=provisionalColumn(x,z);return candidate.authoredDry()?candidate.finalSurface():Integer.MIN_VALUE;

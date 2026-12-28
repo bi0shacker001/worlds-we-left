@@ -180,6 +180,22 @@ public final class NativeEdgeAdmissionTest {
         ok(()->verify(nativeColumn(55,"minecraft:stone"),retainedDry,"native edge retained"));
         expect(retainedDryFillCeiling(55,dryColumn(53,54))==Integer.MAX_VALUE);
         expect(retainedDryFillCeiling(55,nativeColumn(53,"minecraft:water[level=0]"))==Integer.MAX_VALUE);
+        // v7 positive: optional cut 76->75 worsens retained 78/76.
+        var cut=constrainRetained(new FitBounds(75,76,false),76,nativeColumn(78,"minecraft:stone"));
+        expect(cut.lower()==76&&cut.upper()==76);
+        expect(fitOptional(223,-214,75,(x,z)->x==223&&z==-214?cut:null)==76);
+        // v7 negative: an upstream optional cap at 22,264 must reach the
+        // subsequent columns; fitting one pair in isolation creates 64->67.
+        reject("cliff",()->verify(dryColumn(58,64),dryColumn(58,67),"ripple prior"));
+        java.util.function.BiFunction<Integer,Integer,FitBounds> chain=(x,z)->z!=264?null:
+          x==21?new FitBounds(60,60,true):x>=22&&x<=25?new FitBounds(58,67,false):
+          x==26?new FitBounds(67,67,true):null;
+        int[] fitted=new int[6];
+        for(int x=21;x<=26;x++)fitted[x-21]=fitOptional(x,264,x==21?60:67,chain);
+        expect(fitted[0]==60&&fitted[5]==67);
+        for(int i=0;i<5;i++){int a=fitted[i],b=fitted[i+1];ok(()->verify(dryColumn(58,a),dryColumn(58,b),"common interval ripple"));}
+        for(int x=26;x>=21;x--)expect(fitted[x-21]==fitOptional(x,264,x==21?60:67,chain));
+        expect(fitOptional(0,0,60,(x,z)->x==0&&z==0?new FitBounds(61,59,false):null)==60);
         // Optional submerged bank with unsupported bed becomes native no-op,
         // not a fabricated anchor or a relaxed wet-boundary gate.
         expect(!optionalSubmergedBed(53,true,false));
