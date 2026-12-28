@@ -99,3 +99,22 @@ partial sample; this is successful evidence of refusal, not successful
 city generation. A complete preview would still need actual road/gate
 admission, rendered tower/stair/deck geometry, native physical writer,
 whole-city freeze proof, Youer parity and independent <=60s spawn latency.
+
+## Four-wide gate road proof
+
+`square_gate_routes.py` adds a separate pure prospective route proof. It
+consumes an explicitly allowed field of planned integer grades and an exact
+occupied mask; it does not alter either, infer native permission, or render
+blocks. Every gate starts on its own four-wide reserved internal landing at
+the verified gate grade and must reach a whole four-column row in the origin
+plaza. Straight rows may advance only with adjacent grade delta <=1; the
+lower row retains an explicit facing for the required ascent. Turns require
+an entirely available level 4×4 swept pad. Sideways stairs, conflicting
+opposite valley steps and non-gate reservation intrusions are refused. The
+search is deterministic and bounded; its conservative failure is not a
+license to remove parcels or grade protections. All five actual square
+landing masks reach the origin in a full-size flat synthetic fixture.
+Neither the road solver nor native preview is invoked by the active planner.
+The combined actual native pre-reservation adapter must still supply a
+verified full-grade ownership field, gatehouse/deck/stair collision and
+physical admission evidence before a new runtime manifest can be frozen.
