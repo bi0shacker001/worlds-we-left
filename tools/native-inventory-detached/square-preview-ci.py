@@ -7,6 +7,8 @@ from square_perimeter import geometry,Infeasible
 from square_wet_exterior import (read_full,column,top,owner,dry_face,prepare_face,certify)
 from square_wet_platform import (footprint_for,required_chunks as platform_chunks,plan_platform,
     prepare_platform,verify_platform)
+from square_substrate_platform import (required_chunks as substrate_chunks,native as substrate_native,
+    cut_proof,plan_substrate,verify_substrate)
 from square_native_adapter import (NativeIdentity,required_columns,read,
     definite_refusal,preflight,manifest,write_preview)
 out=pathlib.Path(os.environ["WWL_NATIVE_OUTPUT"]).resolve()
@@ -160,6 +162,31 @@ try:
                 receipt,pin=verify_platform(identity,sources,pins,output,platform,wall)
             except Infeasible as exc:
                 print("WWL SQUARE NATIVE WET PLATFORM REFUSED",wall,str(exc),flush=True)
+                # Distinct bedrock-backed corbel alternative, same original
+                # cold-target survey scope. A refusal is native topology or
+                # structural evidence, never permission to author terrain.
+                try:
+                    scope=substrate_chunks(wall)
+                    if not scope<=set(keys):
+                        raise Infeasible("substrate support neighbor scope outside original cold target proof")
+                    sources={};pins={}
+                    for cx,cz in sorted(scope):
+                        sources[cx,cz],pins[cx,cz]=get((cx*16,cz*16))
+                    _,area,_,_,_,states,tops,_,deck=substrate_native(identity,sources,pins,wall)
+                    cuts,bottom,reachable=cut_proof(area,states,deck)
+                    print("WWL SQUARE NATIVE SUBSTRATE TOPOLOGY",
+                          "source_water_cut_levels",cuts,"potential_bottom_cells",bottom,
+                          "potential_reachable_deck_columns",reachable,
+                          "footprint_surface_levels",sorted({tops[q] for q in area}),
+                          "source_pins",sorted(pins.items()),flush=True)
+                    substrate=plan_substrate(identity,sources,pins,wall)
+                    output=prepare_platform(sources,substrate)
+                    receipt,pin=verify_substrate(identity,sources,pins,output,substrate,wall)
+                except Infeasible as exc:
+                    print("WWL SQUARE NATIVE SUBSTRATE REFUSED",wall,str(exc),flush=True)
+                else:
+                    print("WWL SQUARE NATIVE SUBSTRATE PREVIEW CERTIFIED",pin,
+                          json.dumps(receipt,sort_keys=True),flush=True)
             else:
                 print("WWL SQUARE NATIVE WET PLATFORM PREVIEW CERTIFIED",pin,
                       json.dumps(receipt,sort_keys=True),flush=True)

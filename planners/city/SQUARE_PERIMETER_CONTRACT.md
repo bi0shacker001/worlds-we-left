@@ -214,3 +214,73 @@ own exact typed structure operation and whole-city source/ownership proof,
 whole tower and rampart construction/stairs, full gate route and wet/dry
 terrain fit, Paper/Youer native admission, cold recovery and <=60s first
 spawn latency. No release or native activation of this experiment.
+
+## Bedrock-backed stepped corbel experiment (separate prospective design)
+
+An all-wet 9×9 required tower cannot simply be given an arbitrarily long
+cantilever. The previous platform correctly refuses without dry anchors.
+Nor does having bedrock beneath a lake justify writing a solid pier through
+protected source water. This experiment looks for a much more constrained
+native geometric opportunity: a three-column straight cardinal stepped
+corbel entirely within the already reserved tower, with no changes to its
+81-column footprint, 49-column inner deck, actual wall approaches or guard.
+
+The backing column B contains stationary source water above an **uninterrupted
+unchanged stable native rock column down to actual y=-64 bedrock**. The
+adjacent bracket column A and second column C both have lower stationary
+source-water tops. All three columns can be wet. The backing water must
+be at least four blocks higher than those lower surfaces. Three actual
+consecutive solid-to-solid face contacts between B's native rock and A's
+added bracket, and three between A and C, transfer support to the vertical
+masonry stem in C; A ends below the higher water surface, C is two columns
+away. Every bracket/stem operation is existing native air, never a fluid or
+postprocess mark, and **no below-deck added cell directly abuts any native
+wet voxel horizontally**. Exact adjacent source scope is surveyed, no edits
+outside the required tower. Native backing rock may not be marked, waterlogged
+or AIR-carver-marked, even though it is left untouched. No guessed subsurface
+support or wet pier, no altered fluid or native solid voxel.
+
+Both horizontal contacts cost two positions against the original strict
+four-column lateral support bound: a C stem starts at distance two, not
+zero. Original dry-anchor rules are unchanged. Deterministic weighted
+coverage selects only sufficient actual corbels, refusing if any deck
+column exceeds total lateral distance four. The same original 4..21 surface
+height interval, level deck, parapets, walk headroom, guard clearance,
+unchanged guard voxels/biomes/marks/carvers, and actual entry connectivity
+remain required. Prepared snapshots are independently compared against
+declared air operations, exact retained metadata and literal rock/stone
+contact paths. This is not permission to use alternative bridge routing,
+physical water displacement, arbitrary angled supports or caps greater
+than four. It is not full tower/stair construction or final feature-stage
+fluid dynamics proof.
+
+A synthetic irregular-water example admits all 81 water-top columns with
+zero dry anchors, 18 actual bedrock-backed stepped corbels and maximum
+weighted lateral distance four; both corner and side tower geometry pass.
+The previous dry-anchor platform still rejects the same source. Marked or
+broken bedrock contact, adjacent native fluid, inadequate coverage, unsafe
+guard, fixed incorrect deck, source/candidate tampering are all refused.
+
+Separately, the topology diagnostic considers a **generous necessary**
+face-connected graph of every non-wet voxel within the footprint from all
+non-wet bottom cells, including unapproved air/rock/marks solely as an
+overapproximation. If even this graph cannot reach the deck from below,
+no allowed contiguous support path exists within this footprint. A complete
+horizontal plane of stationary source water proves a separator regardless
+of how a bridge is shaped. A positive topology result is never structural
+acceptance; the stricter bedrock/contact/weighted checks must still pass.
+
+The designated native fixture runs this distinct proof only after the
+original wet-platform refusal, from the same pinned full source snapshots.
+Any additional source chunk outside the original 207 cold-target proof is
+refused; both established tower witnesses' adjacency scope fits the original
+full source chunks. The fixture logs actual native surface levels, exact
+source-water cut levels, potential substrate/deck reachability and source
+pins; then it either certifies the bounded prepared voxel proof or refuses.
+No physical target request or runtime manifest, no active planner changes.
+A real uniform sea-water plane would make this and any non-water-displacing
+face-connected bedrock support impossible inside the fixed footprint.
+In that case the sustainable choices require an explicit design decision:
+admit tightly scoped engineered piers that intentionally replace native
+fluid (currently forbidden), or change the city siting/layout constraints
+after approval to find dry/rock-backed sites. Neither is enabled here.
