@@ -5,6 +5,8 @@ root=pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(root/"planners/city"))
 from square_perimeter import geometry,Infeasible
 from square_wet_exterior import (read_full,column,top,owner,dry_face,prepare_face,certify)
+from square_wet_platform import (footprint_for,required_chunks as platform_chunks,plan_platform,
+    prepare_platform,verify_platform)
 from square_native_adapter import (NativeIdentity,required_columns,read,
     definite_refusal,preflight,manifest,write_preview)
 out=pathlib.Path(os.environ["WWL_NATIVE_OUTPUT"]).resolve()
@@ -134,6 +136,33 @@ try:
         if not certified:
             print("WWL SQUARE NATIVE WET EXTERIOR CERTIFICATE REFUSED",
                   witness,"top",gt,"source",gpin,"reasons",reasons,flush=True)
+        # New bounded wet structure attempt: original next wall
+        # witness owns a complete required tower footprint, not a reduced
+        # ribbon. Read exact full native platform+guard chunks before any
+        # prospective voxel operations; no wet piers/physical writes.
+        if not certified:
+            wall=neighbors[0]
+            try:
+                scope=platform_chunks(wall)
+                sources={};pins={}
+                for cx,cz in sorted(scope):
+                    sources[cx,cz],pins[cx,cz]=get((cx*16,cz*16))
+                center,area,guard,_,_=footprint_for(wall)
+                surface={q:top(column(sources[owner(q)],q)) for q in area|guard}
+                native_water=sum(surface[q] is not None and
+                    column(sources[owner(q)],q)[surface[q]+64]=="minecraft:water[level=0]"
+                    for q in area)
+                print("WWL SQUARE NATIVE WET PLATFORM SOURCE",center,
+                      "footprint",len(area),"guard",len(guard),"native source water",native_water,
+                      "pins",sorted(pins.items()),flush=True)
+                platform=plan_platform(identity,sources,pins,wall)
+                output=prepare_platform(sources,platform)
+                receipt,pin=verify_platform(identity,sources,pins,output,platform,wall)
+            except Infeasible as exc:
+                print("WWL SQUARE NATIVE WET PLATFORM REFUSED",wall,str(exc),flush=True)
+            else:
+                print("WWL SQUARE NATIVE WET PLATFORM PREVIEW CERTIFIED",pin,
+                      json.dumps(receipt,sort_keys=True),flush=True)
     if refusal is None:
         plan,hashes=preflight(profiles,identity)
         write_preview(preview,manifest(plan,identity,hashes))

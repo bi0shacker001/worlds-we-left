@@ -161,3 +161,56 @@ include positive cross-chunk marked water and same-chunk unchanged water,
 tampered state/identity/biome/mark/carver, declared writes, wet wall and
 clearance refusals. Actual whole-city wet support, full terrain fit, native
 routes and independent latency remain separate unresolved qualification.
+
+## Isolated water-open required tower platform
+
+`square_wet_platform.py` tests one actual required nine-by-nine tower
+projection, because both previously observed wet wall-face coordinates are
+in tower masks (northwest corner center -252,-252; west side center
+-252,-189), not just a five-wide wall ribbon. The full 81-column local
+footprint is retained, with the inner seven-by-seven level platform,
+three-wide wall-walk approaches, actual entry rows and outer parapet. No
+tower removal/movement, wall shrink, exterior terrain change or artificial
+island. This is a prospective platform, not a full built or habitable tower.
+
+Historical wall_emit15 used water-open deck spans and sparse wet piers
+with sixteen-station longitudinal support. This deliberately ports only
+the open deck idea: **no wet piers**, no native water removal or fill, no
+postprocess mark replacement. Each dry anchoring column requires a complete
+native solid three-block footing, no wet voxel in its source column and a
+literal contiguous masonry path from that footing to the deck. Native
+stationary source-water columns get only above-water deck/parapet voxels.
+All proposed edits must target actual native air without exact native
+postprocess marks; all other native blocks, biomes, marks and carver bits
+stay unchanged. The same existing strict four-column lateral support
+distance is enforced over the actual common level solid deck through
+verified dry anchor columns. Independent prepared-voxel checks rederive
+the vertical anchors and horizontal support distances, check all changed
+voxel indices plus protected native metadata, actual deck/headroom,
+walkability and entry connectivity. The full exterior face guard remains
+unchanged and at least four blocks below deck. The local common deck
+height stays within original 4..21 surface constraints; a supplied future
+global deck level must itself satisfy those exact bounds, never move to
+gain acceptance. No inference that this local level fits the rest of the
+square.
+
+Synthetic corner and side tower fixtures admit 36 water-open columns
+supported by 45 dry columns, max lateral distance 4, no water/postprocess
+writes. All-wet footprint, five-column span, marked proposed deck voxel,
+unsafe retained terrain, fixed inadequate level, tampered source/candidate
+and missing whole native scope are refused. The designated actual seeds
+are evaluated from exact full CARVERS snapshots for the corresponding
+required tower and exterior guard, checking original dry-only/wet-face
+refusal separately. A failed new wet platform is a genuine bounded
+infeasibility witness, not a workaround; all 207 native cold target slots
+and nonexistent runtime manifest are still checked after shutdown.
+
+The active planner and existing wet/dry native terrain, fence, feature,
+support and publication admission checks are unchanged. In particular the
+current native span admission excludes authored structures, so this
+prospective structure platform cannot be sent through that active terrain
+span path as if it were ordinary dry land. Future integration needs its
+own exact typed structure operation and whole-city source/ownership proof,
+whole tower and rampart construction/stairs, full gate route and wet/dry
+terrain fit, Paper/Youer native admission, cold recovery and <=60s first
+spawn latency. No release or native activation of this experiment.
