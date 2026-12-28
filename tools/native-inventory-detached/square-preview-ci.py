@@ -1,0 +1,99 @@
+"""Designated public-seed native scratch profile; never activate city plan."""
+import os,pathlib,re,sys,threading,subprocess,time,zipfile,json,hashlib
+assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("WWL_DESIGNATED_BUILD")=="1"
+root=pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0,str(root/"planners/city"))
+from square_native_adapter import (NativeIdentity,required_columns,read,
+    definite_refusal,preflight,manifest,write_preview)
+out=pathlib.Path(os.environ["WWL_NATIVE_OUTPUT"]).resolve()
+assert out.is_relative_to(pathlib.Path(os.environ["RUNNER_TEMP"]).resolve())
+r=out/"runtime"
+name="wwl-virtual-scratch"
+seed=int(os.environ["WWL_SEED"])
+assert seed in (123,-987654321)
+assert not (r/name).exists()
+(r/"plugins").mkdir()
+with zipfile.ZipFile(out/"probe.jar") as source,zipfile.ZipFile(r/"plugins/probe.jar","w",zipfile.ZIP_DEFLATED) as probe:
+    for info in source.infolist():
+        if info.filename!="plugin.yml":
+            probe.writestr(info,source.read(info.filename))
+    probe.writestr("plugin.yml","name: WWLDetachedTerrainProbe\nversion: 0.1\nmain: com.oniimediaworks.wwlboundary.detached.NativeReferenceProbe\napi-version: '1.21'\nload: STARTUP\ncommands:\n  wwlvirtual:\n    description: Read-only scratch probe\n")
+(r/"eula.txt").write_text("eula=true\n")
+(r/"server.properties").write_text(f"level-name={name}\nlevel-seed={seed}\nserver-ip=127.0.0.1\nserver-port=25591\ngenerate-structures=false\nallow-nether=false\nview-distance=3\nsimulation-distance=3\nonline-mode=true\nmax-tick-time=-1\n")
+(r/"bukkit.yml").write_text("settings:\n  allow-end: false\nworlds:\n  wwl-virtual-scratch:\n    generator: WWLDetachedTerrainProbe:detached-reference\n")
+p=subprocess.Popen(["java","-Xms512M","-Xmx4G","-XX:ActiveProcessorCount=4",
+    "-Dwwl.admission.managed-worlds=unused-scratch","-javaagent:admission-agent.jar",
+    "-javaagent:fullcap-agent.jar","-Dwwl.virtual.scratch=true","-Dwwl.square.preview-fixture=true",
+    "-Dwwl.virtual.registry.sha256=063653af24cad54635f980cd3c3584626d7d0d41728363dd33f6a4683a41915d",
+    "-jar","paper.jar","nogui"],cwd=r,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
+    stderr=subprocess.STDOUT,text=True,bufsize=1)
+lines=[]
+def reader():
+    for l in p.stdout:
+        lines.append(l)
+        if any(s in l for s in ("Done (","WWL SQUARE","Exception","Caused by","ERROR")):
+            print(l.rstrip(),flush=True)
+threading.Thread(target=reader,daemon=True).start()
+def wait(s,start=0):
+    end=time.monotonic()+240
+    while time.monotonic()<end:
+        if any("WWL SQUARE NATIVE PROFILE FAILED" in l for l in lines[start:]):
+            raise RuntimeError("native profile failed")
+        match=next((l for l in lines[start:] if s in l),None)
+        if match:return match
+        if p.poll() is not None:break
+        time.sleep(.1)
+    raise RuntimeError("timeout "+s)
+def send(s):
+    p.stdin.write(s+"\n");p.stdin.flush()
+def cold_slot(cx,cz):
+    path=r/name/"region"/f"r.{cx//32}.{cz//32}.mca"
+    if not path.exists():return None
+    with path.open("rb") as f:
+        f.seek(4*((cx%32)+32*(cz%32)))
+        loc=int.from_bytes(f.read(4),"big")
+        if not loc:return None
+        f.seek((loc>>8)*4096)
+        length=int.from_bytes(f.read(4),"big")
+        assert 0<length<=(loc&255)*4096-4
+        return hashlib.sha256(f.read(length)).hexdigest()
+needed=required_columns()
+keys=sorted({(x//16,z//16) for x,z in needed})
+native={};profiles=[];identity=None;refusal=None;baseline={}
+preview=r/"square-reservation-preview.json"
+try:
+    wait("Done (")
+    start=len(lines);send("save-all flush");wait("Saved the game",start)
+    baseline={k:cold_slot(*k) for k in keys}
+    assert all(v is None for v in baseline.values()),"perimeter target exists before probe"
+    for cx,cz in keys:
+        start=len(lines);send(f"wwlvirtual square-profile {cx} {cz}")
+        line=wait(f"WWL SQUARE NATIVE PROFILE DONE {cx},{cz} ",start)
+        fields=line.split(f"WWL SQUARE NATIVE PROFILE DONE {cx},{cz} ",1)[1].strip().split()
+        assert len(fields)==4 and int(fields[0])==seed
+        actual=NativeIdentity(seed,*fields[1:])
+        if identity is None:identity=actual
+        assert identity==actual
+        raw=(r/f"square-profile-{cx}-{cz}.json").read_bytes()
+        sample=read(raw,identity,needed)
+        assert sample and not native.keys() & sample.keys()
+        native.update(sample);profiles.append(raw)
+        refusal=definite_refusal(native)
+        if refusal:
+            print("WWL SQUARE NATIVE SPEC REFUSAL",refusal,"sampled chunks",len(profiles),
+                  "of",len(keys),"verified columns",len(native),flush=True)
+            break
+    if refusal is None:
+        plan,hashes=preflight(profiles,identity)
+        write_preview(preview,manifest(plan,identity,hashes))
+        print("WWL SQUARE NATIVE PREVIEW ONLY complete detached geometry evidence;",len(profiles),
+              "chunks; not runtime-qualified",flush=True)
+    else:assert not preview.exists()
+finally:
+    if p.poll() is None:
+        send("stop");p.wait(timeout=120)
+assert p.returncode==0
+assert baseline and {k:cold_slot(*k) for k in keys}==baseline
+assert not (r/name/"wwl-generated-city.json").exists()
+print("WWL SQUARE NATIVE PREFLIGHT zero physical perimeter slots; runtime manifest absent;",
+      "REFUSED" if refusal else "PREVIEW ONLY",flush=True)

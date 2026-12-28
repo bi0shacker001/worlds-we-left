@@ -201,6 +201,30 @@ public final class NativeReferenceProbe extends JavaPlugin {
     finally{profileBusy.set(false);}
    });return true;
   }
+  // Explicit hosted scratch-only diagnostic; one exact detached CARVERS
+  // chunk, no physical world requests, no published runtime city manifest.
+  if(args.length==3&&args[0].equals("square-profile")){
+   World world=getServer().getWorld(NAME);
+   if(!(world instanceof CraftWorld w)||!Boolean.getBoolean("wwl.virtual.scratch")||
+      !Boolean.getBoolean("wwl.square.preview-fixture")||!"true".equals(System.getenv("GITHUB_ACTIONS"))||
+      !"1".equals(System.getenv("WWL_DESIGNATED_BUILD"))||
+      (w.getSeed()!=123L&&w.getSeed()!=-987654321L)||!w.getPlayers().isEmpty())
+    throw new IllegalStateException("square profile requires designated isolated scratch");
+   int cx=Integer.parseInt(args[1]),cz=Integer.parseInt(args[2]);
+   if(cx< -17||cx>16||cz< -17||cz>16||!profileBusy.compareAndSet(false,true))
+    throw new IllegalStateException("bounded single square profile");
+   var source=getOrCreateVirtualSource(w);
+   profileWorker.execute(()->{
+    try{
+     var id=source.identity();
+     java.nio.file.Path path=java.nio.file.Path.of("square-profile-"+cx+"-"+cz+".json");
+     NativeSeedProfile.write(source,path,cx*16,cx*16+15,cz*16,cz*16+15);
+     getLogger().info("WWL SQUARE NATIVE PROFILE DONE "+cx+","+cz+" "+id.seed()+" "+
+        id.settingsDigest()+" "+id.registryDigest()+" "+id.boundaryRevisionDigest());
+    }catch(Exception|LinkageError ex){getLogger().log(java.util.logging.Level.SEVERE,"WWL SQUARE NATIVE PROFILE FAILED",ex);}
+    finally{profileBusy.set(false);}
+   });return true;
+  }
   if(args.length!=2)return true;
   int x=Integer.parseInt(args[0]),z=Integer.parseInt(args[1]);Target t=new Target(x,z);World w=getServer().getWorld(NAME);
   if(w==null||!TARGETS.contains(t)||!w.getPlayers().isEmpty())throw new IllegalStateException("scratch native reference only");

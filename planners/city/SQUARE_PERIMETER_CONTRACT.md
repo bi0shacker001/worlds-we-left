@@ -70,3 +70,32 @@ Integration:
 
 Run the isolated synthetic tests:
     python3 -m unittest discover -s planners/city -p test_square_perimeter.py -v
+
+## Native adapter slice
+
+`square_native_adapter.py` consumes actual Paper `NativeSeedProfile.write`
+CARVERS profile-v1 rows, not coarse noise or preliminary surface estimates.
+It recomputes all native v6 chunk surface digests and verifies exact expected
+seed/settings/registry/boundary identity, profile bounds, unique row coverage
+and wet/mark evidence. Expected identity must originate from the same trusted
+native sampler; digests alone do not authenticate arbitrary JSON. Because
+the surface producer reports only chunk-level postprocessing marks, any
+authored column in a marked chunk is refused. Any non-geological obstruction
+above ground is likewise unadmitted. This is deliberately conservative,
+not a final protected/voxel proof. A partial profile may demonstrate a
+definite infeasibility, but never produce an accepted reservation. A complete
+compatible profile may atomically create only a non-replacing prospective
+preview; it is explicitly not `wwl-generated-city.json`, and its runtime
+activation and final native qualification flags are false.
+
+The manually dispatched `wwl-square-preview.yml` runs two isolated public
+seed Paper reference fixtures with native source identity and the same
+actual CARVERS producer as the engine. The new scratch-only command is
+restricted to designated GitHub CI, explicit opt-in, exact public seeds,
+bounded coordinates and no online players. It uses no physical target
+requests, and CI verifies the cold slots remain absent and no generated
+city manifest exists. It can stop at a definitive physically incompatible
+partial sample; this is successful evidence of refusal, not successful
+city generation. A complete preview would still need actual road/gate
+admission, rendered tower/stair/deck geometry, native physical writer,
+whole-city freeze proof, Youer parity and independent <=60s spawn latency.

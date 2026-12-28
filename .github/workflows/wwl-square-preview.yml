@@ -1,0 +1,43 @@
+name: WWL square perimeter prospective native preflight
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: Exact source ref or commit SHA
+        type: string
+        required: false
+        default: ''
+permissions:
+  contents: read
+jobs:
+  square-preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [123, -987654321]
+    env:
+      WWL_DESIGNATED_BUILD: '1'
+      WWL_NATIVE_PROBE: player
+      WWL_SEED: ${{ matrix.seed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.target_ref || github.ref }}
+      - name: Record exact source
+        run: git rev-parse HEAD
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compile exact native fixture
+        run: bash tools/native-inventory-detached/ci-build.sh
+      - name: Test square native adapter synthetic and public native seed
+        run: |
+          python3 -B -m unittest discover -s planners/city -p 'test_square*.py' -v
+          python3 -B tools/native-inventory-detached/square-preview-ci.py
