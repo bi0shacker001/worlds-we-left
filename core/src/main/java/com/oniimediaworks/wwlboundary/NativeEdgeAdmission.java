@@ -133,6 +133,20 @@ public final class NativeEdgeAdmission {
         return Math.max(floor, Math.min(raw, ceiling));
     }
 
+    /** A deep, dry local cavity under an already fixed grade cannot be
+     * filled through the 64-block cut/fill gate. A separate shallow spanning
+     * slab is permitted only with exact native clearance and a bounded
+     * lateral support proof. The underlying native column is retained. */
+    public static boolean elevatedDrySpan(int ground, int grade, boolean fixedOwned,
+                                         boolean dry, boolean exactClearance) {
+        return fixedOwned && dry && exactClearance && ground >= -64 && grade <= 319 &&
+                (long) grade - ground > 64 && grade - 2 > ground;
+    }
+
+    public static void verifyElevatedSpanDistance(int distance, String column) {
+        require(distance >= 0 && distance <= 4, "elevated dry span lacks bounded lateral anchor", column);
+    }
+
     /** Optional submerged apron soil must not be built over a hollow bed.
      * In this case the caller retains native terrain, not an invented anchor. */
     public static boolean optionalSubmergedBed(int ground, boolean bedSolid, boolean belowSolid) {

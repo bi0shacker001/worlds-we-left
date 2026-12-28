@@ -24,6 +24,7 @@ public final class VirtualTerrainSource implements AnalyticalTerrainSampler.Sour
  private final java.util.concurrent.ExecutorService exactWorkers;
  private final ThreadLocal<DetachedTerrain.PreliminaryWorker> exactWorker;
  private final Map<Long,java.util.concurrent.CompletableFuture<ChunkEvidence>> exactInflight=new HashMap<>();
+ private final java.util.concurrent.Semaphore batchPermit=new java.util.concurrent.Semaphore(1);
  public VirtualTerrainSource(DetachedTerrain sampler,int maxCachedChunks,int minChunkX,int minChunkZ,int maxChunkX,int maxChunkZ){
   this(sampler,maxCachedChunks,minChunkX,minChunkZ,maxChunkX,maxChunkZ,0);
  }
@@ -57,13 +58,18 @@ public final class VirtualTerrainSource implements AnalyticalTerrainSampler.Sour
    ChunkEvidence existing=cache.get(key);if(existing!=null)return existing;
    return remember(key,cx,cz,sampler.sample(cx,cz));
   }
+  return exactRequest(cx,cz).join();
+ }
+ private java.util.concurrent.CompletableFuture<ChunkEvidence> exactRequest(int cx,int cz){
+  if(!inDomain(cx,cz))throw new IllegalArgumentException("outside sampler domain");
+  long key=key(cx,cz);
   java.util.concurrent.CompletableFuture<ChunkEvidence> pending;boolean owner;
   synchronized(this){
-   var existing=cache.get(key);if(existing!=null)return existing;
+   var existing=cache.get(key);if(existing!=null)return java.util.concurrent.CompletableFuture.completedFuture(existing);
    pending=exactInflight.get(key);owner=pending==null;
    if(owner){pending=new java.util.concurrent.CompletableFuture<>();exactInflight.put(key,pending);}
   }
-  if(!owner)return pending.join();
+  if(!owner)return pending;
   final var promise=pending;
   try{
    exactWorkers.execute(()->{
@@ -79,7 +85,19 @@ public final class VirtualTerrainSource implements AnalyticalTerrainSampler.Sour
   }catch(RuntimeException ex){
    promise.completeExceptionally(ex);synchronized(this){exactInflight.remove(key,promise);}throw ex;
   }
-  return promise.join();
+  return promise;
+ }
+ /** Only one optional local batch may add queued native clone work at once.
+  * Its nine exact witnesses are from the current local proof halo and are
+  * retained by the caller while needed; no physical native region is loaded. */
+ List<ChunkEvidence> localBatch(int cx,int cz){
+  if(exactWorkers==null||!batchPermit.tryAcquire())return List.of();
+  try{
+   var pending=new ArrayList<java.util.concurrent.CompletableFuture<ChunkEvidence>>(9);
+   for(int dz=-1;dz<=1;dz++)for(int dx=-1;dx<=1;dx++)
+    if(inDomain(cx+dx,cz+dz))pending.add(exactRequest(cx+dx,cz+dz));
+   return pending.stream().map(java.util.concurrent.CompletableFuture::join).toList();
+  }finally{batchPermit.release();}
  }
  void closeExactWorkers(){if(exactWorkers!=null){exactWorkers.shutdownNow();synchronized(this){for(var p:exactInflight.values())p.completeExceptionally(new IllegalStateException("native worker shutdown"));exactInflight.clear();}}}
  /** Caller owns the small cache lock. Native clone sampling never runs under

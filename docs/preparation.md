@@ -63,3 +63,28 @@ correction to its preexisting reservation; no existing world was changed.
 The synthetic native-edge tests precede designated manual Paper qualification.
 Do not publish an artifact until actual native parity, both whole-city
 seeds, normal-player demand and restart/cold admission all pass.
+
+### Local dry span and bounded native demand (fresh test policy v3)
+
+The exact v2 support-cache run passed the first four ordinary player views
+for Paper seed 123, then refused fixed grade 67 over native ground -6
+(chunk 10,-11, local 11,0): 73 blocks exceeds the existing 64-block
+cut/fill guard. v3 does not fill that native depth. It may prepare a
+three-block elevated dry slab only at an already fixed owned grade, with
+exact native air/snow clearance and no retained upper fluid. Native
+blocks/carving marks below the slab are untouched. The actual support
+graph must prove a lateral anchor no more than four steps away before any
+physical publication. Unknown, wet, obstructed or unsupported spans remain
+a strict refusal. Existing v1/v2 reservations do not use this new span.
+
+Native demand qualification also remains performance-sensitive: the
+negative seed previously timed out on the first edge view. Exact local
+support preparation now coalesces duplicate requests and holds only
+bounded source-instance-specific in-memory witnesses (24 full/128 support).
+Bank support reads the same native states and geology qualification as the
+full column, proven against actual native parity. An optional apron
+demand may submit a single bounded nine-witness local clone batch rather
+than serially waiting for each proof neighbor. That batch is detached
+CARVERS evidence only, never a physical chunk ticket, region write or
+mandatory pre-generation. Actual normal-player demand, anchor proof and
+cold restart still gate release.

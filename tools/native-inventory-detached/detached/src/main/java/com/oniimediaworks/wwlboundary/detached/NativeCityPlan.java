@@ -19,7 +19,7 @@ final class NativeCityPlan {
  record Op(int x0,int y0,int z0,int x1,int y1,int z1,String state){}
  record Engineered(int ground,Integer water,int target,String kind){}
  record Slice(int[] grade,List<Op> structure,List<Op> ecology,List<Op> bridge,Map<Integer,Engineered> engineered){}
- record Support(int x,int z,int bottom,int top,boolean anchored){}
+ record Support(int x,int z,int bottom,int top,boolean anchored,boolean elevated){}
  record Entry(DetachedTerrain.Snapshot terrain,DetachedTerrain.Snapshot structure,DetachedTerrain.Snapshot output,String pin,List<Support> support,BitSet protectedCells){}
  final long seed;
  final String digest;
@@ -33,7 +33,7 @@ final class NativeCityPlan {
  record Apron(int distance,int anchorGrade){}
  final Map<Long,Apron> apron;
  final int apronWidth;
- final boolean apronRepair,coastRepair;
+ final boolean apronRepair,coastRepair,spanRepair;
  private volatile boolean startupSupportQualified;
  void markStartupSupportQualified(){startupSupportQualified=true;}
  private final Map<Key,Entry> startupWitness=new java.util.concurrent.ConcurrentHashMap<>();
@@ -146,13 +146,14 @@ final class NativeCityPlan {
    need(Arrays.stream(grades).anyMatch(v->v!=Integer.MIN_VALUE)||!bridge.isEmpty()||!engineering.isEmpty(),"empty slice");
    result.put(k,new Slice(grades,ops(c,"operations",grades),ops(c,"ecology_operations",grades),bridge,Map.copyOf(engineering)));
   }
-  int width=0;boolean repair=false,coast=false;Map<Long,Apron> edge=new HashMap<>();
+  int width=0;boolean repair=false,coast=false,span=false;Map<Long,Apron> edge=new HashMap<>();
   if(coarseOrigin){
    var intent=d.getAsJsonObject("transition_intent");
    width=integer(intent.get("width"));need(width>=16&&width<=64,"bounded immutable coarse transition");
    if(intent.has("paper_apron_policy")){
     String policy=intent.get("paper_apron_policy").getAsString();
-    coast=policy.equals("bounded-dry-rise-coast-v2");
+    span=policy.equals("bounded-coast-and-local-span-v3");
+    coast=span||policy.equals("bounded-dry-rise-coast-v2");
     need(coast||policy.equals("bounded-dry-rise-retain-unsupported-v1"),"unknown Paper apron policy");repair=true;
    }
    // Reserve the whole apron before any publication. Multi-source BFS is
@@ -175,7 +176,7 @@ final class NativeCityPlan {
    }
    need(result.size()<=4096,"bounded origin apron chunks");
   }
-  apron=Map.copyOf(edge);apronWidth=width;apronRepair=repair;coastRepair=coast;slices=Map.copyOf(result);
+  apron=Map.copyOf(edge);apronWidth=width;apronRepair=repair;coastRepair=coast;spanRepair=span;slices=Map.copyOf(result);
   if(originAnchored)for(int z=plazaBounds[2];z<=plazaBounds[3];z++)for(int x=plazaBounds[0];x<=plazaBounds[1];x++){
    var slice=slices.get(new Key(x>>4,z>>4));
    need(slice!=null&&slice.grade[(x&15)+16*(z&15)]==plazaGround,"origin square has unowned or nonlevel grade at "+x+","+z);
@@ -289,6 +290,22 @@ final class NativeCityPlan {
     }
     continue;
    }
+   // A fixed grade over an exact dry opening may be spanned rather than
+   // filling the native column. All deeper blocks, cave marks and fluids
+   // remain untouched; a separate bounded lateral support proof gates use.
+   if(spanRepair&&design!=null&&blend==null&&design.water==null&&(long)grade-ground>64){
+    boolean clear=true;
+    for(int y=ground+1;y<320;y++){
+     String actual=old.blocks().get(idx(x,y,z));
+     clear&=air(actual)||actual.startsWith("minecraft:snow[");
+    }
+    need(NativeEdgeAdmission.elevatedDrySpan(ground,grade,true,true,clear),
+         "elevated span requires exact dry native clearance at "+k+" "+x+","+z);
+    for(int y=grade-2;y<grade;y++)edit(list,old,marks,mask,idx(x,y,z),"minecraft:stone",true);
+    edit(list,old,marks,mask,idx(x,grade,z),"minecraft:grass_block[snowy=false]",true);
+    for(int y=grade+1;y<320;y++)if(!air(list.get(idx(x,y,z))))edit(list,old,marks,mask,idx(x,y,z),"minecraft:air",true);
+    supports.add(new Support(k.x*16+x,k.z*16+z,grade-2,grade,false,true));continue;
+   }
    need(Math.abs(grade-ground)<=(design==null?maxCutFill:64),"grade exceeds explicit city cut/fill bound at "+k+" "+x+","+z+" actual="+ground+" planned="+grade);
    if(design!=null){
     need(design.ground==ground&&design.target==grade,"engineered native ground/target drift at "+k+" "+x+","+z);
@@ -329,7 +346,7 @@ final class NativeCityPlan {
    while(low>Math.max(-64,grade-34)){
     String q=list.get(idx(x,low-1,z));if(air(q)||fluid(q)||!solid(q))break;low--;
    }
-   supports.add(new Support(k.x*16+x,k.z*16+z,low,grade,anchored));
+   supports.add(new Support(k.x*16+x,k.z*16+z,low,grade,anchored,false));
   }
   if(coarseOrigin)verifyCoarseEdges(coarse,k,slice);
   var terrain=blocks(old,list,mask,obsolete);
@@ -436,6 +453,15 @@ final class NativeCityPlan {
   final Map<Long,Integer> coastCeilings=new HashMap<>();
   CoarseColumns(VirtualTerrainSource source,Key k,VirtualTerrainSource.ChunkEvidence own){
    this.source=source;chunks.put(k,own);
+   // A real demand that intersects optional transition terrain can inspect
+   // its exact local halo. Submit bounded native clones together rather than
+   // serially waiting for each neighbor; never acquire physical chunk tickets.
+   if(coastRepair){
+    boolean nearApron=false;
+    for(int z=-5;z<=20&&!nearApron;z++)for(int x=-5;x<=20;x++)
+     if(apron.containsKey(columnKey(k.x*16+x,k.z*16+z))){nearApron=true;break;}
+    if(nearApron)for(var evidence:source.localBatch(k.x,k.z))chunks.put(new Key(evidence.cx(),evidence.cz()),evidence);
+   }
   }
   VirtualTerrainSource.ChunkEvidence chunk(int wx,int wz){
    return chunks.computeIfAbsent(new Key(wx>>4,wz>>4),q->source.chunk(q.x,q.z));
@@ -555,6 +581,8 @@ final class NativeCityPlan {
   List<String> detached=by.entrySet().stream().filter(e->!dist.containsKey(e.getKey())).limit(15).map(e->e.getValue().toString()).toList();
   long missing=by.values().stream().filter(c->(requiredChunk==null||(c.x>>4)==requiredChunk.x&&(c.z>>4)==requiredChunk.z)&&!dist.containsKey(columnKey(c.x,c.z))).count();
   need(missing==0,"unanchored detached terrain support columns "+missing+" examples="+detached);
+  for(var c:by.values())if(c.elevated&&(requiredChunk==null||(c.x>>4)==requiredChunk.x&&(c.z>>4)==requiredChunk.z))
+   NativeEdgeAdmission.verifyElevatedSpanDistance(dist.get(columnKey(c.x,c.z)),c.x+","+c.z);
   return "support="+by.size()+" laterally-supported="+unanchored+" untouched-native-bank anchors="+nativeBankAnchors+" max graph span="+max;
  }
  /** Same qualified native ground and exact block states as sample(), without

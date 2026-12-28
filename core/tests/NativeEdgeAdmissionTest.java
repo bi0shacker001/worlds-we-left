@@ -128,6 +128,18 @@ public final class NativeEdgeAdmissionTest {
         expect(coastalApronBase(58,62,65,62,62)==65); // refuse submergence
         expect(coastalApronBase(58,62,65,65,64)==65); // refuse flooding
         reject("below retained",()->verify(dryColumn(65,63),nativeColumn(65,"minecraft:water[level=0]"),"guard still strict"));
+        // Actual Paper seed123 fixed column native -6, grade67: do not
+        // silently approve 73 blocks of fill. Only a shallow dry slab with
+        // bounded lateral support may bridge the cavity without burial.
+        expect(elevatedDrySpan(-6,67,true,true,true));
+        expect(!elevatedDrySpan(-6,67,false,true,true));
+        expect(!elevatedDrySpan(-6,67,true,false,true));
+        expect(!elevatedDrySpan(-6,67,true,true,false));
+        expect(!elevatedDrySpan(3,67,true,true,true));
+        ok(()->verifyElevatedSpanDistance(0,"native bank"));
+        ok(()->verifyElevatedSpanDistance(4,"four-step slab"));
+        reject("bounded lateral anchor",()->verifyElevatedSpanDistance(5,"unsupported span"));
+        reject("bounded lateral anchor",()->verifyElevatedSpanDistance(-1,"no anchor"));
         // Optional submerged bank with unsupported bed becomes native no-op,
         // not a fabricated anchor or a relaxed wet-boundary gate.
         expect(!optionalSubmergedBed(53,true,false));

@@ -48,6 +48,10 @@ final class ParallelExactParity {
     }
     if(oldBank!=NativeCityPlan.bankSupports(candidate,new HashMap<>(),x,z,bottom,top))throw new IllegalStateException("native bank-only parity mismatch "+q);
    }
+   var batch=candidate.localBatch(18,-1);
+   if(batch.size()!=9||candidate.cachedChunks()>16)throw new IllegalStateException("bounded local batch unavailable");
+   for(var witness:batch)if(!baseline.chunk(witness.cx(),witness.cz()).digest().equals(witness.digest()))
+    throw new IllegalStateException("batch actual native parity mismatch");
    log.accept("WWL PARALLEL EXACT PASS "+tasks.size()+" demands "+coordinates.size()+" unique serial seconds="+serial+" parallel seconds="+(System.nanoTime()-start)/1e9);
   }catch(Exception ex){throw new IllegalStateException("parallel exact qualification",ex);}
   finally{workers.shutdownNow();candidate.closeExactWorkers();}
