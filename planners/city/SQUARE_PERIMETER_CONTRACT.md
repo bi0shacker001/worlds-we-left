@@ -1,0 +1,72 @@
+# Firstlight square reservation experiment
+
+Experimental pure planner only; no loader calls it and no manifest is changed.
+The assumed outer city convention is inclusive x,z [-256,255], exactly 512
+columns each, including tower projections. Village/rural reserve excluded.
+The origin remains (0,0) outside perimeter masks. Historical approved-layout
+has gates North, East, South, West, Harbor (old Harbor in southeast region);
+the old layout was not this square and its absolute coordinates are not reused.
+The fifth slot is a provisional south-side Harbor reservation, not evidence of
+existing harbor access. This experiment does not move any existing live city.
+
+Geometry: closed 2,012-column orthogonal centerline, five-wide wall,
+three-wide level walk reservation; exactly 32 distinct nine-square towers
+including all four corners. Five separate nine-square gatehouse structural
+footprints with four-wide through-road tunnel and inward/outward landings.
+The old perimeter features supplied the five-wide wall and clearance bounds
+(4..21 above surveyed highest surface), not proof of the new counts or actual
+gatehouse renderer. These masks reserve gatehouse solid flank columns and
+overhead rampart space, not actual floors, stairs, guards, doors or parapets.
+
+Preflight consumes a complete typed map of surveyed native columns for
+structure/approaches/exterior guard; no mutation or construction is possible
+through this API. The exterior face guard is flood-derived around actual
+wall/tower silhouette, not merely the city's bounding box. This conservative
+first slice refuses wet and protected/unanchored authored columns, any wet
+guard (until native fluid surface authority is wired), missing survey,
+overlap with existing authored cells, incompatible common deck height, and
+nonlevel native through-road. It chooses a deterministic single deck level
+within existing physical height bounds, raising the planned deck (not
+terrain) where clearance requires. It reserves outward road as an explicit
+native-flat approach, not permission to replace its terrain. Actual native
+columns need independently proven highest obstruction and contiguous support
+depth, protected/carver/mark and fluid authority; a synthetic
+NativeColumn is not that proof. No native support or construction claim is
+made for these masks.
+
+Horizontal road verification requires one connected component from origin
+to each gate's four-column internal landing and the complete plaza, and
+rejects non-gate reservation intrusions. This is not a proof of four-wide
+continuous entire road route, actual grades/steps, actual door/stair/headroom
+or native support at every voxel. Those remain additional admission gates.
+
+Integration:
+1. Build adapter from actual detached native regional/boundary sample, with
+   complete native source identity and exact fluid/mark and support evidence.
+   Before freezing any layout, reserve this shape, choose an actual compatible
+   gate approach, tower and stair footprint, road grade, exterior clearance,
+   and verify existing building/fence/ecology constraints. Current conservative
+   dry contract may refuse many real terrains and specifically cannot qualify
+   native river or harbor passage. Never move/inset wall, substitute a smaller
+   city, drop towers/gates or flatten native exterior to obtain acceptance.
+2. Reconcile historical wall_emit15 source geometry and grade/support logic,
+   emit actual gatehouses/tower interiors/stairs/continuous deck/parapets and
+   grade-qualified road approaches rather than copying old organic contour
+   or cardinal-only openings. Any physical placement follows new explicit,
+   narrow support/wet-operation and exact ownership records in the existing
+   strict adapter. Require stair-access and flood/road/headroom checks in the
+   actual emitted voxels, not merely the abstract masks; no unsupported fill.
+3. Run true planner+native whole-city preflight before physical writes. Must
+   reconcile current exact positive seed hard inner apron interval conflict,
+   or reject whole candidate without the current partial publication.
+   Prior current negative full1112+cold proof passed and latency failed;
+   no inference that new square resolves either. Port exact reservation and
+   immutable manifest contract to both Paper and Youer, preserve old deployed
+   worlds and existing strict native wet, no-op, edge, biome, protected and
+   cold restart proof. Test actual native seed geometry, ordinary player
+   requests, all scopes/cold restart and measured <=60s spawn acceptance.
+4. Only qualify release after actual native success. No release or live
+   activation of this experiment.
+
+Run the isolated synthetic tests:
+    python3 -m unittest discover -s planners/city -p test_square_perimeter.py -v
