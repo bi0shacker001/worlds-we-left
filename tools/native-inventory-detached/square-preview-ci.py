@@ -3,6 +3,8 @@ import os,pathlib,re,sys,threading,subprocess,time,zipfile,json,hashlib
 assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("WWL_DESIGNATED_BUILD")=="1"
 root=pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(root/"planners/city"))
+from square_perimeter import geometry,Infeasible
+from square_wet_exterior import (read_full,column,top,owner,dry_face,prepare_face,certify)
 from square_native_adapter import (NativeIdentity,required_columns,read,
     definite_refusal,preflight,manifest,write_preview)
 out=pathlib.Path(os.environ["WWL_NATIVE_OUTPUT"]).resolve()
@@ -84,6 +86,54 @@ try:
             print("WWL SQUARE NATIVE SPEC REFUSAL",refusal,"sampled chunks",len(profiles),
                   "of",len(keys),"verified columns",len(native),flush=True)
             break
+    # Keep dry-only refusal unchanged. Independently inspect the exact full
+    # native witness and its actual dry structural face when available.
+    # This receipt is no-op exterior evidence, not square acceptance.
+    if refusal and refusal[0]=="wet exterior needs explicit native survey authority":
+        _,_,_,_,gates,structure,exterior=geometry()
+        roads=frozenset().union(*(g.approach for g in gates))
+        full={}
+        def get(q):
+            cx,cz=owner(q)
+            key=(cx,cz)
+            assert key in keys,"full witness outside perimeter scope"
+            if key not in full:
+                start=len(lines);send(f"wwlvirtual square-full {cx} {cz}")
+                line=wait(f"WWL SQUARE NATIVE FULL DONE {cx},{cz} ",start)
+                fields=line.split(f"WWL SQUARE NATIVE FULL DONE {cx},{cz} ",1)[1].strip().split()
+                assert int(fields[0])==seed and NativeIdentity(seed,*fields[1:])==identity
+                full[key]=read_full((r/f"square-full-{cx}-{cz}.json").read_bytes(),identity)
+            return full[key]
+        witness=refusal[1]
+        gc,gpin=get(witness)
+        # Exact independent column at original surface witness; don't claim
+        # a dry neighbor or a no-op receipt when the native face is wet.
+        gt=top(column(gc,witness))
+        assert gt==native[witness].surface_y
+        neighbors=sorted((witness[0]+dx,witness[1]+dz) for dx,dz in ((1,0),(-1,0),(0,1),(0,-1))
+                         if (witness[0]+dx,witness[1]+dz) in structure-roads)
+        assert neighbors,"wet guard lacks actual structural neighbor"
+        certified=False;reasons=[]
+        for wall in neighbors:
+            wc,wpin=get(wall)
+            wt=top(column(wc,wall))
+            try:
+                # Actual prospective local face uses exact native surface
+                # and existing clearance/height interval, no whole-city plan.
+                if wt is None:raise Infeasible("unresolved native wall surface")
+                face=dry_face(wc,wall,max(gt,wt)+4)
+                candidate=prepare_face(wc,face)
+                guard_candidate=candidate if owner(witness)==owner(wall) else gc
+                receipt,pin=certify(identity,gc,gpin,guard_candidate,witness,
+                                    wc,wpin,candidate,face,face.writes)
+            except Infeasible as exc:
+                reasons.append((wall,str(exc)));continue
+            print("WWL SQUARE NATIVE WET EXTERIOR NO-OP CERTIFIED",pin,
+                  json.dumps(receipt,sort_keys=True),flush=True)
+            certified=True;break
+        if not certified:
+            print("WWL SQUARE NATIVE WET EXTERIOR CERTIFICATE REFUSED",
+                  witness,"top",gt,"source",gpin,"reasons",reasons,flush=True)
     if refusal is None:
         plan,hashes=preflight(profiles,identity)
         write_preview(preview,manifest(plan,identity,hashes))

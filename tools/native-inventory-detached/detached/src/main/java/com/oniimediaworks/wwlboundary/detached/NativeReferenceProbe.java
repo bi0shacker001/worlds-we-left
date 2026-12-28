@@ -219,7 +219,8 @@ public final class NativeReferenceProbe extends JavaPlugin {
   }
   // Explicit hosted scratch-only diagnostic; one exact detached CARVERS
   // chunk, no physical world requests, no published runtime city manifest.
-  if(args.length==3&&args[0].equals("square-profile")){
+  if(args.length==3&&(args[0].equals("square-profile")||args[0].equals("square-full"))){
+   boolean full=args[0].equals("square-full");
    World world=getServer().getWorld(NAME);
    if(!(world instanceof CraftWorld w)||!Boolean.getBoolean("wwl.virtual.scratch")||
       !Boolean.getBoolean("wwl.square.preview-fixture")||!"true".equals(System.getenv("GITHUB_ACTIONS"))||
@@ -234,9 +235,19 @@ public final class NativeReferenceProbe extends JavaPlugin {
     String success;
     try{
      var id=source.identity();
-     java.nio.file.Path path=java.nio.file.Path.of("square-profile-"+cx+"-"+cz+".json");
-     NativeSeedProfile.write(source,path,cx*16,cx*16+15,cz*16,cz*16+15);
-     success="WWL SQUARE NATIVE PROFILE DONE "+cx+","+cz+" "+id.seed()+" "+
+     java.nio.file.Path path=java.nio.file.Path.of((full?"square-full-":"square-profile-")+cx+"-"+cz+".json");
+     if(full){
+      var evidence=source.chunk(cx,cz);
+      Map<String,Object> doc=new TreeMap<>();
+      doc.put("schema","wwl-square-native-full/v1");
+      doc.put("world_seed",id.seed());doc.put("settings",id.settingsDigest());
+      doc.put("registry",id.registryDigest());doc.put("boundary",id.boundaryRevisionDigest());
+      doc.put("terrain_stage",NativeSeedProfile.CARVERS_STAGE);doc.put("physical_chunk_generation",false);
+      doc.put("cx",cx);doc.put("cz",cz);doc.put("native_sha256",evidence.digest());
+      doc.put("mark_count",evidence.markCount());doc.put("snapshot",evidence.snapshot());
+      java.nio.file.Files.writeString(path,new com.google.gson.Gson().toJson(doc),java.nio.file.StandardOpenOption.CREATE_NEW);
+     }else NativeSeedProfile.write(source,path,cx*16,cx*16+15,cz*16,cz*16+15);
+     success="WWL SQUARE NATIVE "+(full?"FULL":"PROFILE")+" DONE "+cx+","+cz+" "+id.seed()+" "+
         id.settingsDigest()+" "+id.registryDigest()+" "+id.boundaryRevisionDigest();
     }catch(Exception|LinkageError ex){getLogger().log(java.util.logging.Level.SEVERE,"WWL SQUARE NATIVE PROFILE FAILED",ex);return;}
     finally{profileBusy.set(false);}

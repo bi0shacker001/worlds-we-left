@@ -118,3 +118,46 @@ Neither the road solver nor native preview is invoked by the active planner.
 The combined actual native pre-reservation adapter must still supply a
 verified full-grade ownership field, gatehouse/deck/stair collision and
 physical admission evidence before a new runtime manifest can be frozen.
+
+## Retained wet-exterior no-op certificate
+
+`square_wet_exterior.py` is a separate v-next certificate for **unchanged**
+stationary source-water exterior, not permission to author wet ground. It
+consumes the trusted native `VirtualTerrainSource.chunk` full snapshot
+(98,304 voxels, 1,536 biome quarts, 24 postprocess rows, exact AIR-carver
+mask and no native side effects). It independently recomputes the actual
+Java DataOutputStream native SHA-256, pinned to seed, settings, registry,
+boundary and chunk coordinates. The guard must be on the actual square
+exterior silhouette, not a gate/road or structure column, and cardinally
+adjacent to an actual prospective structural face. Its entire 384-block
+column, 96 biome quarts, per-column mark rows and carver bits must be
+identical; even a declared no-op write is forbidden. The initial certificate
+also requires a separately retained guard chunk to remain byte-for-byte
+semantically unchanged, or the same prepared chunk in a same-chunk case.
+
+The exact prospective wall face is constructed only above dry stable
+three-block native footing, in existing air, with no wet authored column
+or marked source chunk, no native fluid/mark write, within the existing
+4..21 deck height range. The local prepared wall face and exact declared
+operations are compared independently; its actual top must be above the
+unchanged native water surface, with the original deck clearance >=4.
+This is a conservative local face fixture, not an emitted full city wall or
+proof of tower, gatehouse, stairs, actual full native attachment or route.
+The receipt records both native/prepared full digests, exact face operations,
+guard coordinate, actual native top/state, actual prospective face top,
+unchanged proof and false runtime activation/full-wall qualification flags.
+No certificate is accepted for arbitrary flowing water, lava, ice or new
+wet authored structure. The existing dry-only square reservation remains
+unchanged and fails closed even if an independent wet certificate succeeds.
+
+The designated scratch workflow still reproduces dry-only refusal first,
+then requests exact full native snapshots for that specific wet guard and
+its actual neighboring structural face(s). It compares the native full
+column top to the verified surface projection, tries the bounded local dry
+face, and prints either an exact no-op wet certificate or explicit physical
+refusal. Neither result creates the runtime manifest. It independently
+checks all 207 perimeter cold slots absent after shutdown. Synthetic tests
+include positive cross-chunk marked water and same-chunk unchanged water,
+tampered state/identity/biome/mark/carver, declared writes, wet wall and
+clearance refusals. Actual whole-city wet support, full terrain fit, native
+routes and independent latency remain separate unresolved qualification.
