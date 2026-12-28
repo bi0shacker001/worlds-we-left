@@ -418,7 +418,24 @@ final class NativeCityPlan {
   }
   for(var ops:List.of(slice.structure,slice.ecology,slice.bridge))for(var op:ops)
    for(int y=op.y0;y<=op.y1;y++)for(int z=op.z0;z<=op.z1;z++)for(int x=op.x0;x<=op.x1;x++)protectedCells.set(idx(x,y,z));
-  return new Entry(terrain,structure,finalSlice,pin,List.copyOf(supports),protectedCells);
+  var entry=new Entry(terrain,structure,finalSlice,pin,List.copyOf(supports),protectedCells);
+  if(coarseOrigin&&protectedCells.isEmpty()){
+   need(nativeOnlyApron(k,entry),"empty protection outside native-only apron "+k);
+   // Explicitly prove all preparation phases retained exact source blocks,
+   // biomes, native marks and carver mask. No authored or support scope
+   // may be silently reduced to an empty digest.
+   for(var phase:List.of(terrain,structure,finalSlice))need(
+      phase.blocks().equals(old.blocks())&&phase.biomes().equals(old.biomes())&&
+      phase.postprocess().equals(old.postprocess())&&phase.airCarvingMask().equals(old.airCarvingMask()),
+      "empty protection changed native preparation "+k);
+  }
+  return entry;
+ }
+ boolean nativeOnlyApron(Key k,Entry e){
+  var slice=slices.get(k);
+  return coarseOrigin&&slice!=null&&e.protectedCells.isEmpty()&&e.support.isEmpty()&&
+    Arrays.stream(slice.grade).allMatch(v->v==Integer.MIN_VALUE)&&slice.structure.isEmpty()&&
+    slice.ecology.isEmpty()&&slice.bridge.isEmpty()&&slice.engineered.isEmpty();
  }
  /** Only unoccupied fixed land/roads may use v4 local spanning decks.
   * Entire building/farm parcels and origin plaza are excluded. Above-grade
