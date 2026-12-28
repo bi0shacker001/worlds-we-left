@@ -210,6 +210,16 @@ public final class NativeEdgeAdmission {
         return new FitBounds(Math.max(Math.max(-64,ground-64),protectedFloor),
             Math.min(319,ground+64),false,preferred);
     }
+    /** Preserve an actual natural steep edge in the genuinely optional
+     * outer apron. The caller separately denies fixed/structural occupancy;
+     * the unchanged retained-facing verifier still admits every final edge. */
+    public static boolean retainNaturalOuterApron(int distance,int width,Column nativeDry,Iterable<Column> nativeNeighbors) {
+        if(width<16||width>64||distance<=width/2||distance>width||nativeDry.authoredDry()||
+                nativeDry.retainedWetSurface()>=nativeDry.nativeSurface())return false;
+        for(var neighbor:nativeNeighbors)if(!neighbor.authoredDry()&&
+                delta(nativeDry.nativeSurface(),neighbor.nativeSurface())>2)return true;
+        return false;
+    }
     private record FitNode(int x, int z, int distance) {}
 
     /** Exact retained-neighbor interval from the unchanged strict edge rule.

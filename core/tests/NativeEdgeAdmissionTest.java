@@ -247,6 +247,20 @@ public final class NativeEdgeAdmissionTest {
         int last=fitPreferredEvidence(0,0,81,directionalGraph).target();
         expect(last<=70);
         for(int x=1;x<=7;x++){var next=fitPreferredEvidence(x,0,80,directionalGraph);expect(!next.conflict());int a=last,b=next.target();ok(()->verify(dryColumn(78,a),dryColumn(78,b),"direction soft chain"));last=b;}
+        // v10 actual hard outer slope: native70 versus retained66; at
+        // distance39 of width48 this genuinely optional natural grade can
+        // remain unchanged. A retained edge still requires physical proof.
+        var naturalSeventy=nativeColumn(70,"minecraft:stone");
+        var naturalSixtySix=nativeColumn(66,"minecraft:stone");
+        expect(retainNaturalOuterApron(39,48,naturalSeventy,java.util.List.of(naturalSixtySix)));
+        expect(!retainNaturalOuterApron(24,48,naturalSeventy,java.util.List.of(naturalSixtySix)));
+        expect(!retainNaturalOuterApron(49,48,naturalSeventy,java.util.List.of(naturalSixtySix)));
+        expect(!retainNaturalOuterApron(39,48,naturalColumn(70,"minecraft:water[level=0]"),java.util.List.of(naturalSixtySix)));
+        expect(!retainNaturalOuterApron(39,48,naturalSeventy,java.util.List.of(nativeColumn(68,"minecraft:stone"))));
+        ok(()->verify(naturalSeventy,naturalSixtySix,"actual native steep ground unchanged"));
+        reject("cliff",()->verify(dryColumn(70,81),naturalSixtySix,"unsafe authored imitation"));
+        reject("cliff",()->verify(naturalSeventy,dryColumn(71,75),"retention still strict"));
+        ok(()->verify(naturalSeventy,dryColumn(71,72),"retention compatible grade"));
         // Optional submerged bank with unsupported bed becomes native no-op,
         // not a fabricated anchor or a relaxed wet-boundary gate.
         expect(!optionalSubmergedBed(53,true,false));

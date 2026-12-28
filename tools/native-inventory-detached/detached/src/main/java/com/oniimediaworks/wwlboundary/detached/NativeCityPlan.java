@@ -33,7 +33,7 @@ final class NativeCityPlan {
  record Apron(int distance,int anchorGrade){}
  final Map<Long,Apron> apron;
  final int apronWidth;
- final boolean apronRepair,coastRepair,spanRepair,wetSpanRepair,retentionRepair,smoothRepair,dryEdgeRepair,commonFit,softFit,softDirection;
+ final boolean apronRepair,coastRepair,spanRepair,wetSpanRepair,retentionRepair,smoothRepair,dryEdgeRepair,commonFit,softFit,softDirection,naturalOuter;
  private final List<int[]> spanExcludedParcels;
  private volatile boolean startupSupportQualified;
  void markStartupSupportQualified(){startupSupportQualified=true;}
@@ -147,13 +147,14 @@ final class NativeCityPlan {
    need(Arrays.stream(grades).anyMatch(v->v!=Integer.MIN_VALUE)||!bridge.isEmpty()||!engineering.isEmpty(),"empty slice");
    result.put(k,new Slice(grades,ops(c,"operations",grades),ops(c,"ecology_operations",grades),bridge,Map.copyOf(engineering)));
   }
-  int width=0;boolean repair=false,coast=false,span=false,wetSpan=false,retain=false,smooth=false,dryEdge=false,fit=false,soft=false,direction=false;Map<Long,Apron> edge=new HashMap<>();
+  int width=0;boolean repair=false,coast=false,span=false,wetSpan=false,retain=false,smooth=false,dryEdge=false,fit=false,soft=false,direction=false,natural=false;Map<Long,Apron> edge=new HashMap<>();
   if(coarseOrigin){
    var intent=d.getAsJsonObject("transition_intent");
    width=integer(intent.get("width"));need(width>=16&&width<=64,"bounded immutable coarse transition");
    if(intent.has("paper_apron_policy")){
     String policy=intent.get("paper_apron_policy").getAsString();
-    direction=policy.equals("bounded-coast-and-local-span-v10");
+    natural=policy.equals("bounded-coast-and-local-span-v11");
+    direction=natural||policy.equals("bounded-coast-and-local-span-v10");
     soft=direction||policy.equals("bounded-coast-and-local-span-v9");
     fit=soft||policy.equals("bounded-coast-and-local-span-v8");
     dryEdge=fit||policy.equals("bounded-coast-and-local-span-v7");
@@ -184,7 +185,7 @@ final class NativeCityPlan {
    }
    need(result.size()<=4096,"bounded origin apron chunks");
   }
-  apron=Map.copyOf(edge);apronWidth=width;apronRepair=repair;coastRepair=coast;spanRepair=span;wetSpanRepair=wetSpan;retentionRepair=retain;smoothRepair=smooth;dryEdgeRepair=dryEdge;commonFit=fit;softFit=soft;softDirection=direction;slices=Map.copyOf(result);
+  apron=Map.copyOf(edge);apronWidth=width;apronRepair=repair;coastRepair=coast;spanRepair=span;wetSpanRepair=wetSpan;retentionRepair=retain;smoothRepair=smooth;dryEdgeRepair=dryEdge;commonFit=fit;softFit=soft;softDirection=direction;naturalOuter=natural;slices=Map.copyOf(result);
   var excluded=new ArrayList<int[]>();
   if(wetSpan){
    var plots=d.getAsJsonObject("coarse_layout").getAsJsonArray("plots");
@@ -629,10 +630,26 @@ final class NativeCityPlan {
    var n=nativeColumn(wx,wz);var r=raw(wx,wz);
    return r==null?n:NativeEdgeAdmission.projectApron(r.ground(),provisionalTarget(wx,wz,r),n);
   }
+  boolean retainNaturalOuter(int wx,int wz,RawApron r){
+   var a=apron.get(columnKey(wx,wz));if(!naturalOuter||a==null||a.distance()<=apronWidth/2||r==null||r.top()!=r.ground())return false;
+   var k=new Key(wx>>4,wz>>4);var slice=slices.get(k);int x=wx&15,z=wz&15;
+   // Genuine optional exterior only. Any fixed land, authored structure,
+   // bridge, ecology or engineering ownership rules out retaining native.
+   if(slice==null||fixed(wx,wz)!=Integer.MIN_VALUE||slice.engineered.containsKey(x+16*z))return false;
+   for(var ops:List.of(slice.structure,slice.ecology,slice.bridge))for(var op:ops)
+    if(x>=op.x0&&x<=op.x1&&z>=op.z0&&z<=op.z1)return false;
+   var neighbors=new ArrayList<NativeEdgeAdmission.Column>(4);
+   for(var d:DIRS){int nx=wx+d[0],nz=wz+d[1];if(fixed(nx,nz)==Integer.MIN_VALUE)neighbors.add(nativeColumn(nx,nz));}
+   return NativeEdgeAdmission.retainNaturalOuterApron(a.distance(),apronWidth,nativeColumn(wx,wz),neighbors);
+  }
   NativeEdgeAdmission.Column fitCandidate(int wx,int wz){
    return fitCandidates.computeIfAbsent(columnKey(wx,wz),ignored->{
     var candidate=provisionalColumn(wx,wz);var r=raw(wx,wz);
     if(fixed(wx,wz)!=Integer.MIN_VALUE||r==null||!candidate.authoredDry())return candidate;
+    // This output is an actual native no-op, never a relaxed authored
+    // edge. Immutable retained columns constrain every neighboring fit;
+    // the writer skips them and the original exact final verifier runs.
+    if(retainNaturalOuter(wx,wz,r))return nativeColumn(wx,wz);
     // Existing safe-retained wet decision uses immutable provisional inputs,
     // before any final fitting; never author a submerged reclamation.
     if(r.top()>r.ground()&&candidate.finalSurface()>r.top()){
@@ -689,7 +706,7 @@ final class NativeCityPlan {
    var result=interval==null?null:softFit?NativeEdgeAdmission.fitPreferredEvidence(wx,wz,candidate.finalSurface(),this::fitInterval):
       NativeEdgeAdmission.fitOptionalEvidence(wx,wz,candidate.finalSurface(),this::fitInterval);
    return "coord="+wx+","+wz+" fixed="+fixed(wx,wz)+" apron="+apron.get(columnKey(wx,wz))+" raw="+r+
-      " candidate="+candidate+" local-interval="+interval+" result="+result+" final="+(softFit&&result!=null&&result.conflict()?"unresolved":column(wx,wz));
+      " candidate="+candidate+" natural-outer-retained="+(provisionalColumn(wx,wz).authoredDry()&&retainNaturalOuter(wx,wz,r))+" local-interval="+interval+" result="+result+" final="+(softFit&&result!=null&&result.conflict()?"unresolved":column(wx,wz));
   }
   int target(int wx,int wz,RawApron r){
    return targets.computeIfAbsent(columnKey(wx,wz),ignored->{
