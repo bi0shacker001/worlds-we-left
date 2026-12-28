@@ -701,12 +701,26 @@ final class NativeCityPlan {
    }
    fitIntervals.put(key,b);return b;
   }
+  String fitPrimitive(int wx,int wz){
+   var r=raw(wx,wz);var candidate=fitCandidate(wx,wz);var bounds=fitInterval(wx,wz);
+   var retained=new ArrayList<String>(4);
+   for(var d:DIRS){int nx=wx+d[0],nz=wz+d[1];var c=fitCandidate(nx,nz);
+    if(!c.authoredDry())retained.add(nx+","+nz+":"+c);
+   }
+   return "coord="+wx+","+wz+" fixed="+fixed(wx,wz)+" apron="+apron.get(columnKey(wx,wz))+" raw="+r+
+      " candidate="+candidate+" physical="+bounds+" highest-cut-protected="+(r==null?Integer.MIN_VALUE:highestNativeCutProtected(wx,wz,r.ground()))+
+      " retained-neighbors="+retained;
+  }
+  String fitPrimitive(String coord){
+   var pieces=coord.split(",");return fitPrimitive(Integer.parseInt(pieces[0]),Integer.parseInt(pieces[1]));
+  }
   String fitDiagnostic(int wx,int wz){
    var candidate=fitCandidate(wx,wz);var interval=fitInterval(wx,wz);var r=raw(wx,wz);
    var result=interval==null?null:softFit?NativeEdgeAdmission.fitPreferredEvidence(wx,wz,candidate.finalSurface(),this::fitInterval):
       NativeEdgeAdmission.fitOptionalEvidence(wx,wz,candidate.finalSurface(),this::fitInterval);
    return "coord="+wx+","+wz+" fixed="+fixed(wx,wz)+" apron="+apron.get(columnKey(wx,wz))+" raw="+r+
-      " candidate="+candidate+" natural-outer-retained="+(provisionalColumn(wx,wz).authoredDry()&&retainNaturalOuter(wx,wz,r))+" local-interval="+interval+" result="+result+" final="+(softFit&&result!=null&&result.conflict()?"unresolved":column(wx,wz));
+      " candidate="+candidate+" natural-outer-retained="+(provisionalColumn(wx,wz).authoredDry()&&retainNaturalOuter(wx,wz,r))+" local-interval="+interval+" result="+result+" final="+(softFit&&result!=null&&result.conflict()?"unresolved":column(wx,wz))+
+      (result!=null&&result.conflict()?" lower-source="+fitPrimitive(result.lowerAt())+" upper-source="+fitPrimitive(result.upperAt()):"");
   }
   int target(int wx,int wz,RawApron r){
    return targets.computeIfAbsent(columnKey(wx,wz),ignored->{
@@ -716,7 +730,8 @@ final class NativeCityPlan {
      if(!candidate.authoredDry())return NativeEdgeAdmission.projectApron(r.ground(),proposed,nativeColumn(wx,wz)).authoredDry()?r.ground():proposed;
      if(softFit){
       var fit=NativeEdgeAdmission.fitPreferredEvidence(wx,wz,candidate.finalSurface(),this::fitInterval);
-      need(!fit.conflict(),"incompatible immutable optional physical bounds at "+wx+","+wz+" "+fit);
+      if(fit.conflict())throw new IllegalArgumentException("incompatible immutable optional physical bounds at "+wx+","+wz+" "+fit+
+        " lower-source="+fitPrimitive(fit.lowerAt())+" upper-source="+fitPrimitive(fit.upperAt()));
       return fit.target();
      }
      return NativeEdgeAdmission.fitOptional(wx,wz,candidate.finalSurface(),this::fitInterval);
