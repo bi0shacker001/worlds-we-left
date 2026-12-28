@@ -37,6 +37,7 @@ jobs:
           javac --release 21 -d "$RUNNER_TEMP/wwl-edge-tests" core/src/main/java/com/oniimediaworks/wwlboundary/NativeEdgeAdmission.java core/tests/NativeEdgeAdmissionTest.java
           java -cp "$RUNNER_TEMP/wwl-edge-tests" com.oniimediaworks.wwlboundary.NativeEdgeAdmissionTest
           python3 -B tools/native-inventory-detached/test_cold_city_scope.py
+          python3 -B tools/native-inventory-detached/test_parcel_connectivity.py
       - name: Compile exact native fixture
         run: bash tools/native-inventory-detached/ci-build.sh
       - name: Actual native serial versus exact clone concurrent parity

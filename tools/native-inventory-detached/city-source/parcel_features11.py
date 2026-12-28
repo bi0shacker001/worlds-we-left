@@ -24,10 +24,11 @@ def interior(b):
  x,X,z,Z=b;return rect((x+1,X-1,z+1,Z-1))
 def nbr(q):return [(q[0]+dx,q[1]+dz) for dx,dz in DIR]
 def conn(c,start):
- seen=set(start)&c;todo=list(seen)
+ seen=set(start)&c;todo=list(seen);remaining=set(c);remaining.difference_update(seen)
  while todo:
-  for t in nbr(todo.pop()):
-   if t in c and t not in seen:seen.add(t);todo.append(t)
+  x,z=todo.pop()
+  for t in ((x+1,z),(x-1,z),(x,z+1),(x,z-1)):
+   if t in remaining:remaining.remove(t);seen.add(t);todo.append(t)
  return seen
 def walk(a,b,axis):
  x,z=a;X,Z=b;out=[a]
@@ -136,12 +137,12 @@ def fit_floor(C,walkable,reserved,p,lev,seed,y,clearheight,stair_supports):
   model=MODELS[tag];chosen=None
   # Seed-deterministic candidate order; prefer wall-facing occupied furniture
   # runs, with a separate accessible aisle for every fixture.
-  cand=[]
-  for q in sorted(usable-blocked):
+  cand=[];available=usable-blocked;open_walk=walkable-blocked
+  for q in sorted(available):
    for d in DIR:
-    seq=[(q[0]+i*d[0],q[1]+i*d[1]) for i in range(len(model))]
-    if set(seq)<=usable-blocked and all(any(a not in walkable or a in blocked for a in nbr(t)) for t in seq):
-     if all(any(a in walkable-blocked-set(seq) for a in nbr(t)) for t in seq):
+    seq=[(q[0]+i*d[0],q[1]+i*d[1]) for i in range(len(model))];occupied_seq=set(seq)
+    if occupied_seq<=available and all(any(a not in open_walk for a in nbr(t)) for t in seq):
+     if all(any(a in open_walk and a not in occupied_seq for a in nbr(t)) for t in seq):
       cand.append((stable(seed,p['name'],lev,tag,seq),seq,d))
   for _,seq,d in sorted(cand):
    if legal(set(seq)):chosen=seq,d;break
@@ -203,7 +204,8 @@ def building(p,seed,clearheight,n,grade):
      prot=reserve&walkable
      starts=(set(down['low']) if i==-1 else set(entry) if i==0 else set(up['high']))&walkable
      targets=(set(down['high']) if i==0 else set())|(set(up['low']) if up and 0<=i<n-1 else set())
-     if not starts or not targets<=conn(walkable,starts) or conn(walkable,starts)!=walkable:ok=False;break
+     reach=conn(walkable,starts) if starts else set()
+     if not starts or not targets<=reach or reach!=walkable:ok=False;break
      walk_by[i]=walkable;reserved_by[i]=prot
     if ok:match=(down,up,stairs,clear,paths,walk_by,reserved_by);break
   if match:break
