@@ -33,7 +33,7 @@ final class NativeCityPlan {
  record Apron(int distance,int anchorGrade){}
  final Map<Long,Apron> apron;
  final int apronWidth;
- final boolean apronRepair,coastRepair,spanRepair,wetSpanRepair,retentionRepair;
+ final boolean apronRepair,coastRepair,spanRepair,wetSpanRepair,retentionRepair,smoothRepair;
  private final List<int[]> spanExcludedParcels;
  private volatile boolean startupSupportQualified;
  void markStartupSupportQualified(){startupSupportQualified=true;}
@@ -147,13 +147,14 @@ final class NativeCityPlan {
    need(Arrays.stream(grades).anyMatch(v->v!=Integer.MIN_VALUE)||!bridge.isEmpty()||!engineering.isEmpty(),"empty slice");
    result.put(k,new Slice(grades,ops(c,"operations",grades),ops(c,"ecology_operations",grades),bridge,Map.copyOf(engineering)));
   }
-  int width=0;boolean repair=false,coast=false,span=false,wetSpan=false,retain=false;Map<Long,Apron> edge=new HashMap<>();
+  int width=0;boolean repair=false,coast=false,span=false,wetSpan=false,retain=false,smooth=false;Map<Long,Apron> edge=new HashMap<>();
   if(coarseOrigin){
    var intent=d.getAsJsonObject("transition_intent");
    width=integer(intent.get("width"));need(width>=16&&width<=64,"bounded immutable coarse transition");
    if(intent.has("paper_apron_policy")){
     String policy=intent.get("paper_apron_policy").getAsString();
-    retain=policy.equals("bounded-coast-and-local-span-v5");
+    smooth=policy.equals("bounded-coast-and-local-span-v6");
+    retain=smooth||policy.equals("bounded-coast-and-local-span-v5");
     wetSpan=retain||policy.equals("bounded-coast-and-local-span-v4");
     span=wetSpan||policy.equals("bounded-coast-and-local-span-v3");
     coast=span||policy.equals("bounded-dry-rise-coast-v2");
@@ -179,7 +180,7 @@ final class NativeCityPlan {
    }
    need(result.size()<=4096,"bounded origin apron chunks");
   }
-  apron=Map.copyOf(edge);apronWidth=width;apronRepair=repair;coastRepair=coast;spanRepair=span;wetSpanRepair=wetSpan;retentionRepair=retain;slices=Map.copyOf(result);
+  apron=Map.copyOf(edge);apronWidth=width;apronRepair=repair;coastRepair=coast;spanRepair=span;wetSpanRepair=wetSpan;retentionRepair=retain;smoothRepair=smooth;slices=Map.copyOf(result);
   var excluded=new ArrayList<int[]>();
   if(wetSpan){
    var plots=d.getAsJsonObject("coarse_layout").getAsJsonArray("plots");
@@ -243,7 +244,8 @@ final class NativeCityPlan {
     while(preparedSupport.size()>128)preparedSupport.remove(preparedSupport.keySet().iterator().next());
    }
    pending.complete(resolved);return resolved;
-  }catch(RuntimeException|Error ex){pending.completeExceptionally(ex);throw ex;}
+  }catch(RuntimeException ex){var failure=new IllegalStateException("exact prepared slice "+k+": "+ex.getMessage(),ex);pending.completeExceptionally(failure);throw failure;}
+  catch(Error ex){pending.completeExceptionally(ex);throw ex;}
   finally{synchronized(prepared){preparing.remove(k,pending);}}
  }
  List<Support> supportFor(VirtualTerrainSource source,Key k){
@@ -358,7 +360,9 @@ final class NativeCityPlan {
    // connected lateral support against the entire resolved grade domain.
    int start=anchored?base+1:Math.max(base+1,sy-1);
    for(int y=start;y<=sy;y++)if(air(list.get(idx(x,y,z))))edit(list,old,marks,mask,idx(x,y,z),"minecraft:stone",true);
-   for(int y=Math.min(grade,ground);y<grade;y++)edit(list,old,marks,mask,idx(x,y,z),design!=null&&y<grade-2?"minecraft:stone":"minecraft:dirt",true);
+   // An already solid native ground block is substrate, not fill. v6
+   // preserves it (including exact native marks) and only builds above it.
+   for(int y=smoothRepair?ground+1:Math.min(grade,ground);y<grade;y++)edit(list,old,marks,mask,idx(x,y,z),design!=null&&y<grade-2?"minecraft:stone":"minecraft:dirt",true);
    edit(list,old,marks,mask,idx(x,grade,z),"minecraft:grass_block[snowy=false]",true);
    for(int y=grade+1;y<320;y++){
     String a=list.get(idx(x,y,z));if(air(a))continue;
@@ -596,6 +600,12 @@ final class NativeCityPlan {
   int target(int wx,int wz,RawApron r){
    return targets.computeIfAbsent(columnKey(wx,wz),ignored->{
     int proposed=provisionalTarget(wx,wz,r);
+    if(smoothRepair&&proposed>r.ground()&&NativeEdgeAdmission.projectApron(r.ground(),proposed,nativeColumn(wx,wz)).authoredDry()){
+     int cap=NativeEdgeAdmission.optionalFillCeiling(wx,wz,proposed,(x,z)->{
+      var candidate=provisionalColumn(x,z);return candidate.authoredDry()?candidate.finalSurface():Integer.MIN_VALUE;
+     });
+     proposed=NativeEdgeAdmission.coastalApronBase(r.ground(),r.top(),proposed,coast(wx,wz,r).wetFloor(),cap);
+    }
     if(retentionRepair&&r.top()>r.ground()&&proposed>r.top()){
      var nativeWet=nativeColumn(wx,wz);
      var authored=NativeEdgeAdmission.projectApron(r.ground(),proposed,nativeWet);

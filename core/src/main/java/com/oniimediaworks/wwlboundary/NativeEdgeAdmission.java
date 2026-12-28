@@ -155,6 +155,22 @@ public final class NativeEdgeAdmission {
         require(distance >= 0 && distance <= 4, "elevated dry span lacks bounded lateral anchor", column);
     }
 
+    /** A final optional fill may be capped by the immutable provisional
+     * authored-grade envelope within two columns. No fixed grade or native
+     * column is written by this function. The final edge verifier remains
+     * authoritative if the local constraints cannot be satisfied. */
+    public static int optionalFillCeiling(int x, int z, int proposed, IntBinaryOperator provisional) {
+        int ceiling = proposed;
+        for (int dz = -2; dz <= 2; dz++) for (int dx = -2; dx <= 2; dx++) {
+            int distance = Math.abs(dx) + Math.abs(dz);
+            if (distance == 0 || distance > 2) continue;
+            int adjacent = provisional.applyAsInt(x + dx, z + dz);
+            if (adjacent != NO_RETAINED_WET)
+                ceiling = Math.min(ceiling, adjacent + 2 * distance);
+        }
+        return ceiling;
+    }
+
     /** An optional reclaimed wet apron may be retained unchanged instead
      * of authoring an illegal cliff. Require an actual authored-cliff witness
      * and prove the exact retained column against every provisional neighbor.

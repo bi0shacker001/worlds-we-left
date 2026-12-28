@@ -337,8 +337,15 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
     need(list.equals(expected.get(section)),"native ordered mark drift");
     for(int mark:list){
      int i=section*4096+(mark&15)+16*((mark>>>8)&15)+256*((mark>>>4)&15);
-     String s=e.output().blocks().get(i);need(s.startsWith("minecraft:water[")||s.startsWith("minecraft:lava["),"unqualified native mark type "+s);
+     String s=e.output().blocks().get(i);
+     boolean stableIce=plan.smoothRepair&&s.equals("minecraft:packed_ice");
+     need(s.startsWith("minecraft:water[")||s.startsWith("minecraft:lava[")||stableIce,"unqualified native mark type "+s);
      need(!e.protectedCells().get(i),"native mark intersects authored protection "+k+" "+i+" "+s);
+     if(stableIce){
+      var state=chunk.getBlockState(k.x()*16+(i&15),i/256-64,k.z()*16+((i>>>4)&15));
+      need(DetachedTerrain.name(state).equals(s)&&state.getFluidState().isEmpty(),"native stable packed ice mark state drift "+k+" "+i);
+      if(trial)getLogger().info("WWL ENGINE NATIVE STABLE MARK "+k+" voxel="+i+" "+s);
+     }
     }
    }
    verifyNativeEffects(k,chunk,e);

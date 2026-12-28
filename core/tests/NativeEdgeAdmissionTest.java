@@ -159,6 +159,17 @@ public final class NativeEdgeAdmissionTest {
         expect(!safeRetainedWetApron(reclaimedBank,wetBay,java.util.List.of(highBank,dryColumn(65,61))));
         expect(!safeRetainedWetApron(reclaimedBank,wetBay,java.util.List.of(dryColumn(62,64))));
         expect(!safeRetainedWetApron(reclaimedBank,nativeColumn(62,"minecraft:stone"),java.util.List.of(highBank)));
+        // Negative seed v5: both native surfaces 58, authored 60 and 63.
+        // A bounded optional fill ceiling produces 62 without changing
+        // the lower native column, fixed grades or the strict verifier.
+        reject("cliff",()->verify(dryColumn(58,60),dryColumn(58,63),"21,264 -> 22,264"));
+        int optionalCap=optionalFillCeiling(22,264,63,(x,z)->x==21&&z==264?60:NO_RETAINED_WET);
+        expect(optionalCap==62);
+        int optional=coastalApronBase(58,58,63,NO_RETAINED_WET,optionalCap);
+        expect(optional==62);
+        ok(()->verify(dryColumn(58,60),dryColumn(58,optional),"optional prepared"));
+        expect(coastalApronBase(64,64,66,NO_RETAINED_WET,62)==66); // no deepened cut
+        expect(coastalApronBase(55,62,65,62,62)==65); // no submergence
         // Optional submerged bank with unsupported bed becomes native no-op,
         // not a fabricated anchor or a relaxed wet-boundary gate.
         expect(!optionalSubmergedBed(53,true,false));

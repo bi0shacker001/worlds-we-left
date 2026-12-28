@@ -142,3 +142,26 @@ The qualification still uses ordinary player teleport/view demand,
 unchanged timeout and distant-unclaimed checks, and requires the actual
 async destination completion. There are no additional physical pregen
 requests or artificial test generation commands.
+
+### Fresh-test v6: preserve native substrate and smooth optional fill
+
+v5 exercised the actual authorized asynchronous first-edge teleport in
+both native seeds (20.7s and 23.2s) without the earlier client disconnect,
+and the negative seed reached 13 ordinary player views, 393 received /
+356 ticking. It then refused authored dry 60/63 at 21,264 -> 22,264
+(native surfaces both 58). v6 permits only lowering optional fill toward
+the immutable neighboring provisional authored-grade envelope, bounded
+to two columns, never below the existing safe ground/wet floor and
+never deeper than an existing cut. Fixed grades stay fixed. The original
+strict two-block authored edge check remains authoritative.
+
+The positive seed's next refusal was an attempt to overwrite exact native
+marked packed ice with stone (local index 31186). v6 retains the original
+solid ground block when raising an owned grade and places fill above it.
+Only an exact original packed-ice mark may proceed when its native state
+is still identical, fluid-empty and unprotected; arbitrary nonfluid or
+protected marks and any write through an existing native mark remain
+refused. Existing ordered-mark, native-effect, block/fluid tick, protected
+geometry and durable publication audits still run, including after
+postprocess; any packed-ice state drift is a refusal. This is a narrow
+test qualification, not a blanket native postprocess bypass or release.
