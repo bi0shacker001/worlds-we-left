@@ -255,7 +255,7 @@ public final class NativeEdgeAdmissionTest {
         expect(retainNaturalOuterApron(39,48,naturalSeventy,java.util.List.of(naturalSixtySix)));
         expect(!retainNaturalOuterApron(24,48,naturalSeventy,java.util.List.of(naturalSixtySix)));
         expect(!retainNaturalOuterApron(49,48,naturalSeventy,java.util.List.of(naturalSixtySix)));
-        expect(!retainNaturalOuterApron(39,48,naturalColumn(70,"minecraft:water[level=0]"),java.util.List.of(naturalSixtySix)));
+        expect(!retainNaturalOuterApron(39,48,nativeColumn(70,"minecraft:water[level=0]"),java.util.List.of(naturalSixtySix)));
         expect(!retainNaturalOuterApron(39,48,naturalSeventy,java.util.List.of(nativeColumn(68,"minecraft:stone"))));
         ok(()->verify(naturalSeventy,naturalSixtySix,"actual native steep ground unchanged"));
         reject("cliff",()->verify(dryColumn(70,81),naturalSixtySix,"unsafe authored imitation"));
