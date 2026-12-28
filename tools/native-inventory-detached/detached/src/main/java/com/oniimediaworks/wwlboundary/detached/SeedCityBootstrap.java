@@ -241,7 +241,15 @@ final class SeedCityBootstrap {
   step=System.nanoTime();var confirmed=new ArrayList<NativeCityPlan.Support>();int count=0;
   for(int z=-2;z<=1;z++)for(int x=-2;x<=1;x++){
    var k=new NativeCityPlan.Key(x,z);
-   if(generated.plan.slices.containsKey(k)){var entry=generated.plan.resolve(source,k);generated.plan.rememberStartup(k,entry);confirmed.addAll(entry.support());count++;}
+   if(generated.plan.slices.containsKey(k)){
+    var entry=generated.plan.resolve(source,k);
+    if(generated.plan.coastRepair&&count==0){
+     long before=source.constructions();
+     need(generated.plan.resolve(source,k)==entry&&source.constructions()==before&&generated.plan.supportFor(source,k).equals(entry.support()),"exact prepared/support cache identity");
+     plugin.getLogger().info("WWL exact prepared cache reused source-bound native proof");
+    }
+    generated.plan.rememberStartup(k,entry);confirmed.addAll(entry.support());count++;
+   }
   }
   need(count>0,"no verified spawn footprint");
   String support=NativeCityPlan.verifySupport(confirmed,source);generated.plan.markStartupSupportQualified();

@@ -49,8 +49,9 @@ public final class VirtualTerrainSource implements AnalyticalTerrainSampler.Sour
    return markCount==0&&nonAirFluidCells==0&&snapshot.blockTicks()==0&&snapshot.fluidTicks()==0&&snapshot.nativeBlockEntities()==0&&snapshot.nativeEntities()==0;
   }
  }
+ boolean inDomain(int cx,int cz){return cx>=minChunkX&&cx<=maxChunkX&&cz>=minChunkZ&&cz<=maxChunkZ;}
  public ChunkEvidence chunk(int cx,int cz){
-  if(cx<minChunkX||cx>maxChunkX||cz<minChunkZ||cz>maxChunkZ)throw new IllegalArgumentException("outside sampler domain");
+  if(!inDomain(cx,cz))throw new IllegalArgumentException("outside sampler domain");
   long key=key(cx,cz);
   if(exactWorkers==null)synchronized(this){
    ChunkEvidence existing=cache.get(key);if(existing!=null)return existing;

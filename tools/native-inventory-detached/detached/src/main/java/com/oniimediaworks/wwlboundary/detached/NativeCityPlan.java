@@ -37,6 +37,12 @@ final class NativeCityPlan {
  private volatile boolean startupSupportQualified;
  void markStartupSupportQualified(){startupSupportQualified=true;}
  private final Map<Key,Entry> startupWitness=new java.util.concurrent.ConcurrentHashMap<>();
+ // Exact preparation is immutable and source-bound, not physical publication.
+ // A normal demand and its support halo often request the same slice.
+ private final LinkedHashMap<Key,Entry> prepared=new LinkedHashMap<>(32,0.75f,true);
+ private final LinkedHashMap<Key,List<Support>> preparedSupport=new LinkedHashMap<>(128,0.75f,true);
+ private final Map<Key,java.util.concurrent.CompletableFuture<Entry>> preparing=new HashMap<>();
+ private VirtualTerrainSource preparedSource;
  static String semanticDigest(int x,int z,DetachedTerrain.Snapshot snapshot){
   return digest(x,z,snapshot,null);
  }
@@ -199,6 +205,39 @@ final class NativeCityPlan {
  }
  Entry resolve(VirtualTerrainSource source,Key k){
   var known=startupWitness.get(k);if(known!=null)return known;
+  if(!coastRepair)return resolveExact(source,k);
+  java.util.concurrent.CompletableFuture<Entry> pending;boolean owner,bypass;
+  synchronized(prepared){
+   if(preparedSource==null)preparedSource=source;
+   bypass=preparedSource!=source;
+   if(bypass){pending=null;owner=false;}
+   else{
+    var existing=prepared.get(k);if(existing!=null)return existing;
+    pending=preparing.get(k);owner=pending==null;
+    if(owner){pending=new java.util.concurrent.CompletableFuture<>();preparing.put(k,pending);}
+   }
+  }
+  if(bypass)return resolveExact(source,k);
+  if(!owner)return pending.join();
+  try{
+   var resolved=resolveExact(source,k);
+   synchronized(prepared){
+    prepared.put(k,resolved);preparedSupport.put(k,resolved.support());
+    while(prepared.size()>24)prepared.remove(prepared.keySet().iterator().next());
+    while(preparedSupport.size()>128)preparedSupport.remove(preparedSupport.keySet().iterator().next());
+   }
+   pending.complete(resolved);return resolved;
+  }catch(RuntimeException|Error ex){pending.completeExceptionally(ex);throw ex;}
+  finally{synchronized(prepared){preparing.remove(k,pending);}}
+ }
+ List<Support> supportFor(VirtualTerrainSource source,Key k){
+  synchronized(prepared){
+   if(preparedSource==source){var cached=preparedSupport.get(k);if(cached!=null)return cached;}
+  }
+  return resolve(source,k).support();
+ }
+ String preparedStats(){synchronized(prepared){return "prepared="+prepared.size()+" support-cache="+preparedSupport.size()+" inflight="+preparing.size();}}
+ private Entry resolveExact(VirtualTerrainSource source,Key k){
   Slice slice=Objects.requireNonNull(slices.get(k),"unowned city slice");
   var e=source.chunk(k.x,k.z);var old=e.snapshot();var list=new ArrayList<>(old.blocks());
   var coarse=coarseOrigin?new CoarseColumns(source,k,e):null;
@@ -493,16 +532,13 @@ final class NativeCityPlan {
    if(c.anchored){dist.put(key,0);queue.add(key);}
   }
   int max=0,unanchored=0,nativeBankAnchors=0;
+  Map<Key,VirtualTerrainSource.ChunkEvidence> banks=new HashMap<>();
   for(var c:support)if(!c.anchored){
    unanchored++;long k=columnKey(c.x,c.z);
    boolean connected=false;
    for(int[] m:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){
     int x=c.x+m[0],z=c.z+m[1];if(by.containsKey(columnKey(x,z)))continue;
-    var bank=source.sample(x,z);if(bank.isEmpty())continue;
-    var v=bank.get();if(v.groundY()<c.bottom||v.groundY()>=319||fluid(v.state(v.groundY()+1)))continue;
-    for(int y=Math.min(c.top,v.groundY());y>=c.bottom;y--){
-     String top=v.state(y),below=v.state(y-1);if(!fluid(top)&&!fluid(below)&&solid(top)&&solid(below)){connected=true;break;}
-    }
+    connected=bankSupports(source,banks,x,z,c.bottom,c.top);
     if(connected)break;
    }
    if(connected){dist.put(k,0);queue.add(k);nativeBankAnchors++;}
@@ -521,12 +557,26 @@ final class NativeCityPlan {
   need(missing==0,"unanchored detached terrain support columns "+missing+" examples="+detached);
   return "support="+by.size()+" laterally-supported="+unanchored+" untouched-native-bank anchors="+nativeBankAnchors+" max graph span="+max;
  }
+ /** Same qualified native ground and exact block states as sample(), without
+  * building full RLE and biome maps or revisiting the bounded LRU per column. */
+ static boolean bankSupports(VirtualTerrainSource source,Map<Key,VirtualTerrainSource.ChunkEvidence> banks,int wx,int wz,int bottom,int top){
+  var k=new Key(wx>>4,wz>>4);if(!source.inDomain(k.x,k.z))return false;
+  var e=banks.computeIfAbsent(k,key->source.chunk(key.x,key.z));int x=wx&15,z=wz&15;
+  var g=VirtualTerrainSource.groundY(e,x,z);if(g.isEmpty())return false;
+  int ground=g.getAsInt();var b=e.snapshot().blocks();
+  if(ground<bottom||ground>=319||fluid(b.get(idx(x,ground+1,z))))return false;
+  for(int y=Math.min(top,ground);y>=bottom;y--){
+   String upper=b.get(idx(x,y,z)),below=b.get(idx(x,y-1,z));
+   if(!fluid(upper)&&!fluid(below)&&solid(upper)&&solid(below))return true;
+  }
+  return false;
+ }
  void verifyLocalSupport(VirtualTerrainSource source,Key key,Entry own){
   if(!coarseOrigin||startupSupportQualified&&startupWitness.get(key)==own||own.support.stream().allMatch(Support::anchored))return;
   var exact=new ArrayList<>(own.support);
   for(int dz=-1;dz<=1;dz++)for(int dx=-1;dx<=1;dx++){
    if(dx==0&&dz==0)continue;var neighbor=new Key(key.x+dx,key.z+dz);
-   if(slices.containsKey(neighbor))exact.addAll(resolve(source,neighbor).support);
+   if(slices.containsKey(neighbor))exact.addAll(supportFor(source,neighbor));
   }
   verifySupport(exact,source,key);
  }

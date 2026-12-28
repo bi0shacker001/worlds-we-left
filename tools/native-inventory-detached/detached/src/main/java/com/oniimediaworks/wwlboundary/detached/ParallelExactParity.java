@@ -33,6 +33,21 @@ final class ParallelExactParity {
    var parallelColumn=workers.submit(()->candidate.sample(sx,sz)).get(30,TimeUnit.SECONDS);
    if(!serialColumn.equals(parallelColumn))throw new IllegalStateException("parallel full-column mismatch");
    if(candidate.constructions()!=coordinates.size()+1)throw new IllegalStateException("duplicate or absent full-column witness");
+   // Compare the new bank-only support query with the previous complete
+   // sample representation against native CARVERS snapshots.
+   for(var q:coordinates){
+    int x=q.x*16+8,z=q.z*16+8;var column=baseline.sample(x,z);
+    if(column.isEmpty())continue;
+    var v=column.get();int bottom=Math.max(-63,v.groundY()-4),top=v.groundY();
+    boolean oldBank=false;
+    if(v.groundY()>=bottom&&v.groundY()<319&&!NativeCityPlan.fluid(v.state(v.groundY()+1))){
+     for(int y=Math.min(top,v.groundY());y>=bottom;y--){
+      String a=v.state(y),b=v.state(y-1);
+      if(!NativeCityPlan.fluid(a)&&!NativeCityPlan.fluid(b)&&NativeCityPlan.solid(a)&&NativeCityPlan.solid(b)){oldBank=true;break;}
+     }
+    }
+    if(oldBank!=NativeCityPlan.bankSupports(candidate,new HashMap<>(),x,z,bottom,top))throw new IllegalStateException("native bank-only parity mismatch "+q);
+   }
    log.accept("WWL PARALLEL EXACT PASS "+tasks.size()+" demands "+coordinates.size()+" unique serial seconds="+serial+" parallel seconds="+(System.nanoTime()-start)/1e9);
   }catch(Exception ex){throw new IllegalStateException("parallel exact qualification",ex);}
   finally{workers.shutdownNow();candidate.closeExactWorkers();}

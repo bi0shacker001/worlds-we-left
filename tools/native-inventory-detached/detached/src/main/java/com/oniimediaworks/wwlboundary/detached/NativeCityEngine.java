@@ -126,7 +126,7 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
      need(initialized&&!failed.contains(k)&&i.getSeed()==plan.seed&&d instanceof CraftChunkData,"unready native engine");
      long start=System.nanoTime();var e=plan.resolve(source,k);long resolved=System.nanoTime();
      plan.verifyLocalSupport(source,k,e);
-     if(trial&&System.nanoTime()-start>1_000_000_000L)getLogger().info("WWL exact demand "+k+" resolve seconds="+((resolved-start)/1e9)+" support seconds="+((System.nanoTime()-resolved)/1e9)+" native constructions="+source.constructions()+" cache="+source.cachedChunks());
+     if(trial&&System.nanoTime()-start>1_000_000_000L)getLogger().info("WWL exact demand "+k+" resolve seconds="+((resolved-start)/1e9)+" support seconds="+((System.nanoTime()-resolved)/1e9)+" native constructions="+source.constructions()+" cache="+source.cachedChunks()+" "+plan.preparedStats());
      var pin=pins.computeIfAbsent(k,key->pin(key,e));
      need(e.pin().equals(pin.source)&&NativeCityPlan.semanticDigest(x,z,e.output()).equals(pin.blocks)&&e.output().postprocess().stream().mapToInt(List::size).sum()==pin.marks,"on-demand native source/qualified slice changed");
      if((sx>>4)==x&&(sz>>4)==z){
