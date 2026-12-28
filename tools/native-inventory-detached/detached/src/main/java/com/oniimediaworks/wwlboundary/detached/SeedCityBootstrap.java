@@ -244,7 +244,7 @@ final class SeedCityBootstrap {
    for(int[] witness:new int[][]{{170,-177},{171,-176},{-109,234},{-109,235}})
     plugin.getLogger().info("WWL fast origin span diagnostic "+generated.plan.spanDiagnostic(source,witness[0],witness[1]));
   if(generated.plan.smoothRepair&&world.getSeed()==-987654321L&&Boolean.getBoolean("wwl.engine.loopback-ci")&&"true".equals(System.getenv("GITHUB_ACTIONS")))
-   for(int[] witness:new int[][]{{21,264},{22,264}})
+   for(int[] witness:new int[][]{{21,264},{22,264},{11,270},{11,271}})
     plugin.getLogger().info("WWL fast origin span diagnostic "+generated.plan.spanDiagnostic(source,witness[0],witness[1]));
   step=System.nanoTime();var confirmed=new ArrayList<NativeCityPlan.Support>();int count=0;
   for(int z=-2;z<=1;z++)for(int x=-2;x<=1;x++){

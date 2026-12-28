@@ -158,7 +158,7 @@ try:
   cmd(f'tp WWLCIProbe {xx} 200 {zz}')
   wait(lambda:any(abs(x-xx)<0.01 and abs(z-zz)<0.01 for x,y,z in positions[position_start:]),'actual console teleport packet acknowledged '+str(a),30)
   print('ACKNOWLEDGED PLAYER POSITION',a,flush=True)
-  if step==1 and fast and doc.get('transition_intent',{}).get('paper_apron_policy')in ('bounded-coast-and-local-span-v5','bounded-coast-and-local-span-v6'):
+  if step==1 and fast and doc.get('transition_intent',{}).get('paper_apron_policy')in ('bounded-coast-and-local-span-v5','bounded-coast-and-local-span-v6','bounded-coast-and-local-span-v7'):
    wait(lambda:any('WWL async command destination completed '+str(a[0])+','+str(a[1])+' moved=true' in l for l in lines),
         'actual authorized asynchronous cold destination',10)
   wait(lambda:want.issubset(received) and want.issubset(ticked),'ordinary player view '+str(a),120)

@@ -170,6 +170,16 @@ public final class NativeEdgeAdmissionTest {
         ok(()->verify(dryColumn(58,60),dryColumn(58,optional),"optional prepared"));
         expect(coastalApronBase(64,64,66,NO_RETAINED_WET,62)==66); // no deepened cut
         expect(coastalApronBase(55,62,65,62,62)==65); // no submergence
+        // Negative seed v6: raising an optional 55->56 worsened the
+        // pre-existing two-block dry native edge against retained 53.
+        var retainedDry=nativeColumn(53,"minecraft:stone");
+        reject("cliff",()->verify(dryColumn(55,56),retainedDry,"11,270 -> 11,271"));
+        int dryCap=retainedDryFillCeiling(55,retainedDry);
+        expect(dryCap==55);
+        expect(coastalApronBase(55,55,56,NO_RETAINED_WET,dryCap)==55);
+        ok(()->verify(nativeColumn(55,"minecraft:stone"),retainedDry,"native edge retained"));
+        expect(retainedDryFillCeiling(55,dryColumn(53,54))==Integer.MAX_VALUE);
+        expect(retainedDryFillCeiling(55,nativeColumn(53,"minecraft:water[level=0]"))==Integer.MAX_VALUE);
         // Optional submerged bank with unsupported bed becomes native no-op,
         // not a fabricated anchor or a relaxed wet-boundary gate.
         expect(!optionalSubmergedBed(53,true,false));

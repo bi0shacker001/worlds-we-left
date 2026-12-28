@@ -4,6 +4,7 @@ import com.google.gson.*;
 import com.oniimediaworks.wwlboundary.ChunkPublicationLedger;
 import org.bukkit.*;
 import org.bukkit.generator.*;
+import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.craftbukkit.generator.*;
@@ -274,16 +275,29 @@ public final class NativeCityEngine extends JavaPlugin implements Listener {
   if(trial)getLogger().info("WWL async command destination requested "+cx+","+cz);
   to.getWorld().getChunkAtAsync(cx,cz,true,true).whenComplete((chunk,error)->{
    if(!Bukkit.isPrimaryThread()){getLogger().warning("WWL cold command callback was not on server thread");return;}
-   if(!deferredTeleports.remove(id,request))return;
-   if(!ready||!p.isOnline()||!p.getWorld().getUID().equals(request.fromWorld())||!canMove(request.destination()))return;
-   if(error!=null||chunk==null||chunk.getX()!=cx||chunk.getZ()!=cz||!request.destination().getWorld().isChunkLoaded(cx,cz)){
-    getLogger().warning("WWL async command destination unavailable "+cx+","+cz);return;
+   if(deferredTeleports.get(id)!=request)return;
+   if(error!=null||chunk==null||chunk.getX()!=cx||chunk.getZ()!=cz){
+    deferredTeleports.remove(id,request);
+    getLogger().warning("WWL async command destination unavailable "+cx+","+cz+" error="+(error==null?"none":error)+" returned="+(chunk==null?"null":chunk.getX()+","+chunk.getZ()));return;
    }
-   // Resume through the ordinary teleport event, now with the exact
-   // destination already loaded. Other event subscribers may still deny it.
-   boolean moved=p.teleport(request.destination(),request.cause());
-   if(trial)getLogger().info("WWL async command destination completed "+cx+","+cz+" moved="+moved);
+   if(!request.destination().getWorld().isChunkLoaded(cx,cz)){
+    if(trial)getLogger().info("WWL async command exact chunk ready but not registered "+cx+","+cz+"; one deferred tick");
+    // A successful exact async result can precede registration. Allow one
+    // ordinary main-thread tick only; never issue another load or ticket.
+    Bukkit.getScheduler().runTask(this,()->resumeDeferredTeleport(p,id,request,cx,cz));
+   }else resumeDeferredTeleport(p,id,request,cx,cz);
   });
+ }
+ private void resumeDeferredTeleport(Player p,UUID id,DeferredTeleport request,int cx,int cz){
+  if(!deferredTeleports.remove(id,request))return;
+  if(!ready||!p.isOnline()||!p.getWorld().getUID().equals(request.fromWorld())||!canMove(request.destination()))return;
+  if(!request.destination().getWorld().isChunkLoaded(cx,cz)){
+   getLogger().warning("WWL async command exact chunk still not registered "+cx+","+cz);return;
+  }
+  // Resume through the ordinary teleport event, now with the exact
+  // destination already loaded. Other event subscribers may still deny it.
+  boolean moved=p.teleport(request.destination(),request.cause());
+  if(trial)getLogger().info("WWL async command destination completed "+cx+","+cz+" moved="+moved);
  }
  @EventHandler public void quit(PlayerQuitEvent e){deferredTeleports.remove(e.getPlayer().getUniqueId());}
  void publish(){

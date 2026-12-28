@@ -171,6 +171,14 @@ public final class NativeEdgeAdmission {
         return ceiling;
     }
 
+    /** Preserve the existing strict one-sided native dry edge allowance when
+     * fitting an optional raise. Native and fixed columns are never changed. */
+    public static int retainedDryFillCeiling(int nativeSurface, Column adjacent) {
+        if (adjacent.authoredDry() || adjacent.retainedWetSurface() != NO_RETAINED_WET)
+            return Integer.MAX_VALUE;
+        return Math.toIntExact(adjacent.finalSurface() + Math.max(2L, delta(nativeSurface, adjacent.nativeSurface())));
+    }
+
     /** An optional reclaimed wet apron may be retained unchanged instead
      * of authoring an illegal cliff. Require an actual authored-cliff witness
      * and prove the exact retained column against every provisional neighbor.

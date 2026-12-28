@@ -165,3 +165,5 @@ refused. Existing ordered-mark, native-effect, block/fluid tick, protected
 geometry and durable publication audits still run, including after
 postprocess; any packed-ice state drift is a refusal. This is a narrow
 test qualification, not a blanket native postprocess bypass or release.
+
+The v7 fresh reservation uses the exact retained dry edge allowance as an additional cap for optional fills. The negative public native seed advanced through 18 ordinary player views (525 received, 483 ticking) under v6, before a one-block optional fill at `(11,270)` worsened native surfaces 55/53 into an authored 56/retained 53 cliff. The fit now retains native 55 in that witness; all fixed, native, wet-floor and strict final checks remain unchanged. The positive v6 cold command reported an unavailable destination without distinguishing failure from registration. The callback now reports actual exception/null/coordinates, and only the successful exact chunk result may defer a single normal tick for registration; no new load, ticket, synchronous fallback or timeout extension is introduced. Native v7 qualification remains required.
