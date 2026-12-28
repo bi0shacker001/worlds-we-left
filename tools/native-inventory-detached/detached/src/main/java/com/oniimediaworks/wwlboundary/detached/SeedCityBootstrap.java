@@ -247,7 +247,7 @@ final class SeedCityBootstrap {
    for(int[] witness:new int[][]{{21,264},{22,264},{11,270},{11,271},{23,264},{24,264}})
     plugin.getLogger().info("WWL fast origin span diagnostic "+generated.plan.spanDiagnostic(source,witness[0],witness[1]));
   if(generated.plan.commonFit&&Boolean.getBoolean("wwl.engine.loopback-ci")&&"true".equals(System.getenv("GITHUB_ACTIONS"))){
-   int[][] witnesses=world.getSeed()==123L?new int[][]{{171,-241},{172,-241},{-108,235},{-107,235}}:
+   int[][] witnesses=world.getSeed()==123L?new int[][]{{171,-241},{172,-241},{172,-248},{-108,235},{-107,235}}:
       world.getSeed()==-987654321L?new int[][]{{21,264},{22,264},{23,264},{24,264},{24,266}}:new int[0][];
    for(var witness:witnesses)plugin.getLogger().info("WWL common immutable fit diagnostic "+generated.plan.fitDiagnostic(source,witness[0],witness[1]));
   }

@@ -33,7 +33,7 @@ final class NativeCityPlan {
  record Apron(int distance,int anchorGrade){}
  final Map<Long,Apron> apron;
  final int apronWidth;
- final boolean apronRepair,coastRepair,spanRepair,wetSpanRepair,retentionRepair,smoothRepair,dryEdgeRepair,commonFit,softFit;
+ final boolean apronRepair,coastRepair,spanRepair,wetSpanRepair,retentionRepair,smoothRepair,dryEdgeRepair,commonFit,softFit,softDirection;
  private final List<int[]> spanExcludedParcels;
  private volatile boolean startupSupportQualified;
  void markStartupSupportQualified(){startupSupportQualified=true;}
@@ -147,13 +147,14 @@ final class NativeCityPlan {
    need(Arrays.stream(grades).anyMatch(v->v!=Integer.MIN_VALUE)||!bridge.isEmpty()||!engineering.isEmpty(),"empty slice");
    result.put(k,new Slice(grades,ops(c,"operations",grades),ops(c,"ecology_operations",grades),bridge,Map.copyOf(engineering)));
   }
-  int width=0;boolean repair=false,coast=false,span=false,wetSpan=false,retain=false,smooth=false,dryEdge=false,fit=false,soft=false;Map<Long,Apron> edge=new HashMap<>();
+  int width=0;boolean repair=false,coast=false,span=false,wetSpan=false,retain=false,smooth=false,dryEdge=false,fit=false,soft=false,direction=false;Map<Long,Apron> edge=new HashMap<>();
   if(coarseOrigin){
    var intent=d.getAsJsonObject("transition_intent");
    width=integer(intent.get("width"));need(width>=16&&width<=64,"bounded immutable coarse transition");
    if(intent.has("paper_apron_policy")){
     String policy=intent.get("paper_apron_policy").getAsString();
-    soft=policy.equals("bounded-coast-and-local-span-v9");
+    direction=policy.equals("bounded-coast-and-local-span-v10");
+    soft=direction||policy.equals("bounded-coast-and-local-span-v9");
     fit=soft||policy.equals("bounded-coast-and-local-span-v8");
     dryEdge=fit||policy.equals("bounded-coast-and-local-span-v7");
     smooth=dryEdge||policy.equals("bounded-coast-and-local-span-v6");
@@ -183,7 +184,7 @@ final class NativeCityPlan {
    }
    need(result.size()<=4096,"bounded origin apron chunks");
   }
-  apron=Map.copyOf(edge);apronWidth=width;apronRepair=repair;coastRepair=coast;spanRepair=span;wetSpanRepair=wetSpan;retentionRepair=retain;smoothRepair=smooth;dryEdgeRepair=dryEdge;commonFit=fit;softFit=soft;slices=Map.copyOf(result);
+  apron=Map.copyOf(edge);apronWidth=width;apronRepair=repair;coastRepair=coast;spanRepair=span;wetSpanRepair=wetSpan;retentionRepair=retain;smoothRepair=smooth;dryEdgeRepair=dryEdge;commonFit=fit;softFit=soft;softDirection=direction;slices=Map.copyOf(result);
   var excluded=new ArrayList<int[]>();
   if(wetSpan){
    var plots=d.getAsJsonObject("coarse_layout").getAsJsonArray("plots");
@@ -521,6 +522,7 @@ final class NativeCityPlan {
   final Map<Long,CoastBounds> coastBounds=new HashMap<>();
   final Map<Long,NativeEdgeAdmission.Column> fitCandidates=new HashMap<>();
   final Map<Long,NativeEdgeAdmission.FitBounds> fitIntervals=new HashMap<>();
+  final Map<Key,int[]> nativeMarkHeights=new HashMap<>();
   final Map<Long,Integer> coastCeilings=new HashMap<>(),provisionalTargets=new HashMap<>(),targets=new HashMap<>();
   CoarseColumns(VirtualTerrainSource source,Key k,VirtualTerrainSource.ChunkEvidence own){
    this.source=source;chunks.put(k,own);
@@ -624,6 +626,20 @@ final class NativeCityPlan {
     return candidate;
    });
   }
+  int highestNativeCutProtected(int wx,int wz,int ground){
+   var k=new Key(wx>>4,wz>>4);var heights=nativeMarkHeights.computeIfAbsent(k,ignored->{
+    var h=new int[256];Arrays.fill(h,Integer.MIN_VALUE);var old=chunk(wx,wz).snapshot();
+    for(int section=0;section<24;section++)for(int p:old.postprocess().get(section)){
+     int x=p&15,z=(p>>>8)&15,y=section*16+((p>>>4)&15)-64;
+     h[x+16*z]=Math.max(h[x+16*z],y);
+    }
+    return h;
+   });
+   int mark=heights[(wx&15)+16*(wz&15)];
+   // Above-ground marks already receive the existing exact write denial.
+   // Proposing a native no-op is valid, but cannot cut underneath one.
+   return Math.max(Math.min(ground,mark),nativeColumn(wx,wz).retainedWetSurface());
+  }
   NativeEdgeAdmission.FitBounds fitInterval(int wx,int wz){
    long key=columnKey(wx,wz);
    if(fitIntervals.containsKey(key))return fitIntervals.get(key);
@@ -634,7 +650,8 @@ final class NativeCityPlan {
     if(r!=null&&candidate.authoredDry()){
      int preferred=candidate.finalSurface(),lower=Math.min(r.ground(),preferred),upper=Math.max(r.ground(),preferred);
      if(r.top()>r.ground())lower=Math.max(lower,r.top()+1);
-     b=softFit?NativeEdgeAdmission.optionalPhysicalBounds(r.ground(),r.top(),preferred):new NativeEdgeAdmission.FitBounds(lower,upper,false);
+     b=softDirection&&r.top()==r.ground()?NativeEdgeAdmission.optionalDryPhysicalBounds(r.ground(),r.top(),preferred,highestNativeCutProtected(wx,wz,r.ground())):
+       softFit?NativeEdgeAdmission.optionalPhysicalBounds(r.ground(),r.top(),preferred):new NativeEdgeAdmission.FitBounds(lower,upper,false);
      for(var d:DIRS){
       int nx=wx+d[0],nz=wz+d[1];var adjacent=fitCandidate(nx,nz);
       if(!adjacent.authoredDry())b=NativeEdgeAdmission.constrainRetained(b,r.top(),adjacent);

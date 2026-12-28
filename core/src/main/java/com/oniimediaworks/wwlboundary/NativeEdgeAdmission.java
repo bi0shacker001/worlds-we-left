@@ -199,6 +199,17 @@ public final class NativeEdgeAdmission {
         if(top>ground)lower=Math.max(lower,top+1);
         return new FitBounds(lower,upper,false,preferred);
     }
+    /** Dry optional columns were already allowed exact cuts and fills within
+     * 64 blocks. Keep direction soft, but a cut cannot overwrite any actual
+     * retained native fluid/mark at or below the original ground. A target
+     * equal to native ground is a no-op. Wet reclamation stays directional. */
+    public static FitBounds optionalDryPhysicalBounds(int ground,int top,int preferred,int highestProtected) {
+        var original=optionalPhysicalBounds(ground,top,preferred);
+        if(top>ground)return original;
+        int protectedFloor=highestProtected==NO_RETAINED_WET?-64:Math.min(ground,highestProtected+1);
+        return new FitBounds(Math.max(Math.max(-64,ground-64),protectedFloor),
+            Math.min(319,ground+64),false,preferred);
+    }
     private record FitNode(int x, int z, int distance) {}
 
     /** Exact retained-neighbor interval from the unchanged strict edge rule.

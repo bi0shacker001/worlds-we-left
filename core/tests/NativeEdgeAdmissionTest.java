@@ -224,6 +224,29 @@ public final class NativeEdgeAdmissionTest {
         expect(optionalPhysicalBounds(-60,-60,-61).lower()==-64);
         reject("invalid reserved",()->optionalPhysicalBounds(58,58,123));
         expect(fitPreferredEvidence(0,0,60,(x,z)->x==0&&z==0?new FitBounds(61,59,false,60):null).conflict());
+        // The actual writer admits both native dry cut/fill directions.
+        // Prior soft fill direction would artificially insist on >=70 even
+        // when its raw plan was a cut. Protected native marks make the
+        // minimum cut grade explicit and are never removed by that fit.
+        var dryBoth=optionalDryPhysicalBounds(70,70,81,65);
+        expect(dryBoth.lower()==66&&dryBoth.upper()==134&&dryBoth.preferred()==81);
+        expect(optionalDryPhysicalBounds(70,70,81,70).lower()==70);
+        expect(optionalDryPhysicalBounds(70,70,69,NO_RETAINED_WET).upper()==134);
+        expect(optionalDryPhysicalBounds(52,62,64,51).equals(optionalPhysicalBounds(52,62,64)));
+        var dryNeighbor=constrainRetained(dryBoth,70,nativeColumn(66,"minecraft:stone"));
+        expect(dryNeighbor.upper()==70);
+        // An upstream optional preferred-fill native ground may safely be
+        // cut by one inside the existing dry physical limit to resolve a
+        // chained edge, not by altering the retained endpoint.
+        java.util.function.BiFunction<Integer,Integer,FitBounds> directionalGraph=(x,z)->z!=0?null:
+          x==0?dryNeighbor:x>=1&&x<=6?optionalDryPhysicalBounds(78,78,80,65):
+          x==7?optionalDryPhysicalBounds(85,85,86,65):null;
+        var previousDirection=fitPreferredEvidence(0,0,81,(x,z)->z!=0?null:x==0?dryNeighbor:
+          x>=1&&x<=6?optionalPhysicalBounds(78,78,80):x==7?optionalPhysicalBounds(85,85,86):null);
+        expect(previousDirection.conflict());
+        int last=fitPreferredEvidence(0,0,81,directionalGraph).target();
+        expect(last<=70);
+        for(int x=1;x<=7;x++){var next=fitPreferredEvidence(x,0,80,directionalGraph);expect(!next.conflict());int a=last,b=next.target();ok(()->verify(dryColumn(78,a),dryColumn(78,b),"direction soft chain"));last=b;}
         // Optional submerged bank with unsupported bed becomes native no-op,
         // not a fabricated anchor or a relaxed wet-boundary gate.
         expect(!optionalSubmergedBed(53,true,false));
