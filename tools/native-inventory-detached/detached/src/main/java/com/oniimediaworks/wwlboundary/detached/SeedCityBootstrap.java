@@ -238,6 +238,11 @@ final class SeedCityBootstrap {
   var identity=JsonParser.parseString(Files.readString(planFile)).getAsJsonObject().getAsJsonObject("origin_policy");
   need(identity.get("actual_source_profile_sha256").getAsString().equals(fileDigest(coarse))&&identity.get("spawn_source_sha256").getAsString().equals(fileDigest(local)),"coarse reservation or actual spawn source changed");
   plugin.getLogger().info("WWL fast origin reservation seconds="+(System.nanoTime()-step)/1e9);
+  // Reproduce exact known public failure columns in the disposable native
+  // fixture before any new preparation. No live world/change or region load.
+  if(generated.plan.wetSpanRepair&&world.getSeed()==123L&&Boolean.getBoolean("wwl.engine.loopback-ci")&&"true".equals(System.getenv("GITHUB_ACTIONS")))
+   for(int[] witness:new int[][]{{170,-177},{171,-176}})
+    plugin.getLogger().info("WWL fast origin span diagnostic "+generated.plan.spanDiagnostic(source,witness[0],witness[1]));
   step=System.nanoTime();var confirmed=new ArrayList<NativeCityPlan.Support>();int count=0;
   for(int z=-2;z<=1;z++)for(int x=-2;x<=1;x++){
    var k=new NativeCityPlan.Key(x,z);

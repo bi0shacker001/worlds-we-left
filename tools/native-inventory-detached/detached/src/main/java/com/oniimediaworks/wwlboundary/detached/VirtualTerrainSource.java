@@ -20,7 +20,7 @@ public final class VirtualTerrainSource implements AnalyticalTerrainSampler.Sour
  private final AnalyticalTerrainSampler.Identity identity;
  private final int maxCachedChunks,minChunkX,minChunkZ,maxChunkX,maxChunkZ;
  private final LinkedHashMap<Long,ChunkEvidence> cache=new LinkedHashMap<>(16,0.75f,true);
- private long constructions;
+ private long constructions,cacheHits;
  private final java.util.concurrent.ExecutorService exactWorkers;
  private final ThreadLocal<DetachedTerrain.PreliminaryWorker> exactWorker;
  private final Map<Long,java.util.concurrent.CompletableFuture<ChunkEvidence>> exactInflight=new HashMap<>();
@@ -33,7 +33,7 @@ public final class VirtualTerrainSource implements AnalyticalTerrainSampler.Sour
   if(parallelExact<0||parallelExact>4)throw new IllegalArgumentException("bounded exact worker pool");
   exactWorkers=parallelExact==0?null:java.util.concurrent.Executors.newFixedThreadPool(parallelExact,r->{Thread t=new Thread(r,"wwl-exact-native");t.setDaemon(true);return t;});
   exactWorker=parallelExact==0?null:ThreadLocal.withInitial(sampler::newPreliminaryWorker);
-  if(maxCachedChunks<1||maxCachedChunks>16||minChunkX>maxChunkX||minChunkZ>maxChunkZ||
+  if(maxCachedChunks<1||maxCachedChunks>64||minChunkX>maxChunkX||minChunkZ>maxChunkZ||
      minChunkX< -1874999||maxChunkX>1874999||minChunkZ< -1874999||maxChunkZ>1874999)throw new IllegalArgumentException("invalid cache/coordinate policy");
   this.maxCachedChunks=maxCachedChunks;this.minChunkX=minChunkX;this.minChunkZ=minChunkZ;this.maxChunkX=maxChunkX;this.maxChunkZ=maxChunkZ;
   String registry=sampler.fingerprint();
@@ -44,6 +44,7 @@ public final class VirtualTerrainSource implements AnalyticalTerrainSampler.Sour
  public AnalyticalTerrainSampler.Identity identity(){return identity;}
  public synchronized long constructions(){return constructions;}
  public synchronized int cachedChunks(){return cache.size();}
+ public synchronized long cacheHits(){return cacheHits;}
  private static long key(int x,int z){return ((long)x<<32)|(z&0xffffffffL);}
  public record ChunkEvidence(int cx,int cz,String digest,DetachedTerrain.Snapshot snapshot,int markCount,int nonAirFluidCells){
   public boolean dryReplayEligible(){
@@ -55,7 +56,7 @@ public final class VirtualTerrainSource implements AnalyticalTerrainSampler.Sour
   if(!inDomain(cx,cz))throw new IllegalArgumentException("outside sampler domain");
   long key=key(cx,cz);
   if(exactWorkers==null)synchronized(this){
-   ChunkEvidence existing=cache.get(key);if(existing!=null)return existing;
+   ChunkEvidence existing=cache.get(key);if(existing!=null){cacheHits++;return existing;}
    return remember(key,cx,cz,sampler.sample(cx,cz));
   }
   return exactRequest(cx,cz).join();
@@ -65,7 +66,7 @@ public final class VirtualTerrainSource implements AnalyticalTerrainSampler.Sour
   long key=key(cx,cz);
   java.util.concurrent.CompletableFuture<ChunkEvidence> pending;boolean owner;
   synchronized(this){
-   var existing=cache.get(key);if(existing!=null)return java.util.concurrent.CompletableFuture.completedFuture(existing);
+   var existing=cache.get(key);if(existing!=null){cacheHits++;return java.util.concurrent.CompletableFuture.completedFuture(existing);}
    pending=exactInflight.get(key);owner=pending==null;
    if(owner){pending=new java.util.concurrent.CompletableFuture<>();exactInflight.put(key,pending);}
   }

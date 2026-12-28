@@ -143,6 +143,14 @@ public final class NativeEdgeAdmission {
                 (long) grade - ground > 64 && grade - 2 > ground;
     }
 
+    /** Separate raised bridge deck over ordinary retained source water. A
+     * three-block slab must fit entirely above the exact wet surface. */
+    public static boolean elevatedWetSpan(int ground, int grade, int wetSurface,
+                                         boolean eligibleFixed, boolean exactWaterAndClearance) {
+        return eligibleFixed && exactWaterAndClearance && ground >= -64 && grade <= 319 &&
+                (long) grade - ground > 64 && wetSurface > ground && grade - 2 > wetSurface;
+    }
+
     public static void verifyElevatedSpanDistance(int distance, String column) {
         require(distance >= 0 && distance <= 4, "elevated dry span lacks bounded lateral anchor", column);
     }

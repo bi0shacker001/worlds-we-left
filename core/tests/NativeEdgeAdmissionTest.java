@@ -136,6 +136,12 @@ public final class NativeEdgeAdmissionTest {
         expect(!elevatedDrySpan(-6,67,true,false,true));
         expect(!elevatedDrySpan(-6,67,true,true,false));
         expect(!elevatedDrySpan(3,67,true,true,true));
+        expect(elevatedWetSpan(-4,67,62,true,true));
+        expect(!elevatedWetSpan(-4,67,65,true,true)); // water intersects slab
+        expect(!elevatedWetSpan(-4,67,62,false,true)); // plot/load-bearing structure
+        expect(!elevatedWetSpan(-4,67,62,true,false)); // unknown/flowing/obstructed
+        expect(!elevatedWetSpan(3,67,62,true,true)); // normal fill gate still applies
+
         ok(()->verifyElevatedSpanDistance(0,"native bank"));
         ok(()->verifyElevatedSpanDistance(4,"four-step slab"));
         reject("bounded lateral anchor",()->verifyElevatedSpanDistance(5,"unsupported span"));

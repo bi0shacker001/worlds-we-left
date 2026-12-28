@@ -88,3 +88,25 @@ than serially waiting for each proof neighbor. That batch is detached
 CARVERS evidence only, never a physical chunk ticket, region write or
 mandatory pre-generation. Actual normal-player demand, anchor proof and
 cold restart still gate release.
+
+The v3 fresh-test city 123 subsequently refused a different fixed column,
+chunk 10,-12 local 10,15 (native ground -4, grade 67). The v4 disposable
+startup logs exact native ground, water extent, clearance and planned
+span eligibility for both public-seed failure columns before preparation.
+It does not infer a dry cavity or fill a submerged column. A raised
+three-block deck may span exact contiguous ordinary source water only
+when its lowest slab block lies strictly above that water and the existing
+four-step lateral anchor proof succeeds. v4 explicitly excludes every
+planned building/farm parcel, the origin plaza, and any above-grade
+structure/ecology other than an ordinary single road stair. All native
+water, rock, cave volume and marks below the deck remain unchanged.
+The normal 64-block cut/fill, edge, and fence checks remain in force.
+Previous policies are pinned to their own raw plan digests.
+
+Negative-seed timing showed a 16-entry native evidence LRU saturated
+during the ordinary player view (49 chunks at configured view radius 3,
+before support halos). Only the disposable fast-origin trial now admits
+64 immutable native snapshots, still strictly bounded; nontrial limits stay
+unchanged. Actual clone parity verifies revisiting the original native
+witnesses after >16 exact witnesses does not reconstruct them. Cache hit
+counts and preparation timing are reported for real demand.

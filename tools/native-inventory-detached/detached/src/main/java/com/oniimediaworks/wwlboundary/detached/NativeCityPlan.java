@@ -33,7 +33,8 @@ final class NativeCityPlan {
  record Apron(int distance,int anchorGrade){}
  final Map<Long,Apron> apron;
  final int apronWidth;
- final boolean apronRepair,coastRepair,spanRepair;
+ final boolean apronRepair,coastRepair,spanRepair,wetSpanRepair;
+ private final List<int[]> spanExcludedParcels;
  private volatile boolean startupSupportQualified;
  void markStartupSupportQualified(){startupSupportQualified=true;}
  private final Map<Key,Entry> startupWitness=new java.util.concurrent.ConcurrentHashMap<>();
@@ -146,13 +147,14 @@ final class NativeCityPlan {
    need(Arrays.stream(grades).anyMatch(v->v!=Integer.MIN_VALUE)||!bridge.isEmpty()||!engineering.isEmpty(),"empty slice");
    result.put(k,new Slice(grades,ops(c,"operations",grades),ops(c,"ecology_operations",grades),bridge,Map.copyOf(engineering)));
   }
-  int width=0;boolean repair=false,coast=false,span=false;Map<Long,Apron> edge=new HashMap<>();
+  int width=0;boolean repair=false,coast=false,span=false,wetSpan=false;Map<Long,Apron> edge=new HashMap<>();
   if(coarseOrigin){
    var intent=d.getAsJsonObject("transition_intent");
    width=integer(intent.get("width"));need(width>=16&&width<=64,"bounded immutable coarse transition");
    if(intent.has("paper_apron_policy")){
     String policy=intent.get("paper_apron_policy").getAsString();
-    span=policy.equals("bounded-coast-and-local-span-v3");
+    wetSpan=policy.equals("bounded-coast-and-local-span-v4");
+    span=wetSpan||policy.equals("bounded-coast-and-local-span-v3");
     coast=span||policy.equals("bounded-dry-rise-coast-v2");
     need(coast||policy.equals("bounded-dry-rise-retain-unsupported-v1"),"unknown Paper apron policy");repair=true;
    }
@@ -176,7 +178,19 @@ final class NativeCityPlan {
    }
    need(result.size()<=4096,"bounded origin apron chunks");
   }
-  apron=Map.copyOf(edge);apronWidth=width;apronRepair=repair;coastRepair=coast;spanRepair=span;slices=Map.copyOf(result);
+  apron=Map.copyOf(edge);apronWidth=width;apronRepair=repair;coastRepair=coast;spanRepair=span;wetSpanRepair=wetSpan;slices=Map.copyOf(result);
+  var excluded=new ArrayList<int[]>();
+  if(wetSpan){
+   var plots=d.getAsJsonObject("coarse_layout").getAsJsonArray("plots");
+   need(plots.size()<=256,"bounded span exclusion layout");
+   for(var plot:plots){
+    var a=plot.getAsJsonObject().getAsJsonArray("bounds");need(a.size()==4,"parcel span bounds");
+    int[] b={integer(a.get(0)),integer(a.get(1)),integer(a.get(2)),integer(a.get(3))};
+    need(b[0]<=b[1]&&b[2]<=b[3]&&Arrays.stream(b).allMatch(v->v>=-1024&&v<=1024),"invalid span exclusion parcel");
+    excluded.add(b);
+   }
+  }
+  spanExcludedParcels=List.copyOf(excluded);
   if(originAnchored)for(int z=plazaBounds[2];z<=plazaBounds[3];z++)for(int x=plazaBounds[0];x<=plazaBounds[1];x++){
    var slice=slices.get(new Key(x>>4,z>>4));
    need(slice!=null&&slice.grade[(x&15)+16*(z&15)]==plazaGround,"origin square has unowned or nonlevel grade at "+x+","+z);
@@ -290,23 +304,29 @@ final class NativeCityPlan {
     }
     continue;
    }
-   // A fixed grade over an exact dry opening may be spanned rather than
-   // filling the native column. All deeper blocks, cave marks and fluids
-   // remain untouched; a separate bounded lateral support proof gates use.
-   if(spanRepair&&design!=null&&blend==null&&design.water==null&&(long)grade-ground>64){
+   // Do not fill a >64 native cavity. New v4 also admits a small raised
+   // deck over exact retained source water only for non-parcel circulation or
+   // open fixed land with no load-bearing above-grade operation. v3 remains
+   // dry-only with its original plan semantics.
+   if(spanRepair&&design!=null&&blend==null&&(long)grade-ground>64&&(design.water==null||wetSpanRepair)){
+    boolean permitted=!wetSpanRepair||spanEligible(k,slice,x,z,grade);
     boolean clear=true;
     for(int y=ground+1;y<320;y++){
      String actual=old.blocks().get(idx(x,y,z));
-     clear&=air(actual)||actual.startsWith("minecraft:snow[");
+     clear&=design.water!=null&&y<=design.water?actual.equals("minecraft:water[level=0]"):
+      air(actual)||actual.startsWith("minecraft:snow[");
     }
-    need(NativeEdgeAdmission.elevatedDrySpan(ground,grade,true,true,clear),
-         "elevated span requires exact dry native clearance at "+k+" "+x+","+z);
+    boolean qualified=design.water==null?NativeEdgeAdmission.elevatedDrySpan(ground,grade,permitted,true,clear):
+      NativeEdgeAdmission.elevatedWetSpan(ground,grade,design.water,permitted,clear);
+    need(qualified,"elevated span requires permitted fixed land, exact native clearance and retained water below slab at "+k+" "+x+","+z+
+      " native-ground="+ground+" wet-surface="+design.water+" planned="+grade+" span-permitted="+permitted+" exact-clearance="+clear);
     for(int y=grade-2;y<grade;y++)edit(list,old,marks,mask,idx(x,y,z),"minecraft:stone",true);
     edit(list,old,marks,mask,idx(x,grade,z),"minecraft:grass_block[snowy=false]",true);
     for(int y=grade+1;y<320;y++)if(!air(list.get(idx(x,y,z))))edit(list,old,marks,mask,idx(x,y,z),"minecraft:air",true);
     supports.add(new Support(k.x*16+x,k.z*16+z,grade-2,grade,false,true));continue;
    }
-   need(Math.abs(grade-ground)<=(design==null?maxCutFill:64),"grade exceeds explicit city cut/fill bound at "+k+" "+x+","+z+" actual="+ground+" planned="+grade);
+   need(Math.abs(grade-ground)<=(design==null?maxCutFill:64),"grade exceeds explicit city cut/fill bound at "+k+" "+x+","+z+
+       " actual="+ground+" planned="+grade+" retained-water="+(design==null?null:design.water)+" apron="+(blend!=null));
    if(design!=null){
     need(design.ground==ground&&design.target==grade,"engineered native ground/target drift at "+k+" "+x+","+z);
     for(int y=ground+1;y<320;y++){
@@ -388,6 +408,33 @@ final class NativeCityPlan {
   for(var ops:List.of(slice.structure,slice.ecology,slice.bridge))for(var op:ops)
    for(int y=op.y0;y<=op.y1;y++)for(int z=op.z0;z<=op.z1;z++)for(int x=op.x0;x<=op.x1;x++)protectedCells.set(idx(x,y,z));
   return new Entry(terrain,structure,finalSlice,pin,List.copyOf(supports),protectedCells);
+ }
+ /** Only unoccupied fixed land/roads may use v4 local spanning decks.
+  * Entire building/farm parcels and origin plaza are excluded. Above-grade
+  * structure/ecology is excluded except a single ordinary road stair. */
+ boolean spanEligible(Key k,Slice slice,int x,int z,int grade){
+  int wx=k.x*16+x,wz=k.z*16+z;
+  if(plazaBounds!=null&&wx>=plazaBounds[0]&&wx<=plazaBounds[1]&&wz>=plazaBounds[2]&&wz<=plazaBounds[3])return false;
+  for(int[] b:spanExcludedParcels)if(wx>=b[0]&&wx<=b[1]&&wz>=b[2]&&wz<=b[3])return false;
+  for(var ops:List.of(slice.structure,slice.ecology,slice.bridge))for(var op:ops)
+   if(x>=op.x0&&x<=op.x1&&z>=op.z0&&z<=op.z1&&op.y1>grade&&
+     !(op.y0==grade+1&&op.y1==grade+1&&op.state.startsWith("minecraft:stone_brick_stairs[")))return false;
+  return true;
+ }
+ /** Exact detached diagnostic for a public test witness, before preparation.
+  * Never constructs or modifies a physical chunk. */
+ String spanDiagnostic(VirtualTerrainSource source,int wx,int wz){
+  var k=new Key(wx>>4,wz>>4);var slice=Objects.requireNonNull(slices.get(k));
+  int x=wx&15,z=wz&15,grade=slice.grade[x+16*z];var e=source.chunk(k.x,k.z);
+  var g=VirtualTerrainSource.groundY(e,x,z);if(g.isEmpty())return "coord="+wx+","+wz+" no qualified native ground";
+  int ground=g.getAsInt(),wet=Integer.MIN_VALUE;var b=e.snapshot().blocks();
+  for(int y=ground+1;y<320;y++)if(b.get(idx(x,y,z)).equals("minecraft:water[level=0]"))wet=y;
+  boolean clear=true;
+  for(int y=ground+1;y<320;y++){
+   String actual=b.get(idx(x,y,z));clear&=y<=wet?actual.equals("minecraft:water[level=0]"):air(actual)||actual.startsWith("minecraft:snow[");
+  }
+  return "coord="+wx+","+wz+" native-ground="+ground+" retained-water="+wet+" planned="+grade+
+     " fixed="+(grade!=Integer.MIN_VALUE)+" span-permitted="+spanEligible(k,slice,x,z,grade)+" exact-clearance="+clear;
  }
  /** Verify final authored fence occupancy against prepared terrain before any
   * physical mutation. Fixed neighboring ownership is already reserved; an

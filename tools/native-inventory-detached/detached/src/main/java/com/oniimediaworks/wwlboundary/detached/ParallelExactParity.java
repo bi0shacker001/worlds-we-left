@@ -14,7 +14,7 @@ final class ParallelExactParity {
   long start=System.nanoTime();
   for(var p:coordinates)expected.put(p,baseline.chunk(p.x,p.z));
   double serial=(System.nanoTime()-start)/1e9;
-  var candidate=new VirtualTerrainSource(sampler,16,-128,-128,128,128,3);
+  var candidate=new VirtualTerrainSource(sampler,64,-128,-128,128,128,3);
   var workers=Executors.newFixedThreadPool(4);var tasks=new ArrayList<P>(coordinates);
   Collections.reverse(tasks);tasks.addAll(coordinates);start=System.nanoTime();
   try{
@@ -49,9 +49,17 @@ final class ParallelExactParity {
     if(oldBank!=NativeCityPlan.bankSupports(candidate,new HashMap<>(),x,z,bottom,top))throw new IllegalStateException("native bank-only parity mismatch "+q);
    }
    var batch=candidate.localBatch(18,-1);
-   if(batch.size()!=9||candidate.cachedChunks()>16)throw new IllegalStateException("bounded local batch unavailable");
+   if(batch.size()!=9||candidate.cachedChunks()>64)throw new IllegalStateException("bounded local batch unavailable");
    for(var witness:batch)if(!baseline.chunk(witness.cx(),witness.cz()).digest().equals(witness.digest()))
     throw new IllegalStateException("batch actual native parity mismatch");
+   // The trial native LRU must preserve a real working set beyond the
+   // previous 16-entry bound: after nine more exact witnesses, the original
+   // eight must still be cache hits rather than being regenerated.
+   long constructed=candidate.constructions();
+   for(var q:coordinates)if(!expected.get(q).digest().equals(candidate.chunk(q.x,q.z).digest()))
+    throw new IllegalStateException("cached native witness drift");
+   if(candidate.constructions()!=constructed||candidate.cachedChunks()<=16||candidate.cacheHits()<coordinates.size())
+    throw new IllegalStateException("native working set repeatedly reconstructed");
    log.accept("WWL PARALLEL EXACT PASS "+tasks.size()+" demands "+coordinates.size()+" unique serial seconds="+serial+" parallel seconds="+(System.nanoTime()-start)/1e9);
   }catch(Exception ex){throw new IllegalStateException("parallel exact qualification",ex);}
   finally{workers.shutdownNow();candidate.closeExactWorkers();}
