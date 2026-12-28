@@ -37,6 +37,22 @@ public final class NativeReferenceProbe extends JavaPlugin {
    Class.forName("ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader$PlayerChunkLoaderData",true,getServer().getClass().getClassLoader());
    Class.forName("ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder",true,getServer().getClass().getClassLoader());
   }catch(ClassNotFoundException ex){throw new IllegalStateException("exact startup native agents unavailable",ex);}
+  if(Boolean.getBoolean("wwl.square.preview-fixture")){
+   if(!"true".equals(System.getenv("GITHUB_ACTIONS"))||!"1".equals(System.getenv("WWL_DESIGNATED_BUILD"))||!Boolean.getBoolean("wwl.virtual.scratch"))
+    throw new IllegalStateException("square preview requires designated isolated scratch");
+   getServer().getPluginManager().registerEvents(new org.bukkit.event.Listener(){
+    @org.bukkit.event.EventHandler public void worldInit(org.bukkit.event.world.WorldInitEvent event){
+     World w=event.getWorld();
+     if(!NAME.equals(w.getName()))return;
+     if((w.getSeed()!=123L&&w.getSeed()!=-987654321L)||w.getLoadedChunks().length!=0)
+      throw new IllegalStateException("square preview requires fresh designated scratch");
+     @SuppressWarnings("unchecked") GameRule<Integer> radius=(GameRule<Integer>)GameRule.getByName("spawnChunkRadius");
+     if(!w.setGameRule(GameRule.SPAWN_RADIUS,0)||radius==null||!w.setGameRule(radius,0))
+      throw new IllegalStateException("square preview requires no spawn-region pregeneration");
+     getLogger().info("WWL SQUARE preview startup spawn chunk radius disabled");
+    }
+   },this);
+  }
   playerGate=new NativePlayerGate(this);
   getServer().getPluginManager().registerEvents(playerGate,this);
  }
@@ -211,18 +227,20 @@ public final class NativeReferenceProbe extends JavaPlugin {
       (w.getSeed()!=123L&&w.getSeed()!=-987654321L)||!w.getPlayers().isEmpty())
     throw new IllegalStateException("square profile requires designated isolated scratch");
    int cx=Integer.parseInt(args[1]),cz=Integer.parseInt(args[2]);
-   if(cx< -17||cx>16||cz< -17||cz>16||!profileBusy.compareAndSet(false,true))
+   if(cx< -17||cx>16||cz< -17||cz>16||w.isChunkLoaded(cx,cz)||!profileBusy.compareAndSet(false,true))
     throw new IllegalStateException("bounded single square profile");
    var source=getOrCreateVirtualSource(w);
    profileWorker.execute(()->{
+    String success;
     try{
      var id=source.identity();
      java.nio.file.Path path=java.nio.file.Path.of("square-profile-"+cx+"-"+cz+".json");
      NativeSeedProfile.write(source,path,cx*16,cx*16+15,cz*16,cz*16+15);
-     getLogger().info("WWL SQUARE NATIVE PROFILE DONE "+cx+","+cz+" "+id.seed()+" "+
-        id.settingsDigest()+" "+id.registryDigest()+" "+id.boundaryRevisionDigest());
-    }catch(Exception|LinkageError ex){getLogger().log(java.util.logging.Level.SEVERE,"WWL SQUARE NATIVE PROFILE FAILED",ex);}
+     success="WWL SQUARE NATIVE PROFILE DONE "+cx+","+cz+" "+id.seed()+" "+
+        id.settingsDigest()+" "+id.registryDigest()+" "+id.boundaryRevisionDigest();
+    }catch(Exception|LinkageError ex){getLogger().log(java.util.logging.Level.SEVERE,"WWL SQUARE NATIVE PROFILE FAILED",ex);return;}
     finally{profileBusy.set(false);}
+    getLogger().info(success);
    });return true;
   }
   if(args.length!=2)return true;

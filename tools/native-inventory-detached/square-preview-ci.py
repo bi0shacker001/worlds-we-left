@@ -63,6 +63,7 @@ native={};profiles=[];identity=None;refusal=None;baseline={}
 preview=r/"square-reservation-preview.json"
 try:
     wait("Done (")
+    wait("WWL SQUARE preview startup spawn chunk radius disabled")
     start=len(lines);send("save-all flush");wait("Saved the game",start)
     baseline={k:cold_slot(*k) for k in keys}
     assert all(v is None for v in baseline.values()),"perimeter target exists before probe"
@@ -93,7 +94,9 @@ finally:
     if p.poll() is None:
         send("stop");p.wait(timeout=120)
 assert p.returncode==0
-assert baseline and {k:cold_slot(*k) for k in keys}==baseline
+after={k:cold_slot(*k) for k in keys}
+changed=[k for k in keys if baseline.get(k)!=after[k]]
+assert baseline and not changed, f"physical perimeter slot changed: {changed[:20]} ({len(changed)} total)"
 assert not (r/name/"wwl-generated-city.json").exists()
 print("WWL SQUARE NATIVE PREFLIGHT zero physical perimeter slots; runtime manifest absent;",
       "REFUSED" if refusal else "PREVIEW ONLY",flush=True)
