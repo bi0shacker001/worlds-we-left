@@ -157,7 +157,9 @@ public final class VirtualTerrainSource implements AnalyticalTerrainSampler.Sour
   }
   return OptionalInt.empty();
  }
- public synchronized Optional<Column> sample(int x,int z){
+ // The returned evidence is immutable. Never hold the cache monitor while
+ // waiting for a native clone to publish its completed witness.
+ public Optional<Column> sample(int x,int z){
   int cx=Math.floorDiv(x,16),cz=Math.floorDiv(z,16);
   if(cx<minChunkX||cx>maxChunkX||cz<minChunkZ||cz>maxChunkZ)return Optional.empty();
   ChunkEvidence evidence=chunk(cx,cz);var s=evidence.snapshot();

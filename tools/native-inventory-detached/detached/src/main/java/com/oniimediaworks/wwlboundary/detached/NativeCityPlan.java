@@ -453,21 +453,19 @@ final class NativeCityPlan {
   int authoredRaw(int wx,int wz){
    int g=fixed(wx,wz);if(g!=Integer.MIN_VALUE)return g;
    var r=raw(wx,wz);if(!dry(r))return Integer.MIN_VALUE;
-   int b=base(wx,wz,r);
+   // Do not compute another four-column halo for each neighbor read by the
+   // rise projection. The target's own propagated coast cap already bounds
+   // every direct coast constraint in the same radius.
+   var c=coast(wx,wz,r);
+   int b=coastRepair?NativeEdgeAdmission.coastalApronBase(r.ground(),r.top(),r.target(),c.wetFloor(),c.ceiling()):r.target();
    return b==r.ground()?Integer.MIN_VALUE:b;
-  }
-  int optionalUpper(int wx,int wz){
-   int g=fixed(wx,wz);if(g!=Integer.MIN_VALUE||!coastRepair)return g;
-   var r=raw(wx,wz);if(!dry(r))return Integer.MIN_VALUE;
-   int cap=coast(wx,wz,r).ceiling();
-   return cap==Integer.MAX_VALUE?Integer.MIN_VALUE:cap;
   }
   int target(int wx,int wz,RawApron r){
    if(!apronRepair||!dry(r))return r.target();
    int b=base(wx,wz,r);
    if(b==r.ground())return b;
    int cap=Math.min(Math.min(319,r.ground()+64),coastCeiling(wx,wz));
-   return NativeEdgeAdmission.raisedApronTarget(wx,wz,b,cap,this::authoredRaw,this::optionalUpper);
+   return NativeEdgeAdmission.raisedApronTarget(wx,wz,b,cap,this::authoredRaw,this::fixed);
   }
   NativeEdgeAdmission.Column column(int wx,int wz){
    return columns.computeIfAbsent(columnKey(wx,wz),ignored->{

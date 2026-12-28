@@ -26,6 +26,13 @@ final class ParallelExactParity {
     if(!proof.pass()||!a.digest().equals(b.digest()))throw new IllegalStateException("parallel exact mismatch "+q+" "+proof);
    }
    if(candidate.constructions()!=coordinates.size())throw new IllegalStateException("duplicate native witness construction");
+   // An uncached full column enters chunk() and waits for a clone. Holding
+   // the cache monitor across that wait deadlocks witness publication.
+   int sx=18*16+8,sz=-16+8;
+   var serialColumn=baseline.sample(sx,sz);
+   var parallelColumn=workers.submit(()->candidate.sample(sx,sz)).get(30,TimeUnit.SECONDS);
+   if(!serialColumn.equals(parallelColumn))throw new IllegalStateException("parallel full-column mismatch");
+   if(candidate.constructions()!=coordinates.size()+1)throw new IllegalStateException("duplicate or absent full-column witness");
    log.accept("WWL PARALLEL EXACT PASS "+tasks.size()+" demands "+coordinates.size()+" unique serial seconds="+serial+" parallel seconds="+(System.nanoTime()-start)/1e9);
   }catch(Exception ex){throw new IllegalStateException("parallel exact qualification",ex);}
   finally{workers.shutdownNow();candidate.closeExactWorkers();}
